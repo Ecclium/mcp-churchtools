@@ -2,7 +2,7 @@
 
 **In Entwicklung.** Es gibt noch keine veröffentlichte Version. Diese Seite beschreibt, wie Sie Ecclium aus dem Quellcode als Server über HTTP starten und Claude Code mit einem Bearer-Token anbinden. Über HTTP läuft der Server als eigener, langlebiger Prozess, und Clients verbinden sich mit ihm über eine Adresse wie `http://127.0.0.1:8765/mcp`.
 
-In dieser Version liest der Server über HTTP nur. Schreib-Tools bietet er nicht an, und mit `ECCLIUM_READ_ONLY=false` startet er nicht. Schreiben über HTTP kommt mit einer späteren Version, bis dahin schreibt Ecclium nur im Betrieb über stdio ([Betrieb über stdio](stdio.md)). Ein Image, eine Vorlage für Docker Compose und den Weg über einen Reverse-Proxy bringen spätere Schritte dieser Phase.
+Ohne weitere Angaben liest der Server über HTTP nur. Wie er schreibt, steht unter «Schreiben über HTTP». Ein Image, eine Vorlage für Docker Compose und den Weg über einen Reverse-Proxy bringen spätere Schritte dieser Phase.
 
 Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.
 
@@ -84,9 +84,28 @@ claude mcp add-json --scope user ecclium-http '{"type":"http","url":"http://127.
 
 Claude Code führt das Skript bei jeder Verbindung aus und setzt den Kopf, den es ausgibt. In der Konfiguration stehen nur die Adresse und der Pfad des Skripts. Mit `claude mcp add --header` stünde das Token dagegen im Klartext in der Datei von Claude Code.
 
+## Schreiben über HTTP
+
+Mit `ECCLIUM_READ_ONLY=false` bietet der Server die Schreib-Tools der Toolsets an, die `ECCLIUM_TOOLSETS` nennt, aber nur einem Token mit dem Scope `write`. Ein Token mit `read` sieht sie nicht, und ein Aufruf endet mit 403 und `insufficient_scope`. Ein Token mit `write` legen Sie mit `ecclium token create <Name> --write` an. Jeder Start warnt, dass Ecclium schreiben darf. Dazu braucht der Server dieselben Ordner und Dateien wie über stdio ([Betrieb über stdio](stdio.md), «Schreiben einschalten»):
+
+- `ECCLIUM_KEYS_DIR`, einen eigenen Ordner für die Tagesschlüssel, ausserhalb des Zustandsordners und ausserhalb jeder Sicherung.
+- `ECCLIUM_KILL_SWITCH_DIR`, den Ordner der Kill-Switches. Anders als über stdio gibt es über HTTP keine Voreinstellung: Ein Server über HTTP läuft meist in einem Container, und ein Ordner `stop` in dessen Volume verpasste die Schalter, die Sie auf dem Rechner anlegen. Eine leere Datei `writes-off` darin hält jedes Schreiben ohne Neustart an.
+- Mit dem Toolset `wiki` dazu `ECCLIUM_MARKER_KEY_FILE` und in der Richtlinie `interactive.inquiriesTo`.
+
+Bevor der Server einen Port belegt, legt er die Ordner für die Tagesschlüssel, die Snapshots und die Freigabe-Warteschlange an und prüft sie. Beim Start und an jedem neuen UTC-Tag vernichtet er Tagesschlüssel, Snapshots und Einträge der Warteschlange nach ihrer Frist, wie über stdio.
+
+Wie ein Schreibvorgang bestätigt wird, legt `ECCLIUM_WRITE_CONFIRMATION` fest ([ADR 0029](../adr/0029-write-guard.md), [ADR 0073](../adr/0073-betrieb-ueber-http.md)). Über HTTP ist `elicitation-or-queue` voreingestellt:
+
+- Ein Client, der Rückfragen kann und die Protokollversion 2026-07-28 spricht, etwa Claude Code, zeigt vor jedem Schreibvorgang eine Rückfrage mit dem, was geschrieben würde. Erst ein «Ja» schreibt.
+- Jeder andere Client, auch einer mit einer älteren Protokollversion, bekommt die Antwort, dass der Schreibvorgang in der Freigabe-Warteschlange wartet. Sie geben ihn mit `ecclium queue approve <Kennung>` frei, mit derselben Konfiguration wie der Server. `ecclium queue list` zeigt, was wartet.
+- Das Bestätigen mit `ct_write_confirm` gibt es über HTTP nur, wenn Sie `ECCLIUM_WRITE_CONFIRMATION=echo-allowed` ausdrücklich setzen, und jeder Start warnt dann. Es beweist nicht, dass ein Mensch zugestimmt hat ([Sicherheit](../security.md#bestätigung-vor-dem-schreiben)).
+
+Den Schlüssel, der eine Rückfrage schützt, zieht der Server bei jedem Start neu und speichert ihn nirgends. Ein Neustart beendet deshalb jede offene Rückfrage, und der Client muss den Schreibvorgang neu anstossen. Ebenso gilt eine Rückfrage nur bei dem Prozess, der sie gestellt hat: Betreiben Sie je Installation genau einen Prozess des Servers. Ein Token hat höchstens 20 offene Rückfragen zugleich, der ganze Server höchstens 100; darüber lehnt der Server einen neuen Schreibvorgang ab, bis ältere Rückfragen nach zehn Minuten verfallen.
+
+Die Grenzen der Richtlinie gelten je Akteur, also je Name eines Tokens: `maxPerDay` eines Eintrags im Abschnitt `interactive` und `readBudgetPerDay` zählen für jedes Token für sich, auch über eine Rotation hinweg, weil der Name bleibt ([Richtlinie](../policy.md)).
+
 ## Grenzen dieser Version
 
-- Nur lesend, siehe oben. Ein Token mit dem Scope `write` schaltet über HTTP nichts frei.
 - Nur statische Bearer-Tokens. Den OAuth-Modus, mit dem sich claude.ai und ChatGPT anmelden, bringt ein späterer Schritt dieser Phase.
 - Ein Mandant, `default`, wie über stdio.
 - Fehlversuche stehen mit ihrem Grund im Log als `http_auth_refused`, noch nicht im Audit, und es gibt noch kein Rate-Limit je Adresse und Token. Beides kommt mit dem nächsten Schritt.
