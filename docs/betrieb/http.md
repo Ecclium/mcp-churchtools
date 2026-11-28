@@ -6,7 +6,7 @@ Ohne weitere Angaben liest der Server über HTTP nur. Wie er schreibt, steht unt
 
 Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.
 
-Geprüft am 27.11.2026 unter macOS mit Claude Code 2.1.332 und einem Server auf `127.0.0.1` gegen eine Testinstanz mit synthetischen Daten: Claude Code verband sich mit dem Skript unter «Claude Code», rief `ct_whoami` und die Liste der Kategorien des Wikis auf, und das Audit nannte den Akteur des Tokens.
+Geprüft am 27.11.2026 unter macOS mit Claude Code 2.1.332 und einem Server auf `127.0.0.1` gegen eine Testinstanz mit synthetischen Daten: Claude Code verband sich mit dem Skript unter «Claude Code», rief `ct_whoami` und die Liste der Kategorien des Wikis auf, und das Audit nannte den Akteur des Tokens. Am 28.11.2026 hängte Claude Code über denselben Weg mit einem Token mit `write` einen Abschnitt an eine Seite an, nach einer Rückfrage, die das Audit mit dem Weg `elicitation` nennt.
 
 ## Voraussetzungen
 
