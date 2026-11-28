@@ -6,6 +6,7 @@
  *
  * @packageDocumentation
  */
+import type { EccliumConfig } from '@ecclium/mcp-churchtools-core';
 import type { HttpBindReason } from '@ecclium/mcp-churchtools-server/http';
 
 import { formatNumber } from '../messages/index.js';
@@ -14,11 +15,11 @@ const address = '‹ECCLIUM_HTTP_ADDRESS›';
 const port = '‹ECCLIUM_HTTP_PORT›';
 const hosts = '‹ECCLIUM_ALLOWED_HOSTS›';
 const file = '‹ECCLIUM_HTTP_TOKENS_FILE›';
+const readOnly = '‹ECCLIUM_READ_ONLY›';
 
 /** Fixed texts of the start and the end. */
 export const serveHttpTexts = Object.freeze({
-  readOnly:
-    'Der Server über HTTP liest nur. Schreiben über HTTP kommt mit einer späteren Version, bis dahin schreibt Ecclium nur im Betrieb über stdio.',
+  readOnly: `Der Server über HTTP liest nur. Schreib-Tools bietet er erst mit ${readOnly} auf ‹false› an.`,
   noToken: `Die Datei aus ${file} hält kein Token, das heute gilt. Jede Anmeldung endet deshalb mit 401. Legen Sie mit ‹ecclium token create› ein Token an. Der Server liest die Datei bei jeder Anfrage neu, ein Neustart ist nicht nötig.`,
   signal:
     'Der Server über HTTP schliesst nach einem Signal. Laufende Anfragen enden noch, höchstens zehn Sekunden lang. Ein zweites Signal beendet ihn sofort.',
@@ -29,22 +30,57 @@ export const serveHttpTexts = Object.freeze({
  *
  * @param valid - The tokens that hold today.
  * @param writing - How many of them have the scope `write`.
+ * @param reads - Whether the server only reads, so that the scope `write`
+ *   opens nothing.
  * @returns One line for stderr.
  * @example
  * ```ts
- * tokensText(2, 1);
+ * tokensText(2, 1, true);
  * ```
  */
-export function tokensText(valid: number, writing: number): string {
+export function tokensText(
+  valid: number,
+  writing: number,
+  reads: boolean,
+): string {
   const holds =
     valid === 1
       ? 'ein Token, das heute gilt'
       : `${formatNumber(valid)} Tokens, die heute gelten`;
+  const which = writing === 1 ? 'hat eines' : `haben ${formatNumber(writing)}`;
   const scope =
     writing === 0
       ? ''
-      : ` Davon ${writing === 1 ? 'hat eines' : `haben ${formatNumber(writing)}`} den Scope ‹write›, der über HTTP in dieser Version nichts freischaltet.`;
+      : reads
+        ? ` Davon ${which} den Scope ‹write›, der nichts freischaltet, solange der Server nur liest.`
+        : ` Davon ${which} den Scope ‹write› und ${writing === 1 ? 'darf' : 'dürfen'} schreiben.`;
   return `Die Datei aus ${file} hält ${holds}.${scope}`;
+}
+
+/**
+ * How a server over HTTP that writes confirms each write (ADR 0029,
+ * ADR 0073). Only a token with the scope `write` sees a write tool.
+ *
+ * @param confirmation - The way of confirmation of the configuration.
+ * @returns One line for stderr.
+ * @example
+ * ```ts
+ * writingText('elicitation-or-queue');
+ * ```
+ */
+export function writingText(
+  confirmation: EccliumConfig['writeConfirmation'],
+): string {
+  const start =
+    'Der Server über HTTP schreibt, nur mit einem Token mit dem Scope ‹write›.';
+  switch (confirmation) {
+    case 'elicitation-or-queue':
+      return `${start} Jeden Schreibvorgang bestätigt eine Person im Client mit einer Rückfrage, wenn der Client sie kann, sonst wartet er in der Freigabe-Warteschlange auf ‹ecclium queue approve›.`;
+    case 'queue':
+      return `${start} Jeder Schreibvorgang wartet in der Freigabe-Warteschlange auf ‹ecclium queue approve›.`;
+    case 'echo-allowed':
+      return `${start} Jeden Schreibvorgang bestätigt eine Person im Client mit einer Rückfrage, wenn der Client sie kann, sonst mit ‹ct_write_confirm›, wo das gilt, sonst wartet er in der Freigabe-Warteschlange auf ‹ecclium queue approve›.`;
+  }
 }
 
 /**

@@ -42,22 +42,17 @@ import type {
 } from '@ecclium/mcp-churchtools-core/http';
 import { DocsIndexError } from '@ecclium/mcp-churchtools-docs-index';
 
-import { privateFileCodeOf } from '../compose/private-file-code.js';
-import { keepsQueue } from '../compose/queue.js';
-import { keepsSnapshots } from '../compose/snapshots.js';
+import { prepareWriteFolders } from '../compose/write-folders.js';
 import { takeEnvironment } from '../environment.js';
 import { type ExitCode, exitCodes } from '../exit-codes.js';
 import {
   auditFileText,
-  dayKeyFolderText,
   egressProxyText,
   emptyToolsetText,
   type MessageText,
   problemText,
-  queueFolderText,
   quotaFolderText,
   refusalText,
-  snapshotFolderText,
   startText,
   toolsetsText,
   warningText,
@@ -264,54 +259,19 @@ export async function startStdio(
         return exitCodes.invalidConfig;
       }
     }
-    // The folder of the day keys of the snapshots, made and checked while
-    // fd 2 still blocks, so that one that cannot be used reports with the
-    // notices, and before the second stage destroys keys in it. Also while
-    // the server only reads: keys of an earlier run that wrote still go
-    // once their retention is over. The folder of the queue comes with its
-    // first key (ADR 0031).
-    const { keysDir } = loaded.config;
-    if (keysDir !== undefined) {
-      try {
-        prepareKeys(keysDir, 'snapshot');
-      } catch (error) {
-        const code = privateFileCodeOf(error);
-        if (code === undefined) throw error;
-        notices([...texts, dayKeyFolderText(code)]);
-        auditFile?.close();
-        return exitCodes.invalidConfig;
-      }
-    }
-    // The folder of the snapshots of writes in the folder of state, next to
-    // the folder of their day keys and under the same rule as the build of
-    // the pipeline, so that it exists only where the writes keep snapshots.
-    // A write whose snapshot cannot be kept is never sent, so a folder
-    // that cannot be used stops the start (ADR 0031).
-    if (keepsSnapshots(loaded.config)) {
-      try {
-        prepareSnapshots(loaded.config.stateDir);
-      } catch (error) {
-        const code = privateFileCodeOf(error);
-        if (code === undefined) throw error;
-        notices([...texts, snapshotFolderText(code)]);
-        auditFile?.close();
-        return exitCodes.invalidConfig;
-      }
-    }
-    // The folder of the queue of approvals in the folder of state, for a
-    // server that writes: a write that no person can confirm in the client
-    // waits there for the operator, so a folder that cannot be used stops
-    // the start. Its day keys come with their first entry (ADR 0031).
-    if (keepsQueue(loaded.config)) {
-      try {
-        prepareQueue(loaded.config.stateDir);
-      } catch (error) {
-        const code = privateFileCodeOf(error);
-        if (code === undefined) throw error;
-        notices([...texts, queueFolderText(code)]);
-        auditFile?.close();
-        return exitCodes.invalidConfig;
-      }
+    // The folders of the day keys, the snapshots and the queue, made and
+    // checked while fd 2 still blocks, so that one that cannot be used
+    // reports with the notices, and before the second stage destroys keys
+    // in them (ADR 0031).
+    const folderProblem = prepareWriteFolders(loaded.config, {
+      prepareDayKeyFolder: prepareKeys,
+      prepareSnapshotFolder: prepareSnapshots,
+      prepareQueueFolder: prepareQueue,
+    });
+    if (folderProblem !== undefined) {
+      notices([...texts, folderProblem]);
+      auditFile?.close();
+      return exitCodes.invalidConfig;
     }
     const torn = notices(texts);
     // Only now: the server, its SDK and undici make fd 2 non-blocking

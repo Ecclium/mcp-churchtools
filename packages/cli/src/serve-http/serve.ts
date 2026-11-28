@@ -4,18 +4,28 @@
  *
  * The start runs in this order, and every check comes before the port:
  * the configuration over HTTP, which requires the folder of state and the
- * file of the tokens and refuses writes (78), the catalog of tools (70 for
- * a refusal of the registry or a docs index that cannot be read), the file
- * of the tokens, the audit file and the folder of the counters (78), the
- * proxy (69). Only then come the stderr writer, the pipeline and the
- * binding; an error of the binding ends with 78 as well.
- * The server reads; writing over HTTP comes with a later version.
+ * file of the tokens, and for a server that writes the folders of keys and
+ * of the kill switches (78), the catalog of tools (70 for a refusal of the
+ * registry or a docs index that cannot be read), the file of the tokens,
+ * the audit file, the folder of the counters and, for writes, the folders
+ * of the day keys, the snapshots and the queue (78), the proxy (69). Only
+ * then come the stderr writer, the pipeline and the binding; an error of
+ * the binding ends with 78 as well.
+ *
+ * A server that writes confirms each write as its configuration says, by
+ * default with a question in the client or in the queue of approvals,
+ * never with the echo unless the operator sets it (ADR 0029, ADR 0073).
+ * The key that signs the requestState of a question is drawn at random at
+ * each start and never stored, so that no question of an earlier start or
+ * of another process counts.
  *
  * While it runs, the audit file of a new UTC day starts and the files past
- * their retention go, as over stdio, and the days of the last use of the
- * tokens that lie more than 365 days back go at the start and at every
- * look of the timer of the day, at least once an hour: a look with nothing
- * to remove costs one read and no lock. SIGTERM and SIGINT close the server: no new connection, the
+ * their retention go, as over stdio, the day keys, snapshots and entries
+ * of the queue past their retention go at the start and on each new UTC
+ * day, and the days of the last use of the tokens that lie more than 365
+ * days back go at the start and at every look of the timer of the day, at
+ * least once an hour: a look with nothing to remove costs one read and no
+ * lock. SIGTERM and SIGINT close the server: no new connection, the
  * running requests end within ten seconds, then the transport and the
  * audit file close, and the command ends with 143 or 130. A second signal
  * ends the process at once. SIGHUP is left to the process, so that a
@@ -23,6 +33,7 @@
  *
  * @packageDocumentation
  */
+import { randomBytes } from 'node:crypto';
 import { isProxy } from 'node:util/types';
 
 import {
@@ -72,6 +83,8 @@ import {
 
 import { untilNextDay } from '../compose/day-timer.js';
 import { composeToolPipeline } from '../compose/pipeline.js';
+import { createRetentionSweep } from '../compose/retention.js';
+import { prepareWriteFolders } from '../compose/write-folders.js';
 import { type ExitCode, exitCodes } from '../exit-codes.js';
 import {
   auditFileText,
@@ -97,6 +110,7 @@ import {
   listeningText,
   serveHttpTexts,
   tokensText,
+  writingText,
 } from './texts.js';
 
 /** What the server over HTTP needs of its process. Tests replace it. */
@@ -298,8 +312,7 @@ export async function runServeHttp(
   if (!loaded.ok) return exitCodes.invalidConfig;
   const { config } = loaded;
   const { stateDir, httpTokensFile } = config;
-  // The loader requires both over HTTP and refuses writes there; this
-  // holds the types to it.
+  // The loader requires both over HTTP; this holds the types to it.
   if (stateDir === undefined || httpTokensFile === undefined) {
     return exitCodes.invalidConfig;
   }
@@ -351,9 +364,14 @@ export async function runServeHttp(
       : tokensText(
           valid.length,
           valid.filter((entry) => entry.scopes.includes('write')).length,
+          config.readOnly,
         ),
   );
-  output.stderr(serveHttpTexts.readOnly);
+  output.stderr(
+    config.readOnly
+      ? serveHttpTexts.readOnly
+      : writingText(config.writeConfirmation),
+  );
 
   // Every call over HTTP goes into the audit file before its result
   // (ADR 0028), and the counters and the last use lie next to it.
@@ -373,6 +391,13 @@ export async function runServeHttp(
     const prepared = prepareQuotaFolder(stateDir);
     if (!prepared.ok) {
       output.stderr(quotaFolderText(prepared.code));
+      return exitCodes.invalidConfig;
+    }
+    // The folders of the day keys, the snapshots and the queue, before the
+    // sweep destroys keys in them and before the first write (ADR 0031).
+    const folderProblem = prepareWriteFolders(config);
+    if (folderProblem !== undefined) {
+      output.stderr(folderProblem);
       return exitCodes.invalidConfig;
     }
     // With a proxy, a tunnel to ChurchTools before the first call, without
@@ -537,6 +562,17 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
       }
     };
     await prune();
+    // The day keys of the snapshots and of the queue past their retention
+    // go at the start and then once on each new UTC day, with their
+    // records and entries, also while the server only reads (ADR 0031).
+    const sweepDayKeys = createRetentionSweep({
+      dayKeys: composed.dayKeys,
+      snapshots: composed.snapshots,
+      queue: composed.queue,
+      clock,
+      logger: processLogger,
+    });
+    sweepDayKeys?.();
     const armDayTimer = (): void => {
       if (closing) return;
       let now = Number.NaN;
@@ -549,7 +585,11 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
         try {
           auditFile.tick();
         } finally {
-          void prune().finally(armDayTimer);
+          try {
+            sweepDayKeys?.();
+          } finally {
+            void prune().finally(armDayTimer);
+          }
         }
       }, untilNextDay(now)).unref();
     };
@@ -581,6 +621,11 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
           bound: { tenantId },
         }),
       version,
+      // The key of the questions before a write: random for this start
+      // and never stored, so that no requestState of an earlier start or
+      // of another process counts (ADR 0029, ADR 0073). A server that only
+      // reads asks nothing.
+      ...(config.readOnly ? {} : { requestStateKey: randomBytes(32) }),
       host: config.httpAddress,
       port: config.httpPort,
       ...(config.allowedHosts === undefined
