@@ -425,10 +425,16 @@ describe('ecclium serve-http', () => {
       'ECCLIUM_HTTP_TOKENS_FILE',
     ],
     [
-      'with writes',
+      'to write without the folder of keys',
       { ECCLIUM_READ_ONLY: 'false' },
-      'http_writes_unsupported',
-      'ECCLIUM_READ_ONLY',
+      'keys_dir_required',
+      'ECCLIUM_KEYS_DIR',
+    ],
+    [
+      'to write without the folder of the kill switches',
+      { ECCLIUM_READ_ONLY: 'false', ECCLIUM_KEYS_DIR: privateDir('keys') },
+      'http_kill_switch_dir_required',
+      'ECCLIUM_KILL_SWITCH_DIR',
     ],
     [
       'with an address beyond loopback and no hosts',

@@ -678,9 +678,8 @@ export const variables: readonly Variable[] = Object.freeze([
     stdioOnly: false,
     runner: true,
   }),
-  // The folder of the day keys (ADR 0031): needed as soon as the server
-  // or the runner writes, of the servers over stdio only, since the server
-  // over HTTP does not write in this version.
+  // The folder of the day keys (ADR 0031): needed as soon as a server or
+  // the runner writes, over stdio and over HTTP alike (ADR 0073).
   row({
     name: 'ECCLIUM_KEYS_DIR',
     kind: 'path',
@@ -688,14 +687,13 @@ export const variables: readonly Variable[] = Object.freeze([
     choices: [],
     defaultValue: undefined,
     secret: false,
-    stdioOnly: true,
+    stdioOnly: false,
     runner: true,
   }),
   // The folder of the kill switches (ADR 0029): over stdio by default the
-  // folder stop of the folder of state, for the runner required, in its
-  // container /config/stop, which comes with /config (ADR 0036). Like the
-  // folder of keys, only over stdio and for the runner, which always
-  // requires it.
+  // folder stop of the folder of state, for the runner and for a server
+  // over HTTP that writes required, in their containers /config/stop,
+  // which comes with /config (ADR 0036, ADR 0073).
   row({
     name: 'ECCLIUM_KILL_SWITCH_DIR',
     kind: 'path',
@@ -703,7 +701,7 @@ export const variables: readonly Variable[] = Object.freeze([
     choices: [],
     defaultValue: undefined,
     secret: false,
-    stdioOnly: true,
+    stdioOnly: false,
     runner: true,
   }),
   // The snapshots of writes (ADR 0031): on unless the operator turns them

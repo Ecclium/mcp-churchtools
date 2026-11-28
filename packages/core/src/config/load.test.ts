@@ -1028,28 +1028,54 @@ describe('loadConfig and the folder of keys', () => {
     ]);
   });
 
-  // Over HTTP the variable is refused, so a server over HTTP cannot write
-  // in this version; a write there has a problem of its own, which names
-  // no folder that HTTP refuses.
-  it('refuses the folder over http without looking at it, and refuses writes over http with their own problem', () => {
+  // The server over HTTP writes with the same folder of keys as a server
+  // over stdio (ADR 0073).
+  it('takes the folder over http and checks it as over stdio', () => {
     const folder = memoryFolder();
-    expect(problems(withKeysDir(keysDirPath, folder.fs, 'http'))).toEqual([
-      ['stdio_only', 'ECCLIUM_KEYS_DIR'],
-    ]);
-    expect(folder.looked).not.toContain(keysDirPath);
-    expect(
-      problems(load({ ...valid(), ECCLIUM_READ_ONLY: 'false' }, 'http')),
-    ).toEqual([['http_writes_unsupported', 'ECCLIUM_READ_ONLY']]);
-    // Counter-check: over stdio the same write asks for the folder.
+    const result = withKeysDir(keysDirPath, folder.fs, 'http');
+    expect(problems(result)).toEqual([]);
+    expect(result.ok && result.config.keysDir).toBe(keysDirPath);
+    expect(folder.looked).toContain(keysDirPath);
     expect(
       problems(
-        load({
-          ...valid(),
-          ECCLIUM_READ_ONLY: 'false',
-          ECCLIUM_STATE_DIR: stateDirPath,
-        }),
+        withKeysDir(
+          keysDirPath,
+          memoryFolder({ keys: { mode: 0o40755 } }).fs,
+          'http',
+        ),
       ),
-    ).toContainEqual(['keys_dir_required', 'ECCLIUM_KEYS_DIR']);
+    ).toEqual([['keys_dir_mode', 'ECCLIUM_KEYS_DIR']]);
+  });
+
+  it('asks for the folder when the server over http writes, and not while it reads', () => {
+    const writing = load(
+      {
+        ...valid(),
+        ECCLIUM_READ_ONLY: 'false',
+        ECCLIUM_KILL_SWITCH_DIR: killSwitchPath,
+      },
+      'http',
+    );
+    expect(problems(writing)).toEqual([
+      ['keys_dir_required', 'ECCLIUM_KEYS_DIR'],
+    ]);
+    expect(setting(writing, 'keysDir')?.origin).toBe('missing');
+    const reading = load(valid(), 'http');
+    expect(problems(reading)).toEqual([]);
+    expect(setting(reading, 'keysDir')?.origin).toBe('unset');
+  });
+
+  it('lets the server over http write with both folders', () => {
+    const result = withKeysDir(keysDirPath, memoryFolder().fs, 'http', {
+      ECCLIUM_READ_ONLY: 'false',
+      ECCLIUM_KILL_SWITCH_DIR: killSwitchPath,
+    });
+    expect(problems(result)).toEqual([]);
+    expect(result.ok && result.config.readOnly).toBe(false);
+    expect(result.ok && result.config.writeConfirmation).toBe(
+      'elicitation-or-queue',
+    );
+    expect(result.report.warnings).toEqual(['writes_enabled']);
   });
 
   it('refuses the folder and keeps its path out of the report', () => {
@@ -1552,12 +1578,64 @@ describe('loadConfig and the folder of the kill switches', () => {
     expect(folders.looked).not.toContain(killSwitchPath);
   });
 
-  it('is refused over HTTP, where the server does not write', () => {
+  // Over HTTP the server runs in a container as a rule, so it takes its
+  // kill switches only from a folder the operator names, like the runner,
+  // and never from a folder stop in its own volume (ADR 0036, ADR 0073).
+  it('is required over http when the server writes, and named by its variable', () => {
+    const missing = writes({}, memoryFolder().fs, 'http');
+    expect(problems(missing)).toEqual([
+      ['http_kill_switch_dir_required', 'ECCLIUM_KILL_SWITCH_DIR'],
+    ]);
+    expect(setting(missing, 'killSwitchDir')).toMatchObject({
+      origin: 'missing',
+    });
+    const named = writes(
+      { ECCLIUM_KILL_SWITCH_DIR: killSwitchPath },
+      memoryFolder().fs,
+      'http',
+    );
+    expect(problems(named)).toEqual([]);
+    expect(named.ok ? named.config.killSwitchDir : undefined).toBe(
+      killSwitchPath,
+    );
+    // Counter-check: over stdio the folder stop of the folder of state.
+    const overStdio = writes({});
+    expect(overStdio.ok ? overStdio.config.killSwitchDir : undefined).toBe(
+      `${stateDirPath}/stop`,
+    );
+  });
+
+  it('checks the folder over http as over stdio once the server writes', () => {
+    const folders = memoryFolder({ killSwitch: { mode: 0o40775 } });
     expect(
-      codes(
-        load({ ...valid(), ECCLIUM_KILL_SWITCH_DIR: killSwitchPath }, 'http'),
+      problems(
+        writes({ ECCLIUM_KILL_SWITCH_DIR: killSwitchPath }, folders.fs, 'http'),
       ),
-    ).toContain('stdio_only');
+    ).toEqual([['kill_switch_dir_writable', 'ECCLIUM_KILL_SWITCH_DIR']]);
+    expect(folders.looked).toContain(killSwitchPath);
+  });
+
+  it('gives the server over http that only reads no folder and looks at none', () => {
+    const folders = memoryFolder({ killSwitch: { error: 'ENOENT' } });
+    const without = load(
+      valid(),
+      'http',
+      memoryFiles().fs,
+      undefined,
+      folders.fs,
+    );
+    expect(problems(without)).toEqual([]);
+    expect(without.ok ? without.config.killSwitchDir : 'set').toBeUndefined();
+    expect(setting(without, 'killSwitchDir')?.origin).toBe('unset');
+    const named = load(
+      { ...valid(), ECCLIUM_KILL_SWITCH_DIR: killSwitchPath },
+      'http',
+      memoryFiles().fs,
+      undefined,
+      folders.fs,
+    );
+    expect(problems(named)).toEqual([]);
+    expect(folders.looked).not.toContain(killSwitchPath);
   });
 
   it('is required for the runner, which has no folder stop by default', () => {
@@ -1799,8 +1877,8 @@ describe('loadConfig and the confirmation of writes', () => {
     },
   );
 
-  // Also while the server only reads: over HTTP no server writes in this
-  // version, and the operator learns of the choice before one does.
+  // Also while the server only reads, so that the operator learns of the
+  // choice before a server writes with it.
   it('takes echo-allowed over http only with a warning', () => {
     const result = confirming('echo-allowed', 'http');
     expect(result.ok && result.config.writeConfirmation).toBe('echo-allowed');
@@ -1827,11 +1905,12 @@ describe('loadConfig and the confirmation of writes', () => {
         ...valid(),
         ECCLIUM_READ_ONLY: 'false',
         ECCLIUM_WRITE_CONFIRMATION: 'echo-allowed',
+        ECCLIUM_KEYS_DIR: keysDirPath,
       },
       'http',
     );
     expect(problems(result)).toEqual([
-      ['http_writes_unsupported', 'ECCLIUM_READ_ONLY'],
+      ['http_kill_switch_dir_required', 'ECCLIUM_KILL_SWITCH_DIR'],
     ]);
     expect(result.report.warnings).toEqual([
       'writes_enabled',
@@ -3969,8 +4048,15 @@ describe('loadConfig and its problems', () => {
       load({ ...valid(), ECCLIUM_HTTP_ADDRESS: '0.0.0.0' }, 'http'),
     http_state_dir_required: () =>
       load({ ...valid(), ECCLIUM_STATE_DIR: undefined }, 'http'),
-    http_writes_unsupported: () =>
-      load({ ...valid(), ECCLIUM_READ_ONLY: 'false' }, 'http'),
+    http_kill_switch_dir_required: () =>
+      load(
+        {
+          ...valid(),
+          ECCLIUM_READ_ONLY: 'false',
+          ECCLIUM_KEYS_DIR: keysDirPath,
+        },
+        'http',
+      ),
     // The targets in the local network (ADR 0035).
     egress_allow_lan_invalid: () =>
       load({ ...valid(), ECCLIUM_EGRESS_ALLOW_LAN: 'x' }),
