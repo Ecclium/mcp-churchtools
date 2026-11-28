@@ -40,6 +40,8 @@ interface Faults {
   readonly unbounded?: boolean;
   /** Makes room by dropping the oldest entry when full. */
   readonly evicts?: boolean;
+  /** Lets one tenant and actor fill the whole store. */
+  readonly ignoresShare?: boolean;
   /** Reads and changes an entry in two turns of the event loop. */
   readonly racy?: boolean;
 }
@@ -89,12 +91,23 @@ const room = <Value>(
 const planStore = (
   clock: Clock,
   capacity: number,
+  perActor: number,
   faults: Faults = {},
 ): PlanStore => {
   const plans = new Map<
     string,
-    { readonly plan: PlannedWrite; readonly until: number }
+    {
+      readonly plan: PlannedWrite;
+      readonly owner: string;
+      readonly until: number;
+    }
   >();
+  const ownerOf = (ctx: TenantContext): string =>
+    JSON.stringify([ctx.tenantId, ctx.actor.kind, ctx.actor.id]);
+  const shareFull = (owner: string): boolean =>
+    faults.ignoresShare !== true &&
+    [...plans.values()].filter((entry) => entry.owner === owner).length >=
+      perActor;
   return {
     put: (ctx, hash, plan, ttl) =>
       Promise.resolve().then(() => {
@@ -104,9 +117,15 @@ const planStore = (
           if (!(now < entry.until)) plans.delete(key);
         }
         const key = keyOf(ctx, hash, faults);
+        const owner = ownerOf(ctx);
+        if (!plans.has(key) && shareFull(owner)) return 'full';
         if (!plans.has(key) && !room(plans, capacity, faults)) return 'full';
         if (faults.forgets !== true) {
-          plans.set(key, { plan, until: untilOf(now, ttl, planTtl, faults) });
+          plans.set(key, {
+            plan,
+            owner,
+            until: untilOf(now, ttl, planTtl, faults),
+          });
         }
         return 'stored' as const;
       }),
@@ -167,12 +186,19 @@ describe('the checks of a store of plans', () => {
   it.each(planStoreChecks)(
     '$name: passes for a sound store',
     async ({ run }) => {
-      await run((clock, capacity) => planStore(clock, capacity));
+      await run((clock, capacity, perActor) =>
+        planStore(clock, capacity, perActor),
+      );
     },
   );
 
   it.each<[string, Faults, string]>([
     ['gives a plan twice', { repeats: true }, 'gives a plan back once'],
+    [
+      'lets one actor fill it',
+      { ignoresShare: true },
+      'beyond its share and keeps room',
+    ],
     ['mixes tenants', { ignoresTenant: true }, 'keeps tenants and actors'],
     ['mixes hashes', { ignoresValue: true }, 'apart by their hash'],
     ['keeps plans forever', { neverExpires: true }, 'never after'],
@@ -183,8 +209,8 @@ describe('the checks of a store of plans', () => {
     ['drops the oldest plan when full', { evicts: true }, 'answers full'],
     ['lets two takes get the same plan', { racy: true }, 'only one of many'],
   ])('fail for a store that %s', async (_name, faults, expected) => {
-    const open: OpenPlanStore = (clock, capacity) =>
-      planStore(clock, capacity, faults);
+    const open: OpenPlanStore = (clock, capacity, perActor) =>
+      planStore(clock, capacity, perActor, faults);
     const failed = await fails(planStoreChecks, open);
     expect(failed.some((name) => name.includes(expected))).toBe(true);
   });

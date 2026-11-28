@@ -16,6 +16,7 @@ import {
 import {
   createMemoryPlanStore,
   maxOpenPlans,
+  maxOpenPlansPerActor,
   planTtlMs,
 } from './plan-store.js';
 
@@ -33,12 +34,15 @@ const brokenClock: Clock = Object.freeze({ now: (): number => Number.NaN });
 
 describe('the store of plans in memory', () => {
   it.each(planStoreChecks)('$name', async ({ run }) => {
-    await run((clock, capacity) => createMemoryPlanStore(clock, capacity));
+    await run((clock, capacity, perActor) =>
+      createMemoryPlanStore(clock, capacity, perActor),
+    );
   });
 
-  it('keeps plans for 600 seconds and at most 100 of them (ADR 0029)', () => {
+  it('keeps plans for 600 seconds, at most 100 of them and 20 of one actor (ADR 0029, ADR 0073)', () => {
     expect(planTtlMs).toBe(600_000);
     expect(maxOpenPlans).toBe(100);
+    expect(maxOpenPlansPerActor).toBe(20);
   });
 
   it('answers full beyond its capacity and stores again once plans expire', async () => {
@@ -63,13 +67,53 @@ describe('the store of plans in memory', () => {
     expect(await store.take(ctx, hashOf(2))).toBeUndefined();
   });
 
-  it('holds 100 plans by default and refuses the 101st', async () => {
+  it('holds 20 plans of one actor by default and refuses the 21st, while another actor still plans', async () => {
     const store = createMemoryPlanStore(createTestClock(start));
-    for (let index = 0; index < maxOpenPlans; index += 1) {
-      await store.put(ctx, hashOf(index), stubPlan('x'), planTtlMs);
+    for (let index = 0; index < maxOpenPlansPerActor; index += 1) {
+      expect(
+        await store.put(ctx, hashOf(index), stubPlan('x'), planTtlMs),
+      ).toBe('stored');
     }
     expect(
-      await store.put(ctx, hashOf(maxOpenPlans), stubPlan('x'), planTtlMs),
+      await store.put(
+        ctx,
+        hashOf(maxOpenPlansPerActor),
+        stubPlan('x'),
+        planTtlMs,
+      ),
+    ).toBe('full');
+    const other = quotaContext('demo-tenant', 'user', 'bearer:claude-code');
+    expect(await store.put(other, hashOf(0), stubPlan('y'), planTtlMs)).toBe(
+      'stored',
+    );
+    // A plan taken makes room in the share again.
+    await store.take(ctx, hashOf(0));
+    expect(
+      await store.put(
+        ctx,
+        hashOf(maxOpenPlansPerActor),
+        stubPlan('x'),
+        planTtlMs,
+      ),
+    ).toBe('stored');
+  });
+
+  it('holds 100 plans by default, of five actors, and refuses the 101st', async () => {
+    const store = createMemoryPlanStore(createTestClock(start));
+    const actors = Array.from({ length: 6 }, (_, index) =>
+      quotaContext('demo-tenant', 'user', `bearer:token-${String(index)}`),
+    );
+    for (let index = 0; index < maxOpenPlans; index += 1) {
+      const actor = actors[Math.floor(index / maxOpenPlansPerActor)];
+      if (actor === undefined) throw new Error('No actor.');
+      expect(
+        await store.put(actor, hashOf(index), stubPlan('x'), planTtlMs),
+      ).toBe('stored');
+    }
+    const sixth = actors[5];
+    if (sixth === undefined) throw new Error('No actor.');
+    expect(
+      await store.put(sixth, hashOf(maxOpenPlans), stubPlan('x'), planTtlMs),
     ).toBe('full');
   });
 
@@ -112,6 +156,21 @@ describe('the store of plans in memory', () => {
         createMemoryPlanStore(createTestClock(start), capacity),
       ).toThrow(TypeError);
     }
+  });
+
+  it('refuses a share of an actor that is no whole number from 1 up to the capacity, and takes the capacity when it is below 20', async () => {
+    for (const perActor of [0, -1, 1.5, Number.NaN, 4]) {
+      expect(() =>
+        createMemoryPlanStore(createTestClock(start), 3, perActor),
+      ).toThrow(TypeError);
+    }
+    const store = createMemoryPlanStore(createTestClock(start), 2);
+    expect(await store.put(ctx, hashOf(0), stubPlan('x'), planTtlMs)).toBe(
+      'stored',
+    );
+    expect(await store.put(ctx, hashOf(1), stubPlan('x'), planTtlMs)).toBe(
+      'stored',
+    );
   });
 
   it('is frozen', () => {
