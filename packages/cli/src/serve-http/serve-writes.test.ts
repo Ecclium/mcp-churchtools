@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -430,7 +431,54 @@ describe('ecclium serve-http with writes', () => {
     expect(written).toContain(tool);
     expect(written).not.toContain('ct_write_confirm');
     expect(names(await legacy(app, reader, 'tools/list'))).not.toContain(tool);
+    // A token with read only gets 403 for a write tool, and nothing is
+    // planned or written (ADR 0074).
+    const refused = await post(
+      app,
+      reader,
+      {
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/call',
+        params: { name: tool, arguments: section('Nur lesend') },
+      },
+      { 'mcp-protocol-version': '2025-11-25' },
+    );
+    expect(refused.status).toBe(403);
+    expect(session.audit().at(-1)).toMatchObject({
+      actor: { kind: 'user', id: 'bearer:reader' },
+      errorCode: 'permission',
+    });
+    expect(installation.page.version).toBe(3);
     await expect(session.stop()).resolves.toBe(exitCodes.terminated);
+  });
+
+  // The day keys past their retention go at the start, also while the
+  // server only reads, so that keys of an earlier start that wrote still
+  // go in time (ADR 0031).
+  it('destroys the day keys past their retention at the start, also while the server only reads', async () => {
+    const installation = install({ ECCLIUM_READ_ONLY: 'true' });
+    const folder = join(
+      installation.environment['ECCLIUM_KEYS_DIR'] ?? '',
+      'snapshot',
+    );
+    mkdirSync(folder, { mode: 0o700 });
+    chmodSync(folder, 0o700);
+    const old = privateFile(
+      join(folder, 'default.2026-10-01.key'),
+      Buffer.alloc(32).toString('latin1'),
+    );
+    const recent = privateFile(
+      join(folder, 'default.2026-11-27.key'),
+      Buffer.alloc(32).toString('latin1'),
+    );
+    const session = start(installation);
+    await session.bound;
+    await vi.waitFor(() => {
+      expect(existsSync(old)).toBe(false);
+    });
+    expect(existsSync(recent)).toBe(true);
+    await session.stop();
   });
 
   // A write whose snapshot cannot be kept is never sent (ADR 0031), so a

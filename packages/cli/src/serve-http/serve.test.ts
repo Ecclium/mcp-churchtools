@@ -703,6 +703,7 @@ describe('the texts of ecclium serve-http', () => {
     tokensText(1_200, 3, true),
     tokensText(2, 1, false),
     tokensText(1_200, 3, false),
+    tokensText(2, 0, false),
     writingText('elicitation-or-queue'),
     writingText('queue'),
     writingText('echo-allowed'),
@@ -751,6 +752,9 @@ describe('the texts of ecclium serve-http', () => {
     );
     expect(tokensText(3, 2, false)).toContain(
       'Davon haben 2 den Scope ‹write› und dürfen schreiben.',
+    );
+    expect(tokensText(2, 0, false)).toContain(
+      'Keines hat den Scope ‹write›, deshalb sieht keines ein Schreib-Tool.',
     );
   });
 

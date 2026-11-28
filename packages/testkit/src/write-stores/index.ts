@@ -219,6 +219,9 @@ export const planStoreChecks: readonly WriteStoreCheck<OpenPlanStore>[] =
         // share of an actor, fills the store.
         const store = open(createTestClock(start), small, 1);
         const actors = [one, ...others];
+        // One actor more than the capacity, so that the last plan meets a
+        // full store and an empty share.
+        assert.ok(actors.length > small);
         const plans = Array.from({ length: small }, (_, index) =>
           stubPlan(String(index)),
         );

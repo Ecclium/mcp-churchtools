@@ -50,7 +50,9 @@ export function tokensText(
   const which = writing === 1 ? 'hat eines' : `haben ${formatNumber(writing)}`;
   const scope =
     writing === 0
-      ? ''
+      ? reads
+        ? ''
+        : ' Keines hat den Scope ‹write›, deshalb sieht keines ein Schreib-Tool.'
       : reads
         ? ` Davon ${which} den Scope ‹write›, der nichts freischaltet, solange der Server nur liest.`
         : ` Davon ${which} den Scope ‹write› und ${writing === 1 ? 'darf' : 'dürfen'} schreiben.`;
