@@ -71,6 +71,8 @@ import {
   nodeOptionsVariableName,
   type PlainVariableName,
   readAllowLanList,
+  type RenamedVariable,
+  renamedVariables,
   readToolsetList,
   recommendedRetentionMonths,
   reservedStdioSubjects,
@@ -413,6 +415,11 @@ export interface SettingReport {
    */
   readonly origin: ValueOrigin | 'unset' | 'missing' | 'invalid';
   readonly shown: ShownValue;
+  /**
+   * The former name under which the value was set, when the variable was
+   * renamed and the old name still holds (ADR 0055).
+   */
+  readonly renamedFrom?: string;
 }
 
 /** One problem in the report. */
@@ -485,6 +492,11 @@ export interface ConfigSources {
    * tests.
    */
   readonly stateDirFiles?: StateDirFileSystem;
+  /**
+   * The table of renamed variables, only for tests; the one of the core,
+   * {@link renamedVariables}, when absent.
+   */
+  readonly renamedVariables?: readonly RenamedVariable[];
 }
 
 /** The most problems a report lists. */
@@ -646,6 +658,7 @@ const unknownRank = replacedRank + 1;
 /** What a name with the prefix is: a known variable or a problem. */
 type SortedName =
   | { readonly kind: 'known'; readonly name: VariableName }
+  | { readonly kind: 'renamed'; readonly row: RenamedVariable }
   | {
       readonly kind: 'problem';
       readonly code: ConfigProblemCode;
@@ -656,7 +669,10 @@ type SortedName =
 // Names are sorted out before any value is looked at, so a name that is
 // wrong never has its value checked. Shared by both loaders, so that the
 // commands for the audit refuse the same names as the start.
-const sortName = (key: string): SortedName => {
+const sortName = (
+  key: string,
+  renamed: readonly RenamedVariable[] = renamedVariables,
+): SortedName => {
   const upper = asciiUpper(key);
   const known = (variableNames as readonly string[]).indexOf(upper);
   const problem = (
@@ -678,10 +694,60 @@ const sortName = (key: string): SortedName => {
     return problem('miscased_variable', known, upper);
   }
   if (known >= 0) return { kind: 'known', name: upper as VariableName };
+  // A former name counts for the current one while it holds (ADR 0055),
+  // in the same spelling rules as a known name.
+  const row = renamed.find((entry) => entry.old === upper);
+  if (row !== undefined) {
+    return key === upper
+      ? { kind: 'renamed', row }
+      : problem('miscased_variable', variableNames.indexOf(row.current), upper);
+  }
   return reportableNamePattern.test(key)
     ? problem('unknown_variable', unknownRank, key)
     : problem('unknown_variable', unknownRank + 1);
 };
+
+/** A value set under a former name, by the current name. */
+type FromOld = Map<
+  VariableName,
+  { readonly old: string; readonly value: string }
+>;
+
+// The variables set under a former name (ADR 0055): each counts for its
+// current name, unless that is set as well, which is a problem, so that
+// neither value wins silently. Gives the former name of each one taken.
+const takeRenamed = (
+  given: Map<VariableName, string>,
+  fromOld: FromOld,
+  conflict: (name: VariableName) => void,
+): ReadonlyMap<VariableName, string> => {
+  const taken = new Map<VariableName, string>();
+  for (const [current, { old, value }] of fromOld) {
+    if (given.has(current)) {
+      conflict(current);
+      continue;
+    }
+    given.set(current, value);
+    taken.set(current, old);
+  }
+  return taken;
+};
+
+// Whether a value is a table of renamed variables a test may hand the
+// loader: each row a former name in the form of a reported name, a
+// current name and a version.
+const isRenamedTable = (value: unknown): value is readonly RenamedVariable[] =>
+  Array.isArray(value) &&
+  value.every((row: unknown) => {
+    if (!isRecord(row)) return false;
+    const { old, current, until } = row as Readonly<Record<string, unknown>>;
+    return (
+      typeof old === 'string' &&
+      reportableNamePattern.test(old) &&
+      (variableNames as readonly unknown[]).includes(current) &&
+      typeof until === 'string'
+    );
+  });
 
 // The toolsets with tools that give results only with their line in the
 // audit file, because they hold special data or name persons: persons, and
@@ -752,7 +818,9 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   const execArgv = ownData(sources, 'execArgv');
   const tokenFiles = ownData(sources, 'tokenFiles');
   const stateDirFiles = ownData(sources, 'stateDirFiles');
+  const renamedTable = ownData(sources, 'renamedVariables') ?? renamedVariables;
   if (!isRecord(environment)) throw new TypeError(invalidSources);
+  if (!isRenamedTable(renamedTable)) throw new TypeError(invalidSources);
   if (tokenFiles !== undefined && !isRecord(tokenFiles)) {
     throw new TypeError(invalidSources);
   }
@@ -791,6 +859,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   // The snapshot. Only names with the prefix and the variables of Node.js
   // listed above are read at all; the values of others are never touched.
   const given = new Map<VariableName, string>();
+  const fromOld: FromOld = new Map();
   const inNodeOptions = new Set<string>();
   // The variables of debug output of the library for YAML that are set,
   // each in capitals, for the file of the policy below.
@@ -841,9 +910,11 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       if (isSet(value)) trustStoreExtended = true;
       continue;
     }
-    const sorted = sortName(key);
+    const sorted = sortName(key, renamedTable);
     if (sorted.kind === 'known') given.set(sorted.name, value);
-    else add(sorted.code, sorted.rank, sorted.variable);
+    else if (sorted.kind === 'renamed') {
+      fromOld.set(sorted.row.current, { old: sorted.row.old, value });
+    } else add(sorted.code, sorted.rank, sorted.variable);
   }
 
   // The options of TLS, in NODE_OPTIONS and among those Node.js was started
@@ -900,13 +971,28 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
 
   const warnings = new Set<ConfigWarningCode>();
   const settings: SettingReport[] = [];
+  // A variable under a former name counts for its current one, with a
+  // warning and the former name beside its setting (ADR 0055).
+  const renamedFrom = takeRenamed(given, fromOld, (name) => {
+    report('renamed_variable_conflict', name);
+  });
+  if (renamedFrom.size > 0) warnings.add('variable_renamed');
   const setting = (
     key: SettingKey,
     variable: VariableName,
     origin: SettingReport['origin'],
     shown: ShownValue,
   ): void => {
-    settings.push(record({ key, variable, origin, shown }));
+    const old = renamedFrom.get(variable);
+    settings.push(
+      record({
+        key,
+        variable,
+        origin,
+        shown,
+        ...(old === undefined ? {} : { renamedFrom: old }),
+      }),
+    );
   };
 
   // A boolean or a choice. The value kept is the entry of the table, not
@@ -2590,6 +2676,7 @@ export function loadAuditConfig(
   };
 
   const given = new Map<VariableName, string>();
+  const fromOld: FromOld = new Map();
   for (const key of Object.keys(environment)) {
     if (asciiUpper(key.slice(0, variablePrefix.length)) !== variablePrefix) {
       continue;
@@ -2599,8 +2686,13 @@ export function loadAuditConfig(
     if (typeof value !== 'string') throw new TypeError(invalidSources);
     const sorted = sortName(key);
     if (sorted.kind === 'known') given.set(sorted.name, value);
-    else add(sorted.code, sorted.rank, sorted.variable);
+    else if (sorted.kind === 'renamed') {
+      fromOld.set(sorted.row.current, { old: sorted.row.old, value });
+    } else add(sorted.code, sorted.rank, sorted.variable);
   }
+  takeRenamed(given, fromOld, (name) => {
+    report('renamed_variable_conflict', name);
+  });
 
   const read = (variable: Variable): Read => {
     const value = given.get(variable.name);
@@ -2749,6 +2841,7 @@ export function loadTokenCommandConfig(
   };
 
   const given = new Map<VariableName, string>();
+  const fromOld: FromOld = new Map();
   for (const key of Object.keys(environment)) {
     if (asciiUpper(key.slice(0, variablePrefix.length)) !== variablePrefix) {
       continue;
@@ -2758,8 +2851,13 @@ export function loadTokenCommandConfig(
     if (typeof value !== 'string') throw new TypeError(invalidSources);
     const sorted = sortName(key);
     if (sorted.kind === 'known') given.set(sorted.name, value);
-    else add(sorted.code, sorted.rank, sorted.variable);
+    else if (sorted.kind === 'renamed') {
+      fromOld.set(sorted.row.current, { old: sorted.row.old, value });
+    } else add(sorted.code, sorted.rank, sorted.variable);
   }
+  takeRenamed(given, fromOld, (name) => {
+    report('renamed_variable_conflict', name);
+  });
 
   // The folder of state is optional: with it `list` names the last use of
   // each token, which the server keeps there (ADR 0074).

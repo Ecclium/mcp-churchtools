@@ -112,6 +112,78 @@ export const plainVariableNames: readonly PlainVariableName[] = Object.freeze(
 export const searchToolsVariableName = 'ECCLIUM_SEARCH_TOOLS';
 
 /**
+ * A variable under a former name (ADR 0055): the loader takes the value of
+ * the old name for the current one, with a warning, until the old name has
+ * held for one minor version. Changelog and the reference of the
+ * configuration name each renaming.
+ */
+export interface RenamedVariable {
+  /** The former name, in capitals, with the prefix. */
+  readonly old: string;
+  /** The name the variable has now. */
+  readonly current: VariableName;
+  /**
+   * The last minor version in which the old name holds, as
+   * `major.minor`, such as `0.3`.
+   */
+  readonly until: string;
+}
+
+/**
+ * The renamed variables, frozen. No variable has been renamed so far; a
+ * test fails once the version of the package lies past a row, so that a
+ * row does not stay longer than its minor version.
+ */
+export const renamedVariables: readonly RenamedVariable[] = Object.freeze(
+  [] as RenamedVariable[],
+);
+
+// Major and minor of a version such as `0.3.1` or `0.3`, digits only.
+const majorMinorOf = (
+  version: string,
+): readonly [number, number] | undefined => {
+  if (typeof version !== 'string') return undefined;
+  const [major, minor] = version.split(/[.+-]/, 2);
+  const isNumber = (part: string | undefined): part is string => {
+    if (part === undefined || part.length < 1 || part.length > 6) {
+      return false;
+    }
+    for (let index = 0; index < part.length; index += 1) {
+      const code = part.charCodeAt(index);
+      if (code < 0x30 || code > 0x39) return false;
+    }
+    return true;
+  };
+  return isNumber(major) && isNumber(minor)
+    ? [Number(major), Number(minor)]
+    : undefined;
+};
+
+/**
+ * Tells whether the old name of a renamed variable still holds in a
+ * version of the package: until its minor version, and no longer after.
+ *
+ * @param row - A row of {@link renamedVariables}.
+ * @param version - The version of the package, such as `0.3.1`.
+ * @returns Whether the old name holds; false for a version or a row that
+ *   cannot be read.
+ * @example
+ * ```ts
+ * renamedVariableHolds({ old: 'ECCLIUM_X', current: 'ECCLIUM_LOG_LEVEL', until: '0.3' }, '0.3.4'); // true
+ * renamedVariableHolds({ old: 'ECCLIUM_X', current: 'ECCLIUM_LOG_LEVEL', until: '0.3' }, '0.4.0'); // false
+ * ```
+ */
+export function renamedVariableHolds(
+  row: RenamedVariable,
+  version: string,
+): boolean {
+  const given = majorMinorOf(version);
+  const until = majorMinorOf(row.until);
+  if (given === undefined || until === undefined) return false;
+  return given[0] < until[0] || (given[0] === until[0] && given[1] <= until[1]);
+}
+
+/**
  * Variables without the prefix with which a shell, Node.js or undici
  * would send through a proxy, frozen (ADR 0035). Ecclium uses none of
  * them: its transports go only through `ECCLIUM_EGRESS_PROXY`. Set with a

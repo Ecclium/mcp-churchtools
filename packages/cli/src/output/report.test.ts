@@ -1264,6 +1264,32 @@ describe('the settings of the server over HTTP in the report', () => {
     );
   });
 
+  it('names the former name of a renamed variable beside its setting', () => {
+    const result = loadConfig({
+      environment: { ...minimal(), ECCLIUM_LOGLEVEL: 'debug' },
+      transport: 'stdio',
+      tokenFiles: goodFile().files,
+      stateDirFiles: folder(),
+      renamedVariables: [
+        { old: 'ECCLIUM_LOGLEVEL', current: 'ECCLIUM_LOG_LEVEL', until: '0.1' },
+      ],
+    });
+    const lines = renderConfigReport(result.report, {
+      valid: result.ok,
+      showValues: false,
+    });
+    expect(lines).toContain(
+      row(
+        'Stufe des Logs',
+        '‹debug› (aus ‹ECCLIUM_LOGLEVEL›, alter Name von ‹ECCLIUM_LOG_LEVEL›)',
+      ),
+    );
+    // Counter-check: a variable under its current name names nothing more.
+    expect(render({ ...minimal(), ECCLIUM_LOG_LEVEL: 'debug' })).toContain(
+      row('Stufe des Logs', '‹debug› (aus ‹ECCLIUM_LOG_LEVEL›)'),
+    );
+  });
+
   it('masks the ranges of trusted proxies but their prefix and loopback, and shows them on request', () => {
     const environment = {
       ...minimal(),

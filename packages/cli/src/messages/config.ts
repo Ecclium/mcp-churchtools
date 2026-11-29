@@ -496,6 +496,14 @@ const problems: Readonly<
         ? 'Schreiben Sie den Namen in Grossbuchstaben.'
         : `Schreiben Sie den Namen genau als ${name}.`,
     ),
+  // A variable under its former name and its current one: neither value
+  // wins silently (ADR 0055).
+  renamed_variable_conflict: (name) =>
+    message(
+      `${name ?? 'Eine Variable'} ist unter dem neuen und unter dem alten Namen gesetzt.`,
+      'Der alte Name gilt nur noch eine Minor-Version lang. Ecclium weiss nicht, welcher der beiden Werte gemeint ist.',
+      'Entfernen Sie die Variable mit dem alten Namen. Welcher es ist, steht im Abschnitt «Umbenannte Variablen» von ‹docs/configuration.md›.',
+    ),
   // Refused whatever its value, so that no configuration loses its search
   // tools without a word (ADR 0062).
   search_tools_replaced: (name = quote('ECCLIUM_SEARCH_TOOLS')) =>
@@ -1860,6 +1868,13 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
     `${allowLan} ist gesetzt, aber der Runner läuft ohne Proxy, weil ${egress} auf ‹off› steht.`,
     `Die Ziele im lokalen Netz wirken nur über die Liste, die ‹ecclium init egress› für den Proxy erzeugt. Ohne Proxy bewirken sie nichts.`,
     `Setzen Sie ${egressProxy} und entfernen Sie ${egress}, oder entfernen Sie ${allowLan}.`,
+  ),
+  // The report of `ecclium config check` names each variable with its
+  // former name (ADR 0055).
+  variable_renamed: message(
+    'Mindestens eine Variable ist noch unter ihrem alten Namen gesetzt.',
+    'Ecclium übernimmt den Wert für den neuen Namen. Der alte Name gilt nur noch bis zur nächsten Minor-Version.',
+    'Prüfen Sie mit ‹ecclium config check›, welche Variable es ist, und setzen Sie sie unter ihrem neuen Namen.',
   ),
   // Behind a reverse proxy without the list, every client counts as the
   // address of the proxy for the rate limit (ADR 0073).

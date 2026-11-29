@@ -354,7 +354,10 @@ const originOf = (setting: SettingReport): string => {
     case 'default':
       return 'Voreinstellung';
     case 'environment':
-      return `aus ${variable}`;
+      // A value under a former name names both (ADR 0055).
+      return setting.renamedFrom === undefined
+        ? `aus ${variable}`
+        : `aus ${quote(setting.renamedFrom)}, alter Name von ${variable}`;
     case 'file':
       return `aus der Datei in ${variable}, Eigentümer und Dateirechte geprüft`;
     case 'unset':

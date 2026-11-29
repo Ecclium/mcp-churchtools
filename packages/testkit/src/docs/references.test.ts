@@ -409,6 +409,17 @@ describe('renderConfigurationReference', () => {
   it('names the range of the requests per minute', () => {
     expect(page).toContain('ganze Zahl von 1 bis 500');
   });
+
+  it('lists the renamed variables, or says there are none', () => {
+    expect(page).toContain('Bisher wurde keine Variable umbenannt.');
+    const renamed = renderConfigurationReference([
+      { old: 'ECCLIUM_LOGLEVEL', current: 'ECCLIUM_LOG_LEVEL', until: '0.3' },
+    ]);
+    expect(renamed).toContain(
+      '- `ECCLIUM_LOGLEVEL` heisst jetzt `ECCLIUM_LOG_LEVEL`. Der alte Name gilt bis zur Version 0.3.',
+    );
+    expect(renamed).not.toContain('Bisher wurde keine Variable umbenannt.');
+  });
 });
 
 describe('the catalog of the audit events', () => {

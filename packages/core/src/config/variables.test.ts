@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -23,6 +25,9 @@ import {
   type PlainVariableName,
   plainVariableNames,
   readToolsetList,
+  type RenamedVariable,
+  renamedVariableHolds,
+  renamedVariables,
   reservedStdioSubjects,
   searchToolsVariableName,
   stdioSubjectPattern,
@@ -690,5 +695,79 @@ describe('the proxy of outbound connections (ADR 0035)', () => {
     for (const name of environmentProxyVariableNames) {
       expect(name.startsWith(variablePrefix), name).toBe(false);
     }
+  });
+});
+
+// The renamed variables (ADR 0055): an old name holds for one minor
+// version with a warning, and a row may not outlive it.
+describe('the table of renamed variables', () => {
+  // The version of the package, which the release raises.
+  const { version } = JSON.parse(
+    readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+  ) as { readonly version: string };
+
+  it('holds rows of the right form, each name once', () => {
+    expect(Object.isFrozen(renamedVariables)).toBe(true);
+    const olds = renamedVariables.map((entry) => entry.old);
+    const currents = renamedVariables.map((entry) => entry.current);
+    expect(new Set(olds).size).toBe(olds.length);
+    expect(new Set(currents).size).toBe(currents.length);
+    for (const entry of renamedVariables) {
+      expect(entry.old).toMatch(/^ECCLIUM_[A-Z0-9_]{1,64}$/);
+      expect(variableNames).not.toContain(entry.old);
+      expect(entry.old).not.toBe(searchToolsVariableName);
+      expect(variableNames).toContain(entry.current);
+      expect(entry.until).toMatch(
+        /^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/,
+      );
+    }
+  });
+
+  it('keeps no row past its minor version', () => {
+    for (const entry of renamedVariables) {
+      expect(renamedVariableHolds(entry, version), entry.old).toBe(true);
+    }
+  });
+
+  const sample: RenamedVariable = {
+    old: 'ECCLIUM_LOGLEVEL',
+    current: 'ECCLIUM_LOG_LEVEL',
+    until: '0.3',
+  };
+
+  it.each([
+    ['0.3.0', true],
+    ['0.3.9', true],
+    ['0.3', true],
+    ['0.2.5', true],
+    ['0.3.1-rc.1', true],
+    ['0.4.0', false],
+    ['1.0.0', false],
+    ['1.2.0', false],
+    ['', false],
+    ['x.y.z', false],
+    ['0', false],
+  ])('lets a row until 0.3 hold in %s: %s', (given, holds) => {
+    expect(renamedVariableHolds(sample, given)).toBe(holds);
+  });
+
+  it('lets a row with a version that cannot be read hold nowhere', () => {
+    expect(renamedVariableHolds({ ...sample, until: 'soon' }, '0.0.0')).toBe(
+      false,
+    );
+    expect(renamedVariableHolds({ ...sample, until: '1.0' }, '0.9.0')).toBe(
+      true,
+    );
+  });
+
+  it('fails for a row once the version of the package lies past it', () => {
+    // Counter-check of the test above: a row until the minor version of
+    // the package holds now and no longer in the next minor version.
+    const [major = '', minor = ''] = version.split('.');
+    const now: RenamedVariable = { ...sample, until: `${major}.${minor}` };
+    expect(renamedVariableHolds(now, version)).toBe(true);
+    expect(
+      renamedVariableHolds(now, `${major}.${String(Number(minor) + 1)}.0`),
+    ).toBe(false);
   });
 });

@@ -454,6 +454,36 @@ const load = (
     stateDirFiles: folders,
   });
 
+/** A table with one renamed variable, for tests of the loader. */
+const renamedTable = Object.freeze([
+  Object.freeze({
+    old: 'ECCLIUM_LOGLEVEL',
+    current: 'ECCLIUM_LOG_LEVEL' as const,
+    until: '0.1',
+  }),
+]);
+
+/** Loads with a table of renamed variables instead of the one of the core. */
+const withRenamed = (
+  environment: Environment,
+  transport: Transport = 'stdio',
+  table: unknown = renamedTable,
+): ConfigResult =>
+  loadConfig({
+    environment:
+      transport === 'http'
+        ? {
+            ECCLIUM_STATE_DIR: stateDirPath,
+            ECCLIUM_HTTP_TOKENS_FILE: httpTokensPath,
+            ...environment,
+          }
+        : environment,
+    transport,
+    tokenFiles: memoryFiles().fs,
+    stateDirFiles: memoryFolder().fs,
+    renamedVariables: table as never,
+  });
+
 /** A good configuration with a folder of state. */
 const withStateDir = (
   value: string,
@@ -4060,6 +4090,14 @@ describe('loadConfig and its problems', () => {
     http_port_invalid: () => load({ ...valid(), ECCLIUM_HTTP_PORT: '0' }),
     allowed_hosts_invalid: () =>
       load({ ...valid(), ECCLIUM_ALLOWED_HOSTS: '127.1' }),
+    renamed_variable_conflict: () =>
+      withRenamed({
+        ...valid(),
+        ECCLIUM_LOGLEVEL: 'debug',
+        ECCLIUM_LOG_LEVEL: 'info',
+      }),
+    variable_renamed: () =>
+      withRenamed({ ...valid(), ECCLIUM_LOGLEVEL: 'debug' }),
     trusted_proxies_invalid: () =>
       load({ ...valid(), ECCLIUM_TRUSTED_PROXIES: '0.0.0.0/0' }),
     http_no_trusted_proxies: () =>
@@ -6042,5 +6080,91 @@ describe('loadConfig and the settings of the server over HTTP', () => {
     ]) {
       expect(result.report.warnings).not.toContain('http_no_trusted_proxies');
     }
+  });
+});
+
+// A variable under its former name (ADR 0055): the table of the core is
+// empty, so these tests hand the loader one row of their own.
+describe('loadConfig and renamed variables', () => {
+  it('takes the value of the former name for the current one, with a warning and the former name in the report', () => {
+    const result = withRenamed({ ...valid(), ECCLIUM_LOGLEVEL: 'debug' });
+    expect(problems(result)).toEqual([]);
+    if (!result.ok) return;
+    expect(result.config.logLevel).toBe('debug');
+    expect(result.report.warnings).toContain('variable_renamed');
+    expect(setting(result, 'logLevel')).toMatchObject({
+      variable: 'ECCLIUM_LOG_LEVEL',
+      origin: 'environment',
+      renamedFrom: 'ECCLIUM_LOGLEVEL',
+    });
+    // Only the renamed setting names a former name.
+    expect(
+      result.report.settings.filter((entry) => entry.renamedFrom !== undefined),
+    ).toHaveLength(1);
+  });
+
+  it('counts a former name outside the table as an unknown variable', () => {
+    // Counter-check: the table of the core, which is empty.
+    const result = load({ ...valid(), ECCLIUM_LOGLEVEL: 'debug' });
+    expect(problems(result)).toEqual([
+      ['unknown_variable', 'ECCLIUM_LOGLEVEL'],
+    ]);
+    expect(result.report.warnings).not.toContain('variable_renamed');
+  });
+
+  it('refuses the former and the current name set together', () => {
+    const result = withRenamed({
+      ...valid(),
+      ECCLIUM_LOGLEVEL: 'debug',
+      ECCLIUM_LOG_LEVEL: 'info',
+    });
+    expect(result.ok).toBe(false);
+    expect(problems(result)).toEqual([
+      ['renamed_variable_conflict', 'ECCLIUM_LOG_LEVEL'],
+    ]);
+    expect(result.report.warnings).not.toContain('variable_renamed');
+  });
+
+  it('wants the former name in capitals, like any other', () => {
+    expect(
+      problems(withRenamed({ ...valid(), ecclium_loglevel: 'debug' })),
+    ).toEqual([['miscased_variable', 'ECCLIUM_LOGLEVEL']]);
+  });
+
+  it('checks the value under the rules of the current name', () => {
+    const result = withRenamed({ ...valid(), ECCLIUM_LOGLEVEL: 'loud' });
+    expect(problems(result)).toEqual([['invalid_choice', 'ECCLIUM_LOG_LEVEL']]);
+    const table = [
+      {
+        old: 'ECCLIUM_SUBJECT',
+        current: 'ECCLIUM_STDIO_SUBJECT',
+        until: '0.1',
+      },
+    ];
+    expect(
+      problems(
+        withRenamed(
+          { ...valid(), ECCLIUM_SUBJECT: 'local-stdio' },
+          'http',
+          table,
+        ),
+      ),
+    ).toEqual([['stdio_only', 'ECCLIUM_STDIO_SUBJECT']]);
+  });
+
+  it.each([
+    ['no array', {}],
+    ['a row without a current name', [{ old: 'ECCLIUM_X', until: '0.1' }]],
+    [
+      'a former name without the prefix',
+      [{ old: 'LOGLEVEL', current: 'ECCLIUM_LOG_LEVEL', until: '0.1' }],
+    ],
+    [
+      'an unknown current name',
+      [{ old: 'ECCLIUM_X', current: 'ECCLIUM_Y', until: '0.1' }],
+    ],
+    ['no version', [{ old: 'ECCLIUM_X', current: 'ECCLIUM_LOG_LEVEL' }]],
+  ])('refuses a table with %s', (_name, table) => {
+    expect(() => withRenamed(valid(), 'stdio', table)).toThrow(TypeError);
   });
 });

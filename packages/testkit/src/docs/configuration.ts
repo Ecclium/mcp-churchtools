@@ -11,6 +11,8 @@ import {
   failedSignInsPerMinuteRange,
   httpPortRange,
   httpRequestsPerMinuteRange,
+  type RenamedVariable,
+  renamedVariables,
   requestsPerMinuteRange,
   retentionMonthsRange,
   searchToolsVariableName,
@@ -94,8 +96,10 @@ const valuesOf = (variable: Variable): string => {
 /**
  * Renders the reference of the configuration: a table of every variable
  * in the order of the table of the core, a section with the description of
- * each, and the names that are no longer valid.
+ * each, the renamed variables, and the names that are no longer valid.
  *
+ * @param renamed - The renamed variables; the table of the core if left
+ *   out, another one only for tests.
  * @returns The Markdown of `docs/configuration.md`, ending with a line
  *   break.
  * @throws {TypeError} When a whole number other than the requests per
@@ -106,7 +110,9 @@ const valuesOf = (variable: Variable): string => {
  * renderConfigurationReference().startsWith('# Konfiguration\n'); // true
  * ```
  */
-export function renderConfigurationReference(): string {
+export function renderConfigurationReference(
+  renamed: readonly RenamedVariable[] = renamedVariables,
+): string {
   const lines = [
     '# Konfiguration',
     '',
@@ -144,6 +150,20 @@ export function renderConfigurationReference(): string {
       variableDescriptions[variable.name],
     );
   }
+  // An old name holds for one minor version with a warning (ADR 0055).
+  lines.push(
+    '',
+    '## Umbenannte Variablen',
+    '',
+    'Bekommt eine Variable einen neuen Namen, gilt der alte noch eine Minor-Version lang. Ecclium übernimmt seinen Wert dann für den neuen Namen und warnt bei jedem Start. Sind beide Namen gesetzt, bricht der Start ab. `ecclium config check` nennt den alten Namen neben der Einstellung.',
+    '',
+    ...(renamed.length === 0
+      ? ['Bisher wurde keine Variable umbenannt.']
+      : renamed.map(
+          (entry) =>
+            `- ${code(entry.old)} heisst jetzt ${code(entry.current)}. Der alte Name gilt bis zur Version ${entry.until}.`,
+        )),
+  );
   lines.push(
     '',
     '## Nicht mehr gültig',

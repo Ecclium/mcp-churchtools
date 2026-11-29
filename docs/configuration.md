@@ -196,6 +196,12 @@ Das Subjekt, also eine neutrale Bezeichnung dessen, der den Server über stdio n
 
 Legt fest, ab welcher Stufe der Server Zeilen des Logs auf stderr schreibt.
 
+## Umbenannte Variablen
+
+Bekommt eine Variable einen neuen Namen, gilt der alte noch eine Minor-Version lang. Ecclium übernimmt seinen Wert dann für den neuen Namen und warnt bei jedem Start. Sind beide Namen gesetzt, bricht der Start ab. `ecclium config check` nennt den alten Namen neben der Einstellung.
+
+Bisher wurde keine Variable umbenannt.
+
 ## Nicht mehr gültig
 
 Diese Namen gibt es nicht mehr. Ist einer gesetzt, bricht der Start mit einem Hinweis auf die Variable ab, die ihn ersetzt.
