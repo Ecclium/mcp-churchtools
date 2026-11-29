@@ -564,12 +564,12 @@ describe('a write that waits in the queue (ADR 0031)', () => {
     assertOnlyReads(double);
   });
 
-  it('writes nothing when the queue cannot tell its count', async () => {
+  it('writes nothing when the queue cannot count or keep the entry', async () => {
     const queue: QueueKeeper = {
       ...setup().keeper,
       enqueue: () => Promise.reject(new Error('The queue has no day.')),
     };
-    const { pipeline, planReads, logs } = setup({ queue });
+    const { double, pipeline, planReads, logs } = setup({ queue });
     planReads();
     const outcome = await pipeline.call(
       'ct_example_note_write',
@@ -578,6 +578,7 @@ describe('a write that waits in the queue (ADR 0031)', () => {
     );
     expect(!outcome.ok && outcome.error.code).toBe('internal');
     expect(logs()).toContain('write_queue_failed');
+    assertOnlyReads(double);
   });
 
   // The section of the note needs the day for its marking (ADR 0032), so

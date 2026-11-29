@@ -124,6 +124,68 @@ describe('the checks of queues of approvals', () => {
     );
   });
 
+  it('fail for a queue that keeps the actors only until a restart', async () => {
+    const memory = memoryOf();
+    const open = (): ApprovalQueue => {
+      const queue = createMemoryApprovalQueue(memory);
+      // Actors in the memory of this queue alone, as a store that never
+      // writes them down.
+      const actors = new Map<string, Actor>();
+      const withActor = (item: QueueItem): QueueItem => {
+        const actor = actors.get(item.id);
+        return {
+          id: item.id,
+          day: item.day,
+          ...(actor === undefined || item.entry === undefined ? {} : { actor }),
+          ...(item.entry === undefined ? {} : { entry: item.entry }),
+          ...(item.decision === undefined ? {} : { decision: item.decision }),
+        };
+      };
+      return {
+        ...queue,
+        put: async (ctx, entry) => {
+          await queue.put(ctx, entry);
+          actors.set(entry.id, ctx.actor);
+        },
+        list: async (ctx) => (await queue.list(ctx)).map(withActor),
+        get: async (ctx, id) => {
+          const item = await queue.get(ctx, id);
+          return item === undefined ? undefined : withActor(item);
+        },
+      };
+    };
+    expect(await failures(open)).toContain(
+      'gives back each entry with the actor of the context that put it, also after a restart, and drops the actor with the entry',
+    );
+  });
+
+  it('fail for a queue that keeps the actor with the decision', async () => {
+    const memory = memoryOf();
+    const actors = new Map<string, Actor>();
+    const open = (): ApprovalQueue => {
+      const queue = createMemoryApprovalQueue(memory);
+      const withActor = (item: QueueItem): QueueItem => {
+        const actor = actors.get(item.id);
+        return actor === undefined ? item : { ...item, actor };
+      };
+      return {
+        ...queue,
+        put: async (ctx, entry) => {
+          await queue.put(ctx, entry);
+          actors.set(entry.id, ctx.actor);
+        },
+        list: async (ctx) => (await queue.list(ctx)).map(withActor),
+        get: async (ctx, id) => {
+          const item = await queue.get(ctx, id);
+          return item === undefined ? undefined : withActor(item);
+        },
+      };
+    };
+    expect(await failures(open)).toContain(
+      'gives back each entry with the actor of the context that put it, also after a restart, and drops the actor with the entry',
+    );
+  });
+
   it('fail for a queue that keeps every entry under one actor', async () => {
     const memory = memoryOf();
     const shared = quotaContext('demo-tenant', 'service', 'stdio:local-stdio');

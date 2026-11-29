@@ -1,3 +1,13 @@
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type {
   Actor,
   ApprovalQueue,
@@ -13,6 +23,11 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { createFileKeyProvider } from '../keys/file-provider.js';
+import {
+  createFileApprovalQueue,
+  prepareQueueFolder,
+  queueFolderName,
+} from './file-store.js';
 import {
   createQueueKeeper,
   firstKeptQueueDay,
@@ -344,12 +359,21 @@ describe('createQueueKeeper', () => {
         content: contentOf(token('office')),
       }),
     ).toBe('queued');
+    // The same ID of another kind is another actor.
+    const routine = actorCtx({ kind: 'runner', id: content.actor.id });
+    expect(
+      await keeper.enqueue(routine, {
+        id: idOf(23),
+        day,
+        content: contentOf(routine.actor),
+      }),
+    ).toBe('queued');
     // The same actor of another tenant has its own share.
     const elsewhere = actorCtx(content.actor, 'other-tenant');
     expect(
       await keeper.enqueue(elsewhere, { id: idOf(22), day, content }),
     ).toBe('queued');
-    expect((await store.list(ctx)).length).toBe(21);
+    expect((await store.list(ctx)).length).toBe(22);
     expect(await store.get(ctx, idOf(20))).toBeUndefined();
   });
 
@@ -438,6 +462,8 @@ describe('createQueueKeeper', () => {
       }),
     );
     expect(all.filter((result) => result === 'queued').length).toBe(100);
+    // Each actor queued 12 or 13 when the tenant was full.
+    expect(all.filter((result) => result === 'full').length).toBe(60);
     expect((await many.store.list(ctx)).length).toBe(100);
   });
 
@@ -445,6 +471,10 @@ describe('createQueueKeeper', () => {
     const memory = createMemoryApprovalQueue();
     let fail = true;
     let hold: (() => void) | undefined;
+    let entered: () => void = () => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
     const store: ApprovalQueue = {
       ...memory,
       put: async (c, entry) => {
@@ -452,6 +482,7 @@ describe('createQueueKeeper', () => {
           // A store that answers this tenant late.
           await new Promise<void>((resolve) => {
             hold = resolve;
+            entered();
           });
         }
         if (fail) {
@@ -475,14 +506,94 @@ describe('createQueueKeeper', () => {
       day,
       content,
     });
-    while (hold === undefined) {
-      await new Promise((resolve) => setTimeout(resolve, 1));
-    }
+    await waiting;
     expect(await keeper.enqueue(ctx, { id: idOf(2), day, content })).toBe(
       'queued',
     );
-    hold();
+    hold?.();
     expect(await stuck).toBe('queued');
+  });
+
+  it('counts an entry next to its decision no more, as a stop between the two leaves it', async () => {
+    const memory = createMemoryApprovalQueue();
+    const decision = {
+      id,
+      day,
+      decision: 'rejected',
+      decidedAt: '2026-11-03T18:00:00.000Z',
+    } as const;
+    const store: ApprovalQueue = {
+      ...memory,
+      list: async (c) =>
+        (await memory.list(c)).map((item) =>
+          item.id === id ? { ...item, decision } : item,
+        ),
+    };
+    const { keeper } = setup(store, { perTenant: 2, perActor: 2 });
+    await prefill(memory, ctx, 1, 0);
+    await memory.put(ctx, { id, day, sealed: 'x' });
+    expect((await store.list(ctx)).find((item) => item.id === id)).toEqual(
+      expect.objectContaining({ actor: content.actor, decision }),
+    );
+    // Only the entry without its decision counts, so one more fits.
+    expect(await keeper.enqueue(ctx, { id: second, day, content })).toBe(
+      'queued',
+    );
+    expect(await keeper.enqueue(ctx, { id: idOf(9), day, content })).toBe(
+      'full',
+    );
+  });
+
+  it('reads an entry of the file store without its line of the actor, counts it for the tenant only, and one under another actor as damaged', async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), 'ecclium-keeper-'));
+    try {
+      chmodSync(stateDir, 0o700);
+      prepareQueueFolder(stateDir);
+      const store = createFileApprovalQueue({ stateDir, pid: process.pid });
+      const { keeper, keys, clock } = setup(store, {
+        perTenant: 3,
+        perActor: 1,
+      });
+      expect(await keeper.enqueue(ctx, { id, day, content })).toBe('queued');
+      const file = join(
+        stateDir,
+        queueFolderName,
+        day,
+        `demo-tenant.${id}.entry`,
+      );
+      const text = readFileSync(file, 'latin1');
+      const sealed = text.slice(text.indexOf('\n') + 1);
+      // As kept before the store kept actors.
+      rmSync(file);
+      writeFileSync(file, sealed, { mode: 0o600 });
+      expect(await keeper.load(ctx, id)).toEqual({
+        kind: 'found',
+        day,
+        content,
+      });
+      expect(await keeper.list(ctx)).toEqual([
+        { state: 'open', id, day, content },
+      ]);
+      expect(await keeper.enqueue(ctx, { id: second, day, content })).toBe(
+        'queued',
+      );
+      // Moved to another actor in the file: damaged, and not approvable.
+      rmSync(file);
+      writeFileSync(
+        file,
+        `{"v":2,"actor":{"kind":"user","id":"bearer:office"}}\n${sealed}`,
+        { mode: 0o600 },
+      );
+      const other = createQueueKeeper({ keys, store, clock });
+      await expect(other.load(ctx, id)).rejects.toThrow('does not open');
+      expect((await other.list(ctx))[0]).toEqual({
+        state: 'damaged',
+        id,
+        day,
+      });
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 
   it('refuses content of another actor than the context and keeps nothing', async () => {

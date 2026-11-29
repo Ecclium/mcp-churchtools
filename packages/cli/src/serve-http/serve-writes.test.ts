@@ -5,6 +5,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -725,7 +727,8 @@ describe('ecclium serve-http with writes', () => {
   });
 
   it('keeps at most 20 waiting entries of one token in the queue, and another token still queues', async () => {
-    const session = start(install());
+    const installation = install();
+    const session = start(installation);
     const app = await session.bound;
     const write = (token: string, text: string) =>
       legacy(app, token, 'tools/call', {
@@ -752,6 +755,29 @@ describe('ecclium serve-http with writes', () => {
       actor: { kind: 'user', id: 'bearer:second' },
       writeState: 'queued',
     });
+    // 21 entries of the one tenant, each file opening with its token.
+    const queueDir = join(
+      installation.environment['ECCLIUM_STATE_DIR'] as string,
+      'queue',
+    );
+    const files = readdirSync(queueDir).flatMap((dayName) =>
+      readdirSync(join(queueDir, dayName)).map((name) =>
+        join(queueDir, dayName, name),
+      ),
+    );
+    expect(files).toHaveLength(21);
+    expect(
+      files.every((file) => file.split('/').at(-1)?.startsWith('default.')),
+    ).toBe(true);
+    const owners = files.map(
+      (file) => readFileSync(file, 'latin1').split('\n')[0],
+    );
+    expect(
+      owners.filter((line) => line?.includes('bearer:writer')),
+    ).toHaveLength(20);
+    expect(
+      owners.filter((line) => line?.includes('bearer:second')),
+    ).toHaveLength(1);
     expect(patches()).toBe(0);
     await session.stop();
   });
