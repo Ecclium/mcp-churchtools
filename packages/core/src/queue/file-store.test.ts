@@ -331,10 +331,17 @@ describe('the queue of approvals in files', () => {
     expect(item?.entry?.sealed.length).toBe(maxSealedQueueEntryLength);
     const copy = join(base, `copy${String(count)}`);
     linkSync(fileOf(stateDir, day), copy);
-    const size = statSync(copy).size;
-    expect(size).toBeGreaterThan(maxSealedQueueEntryLength + 100);
-    await queue.decide(longest, decision());
-    expect(readFileSync(copy).equals(Buffer.alloc(size))).toBe(true);
+    // One descriptor for the size before and the bytes after, so that
+    // both look at the same file.
+    const fd = openSync(copy, 'r');
+    try {
+      const size = fstatSync(fd).size;
+      expect(size).toBeGreaterThan(maxSealedQueueEntryLength + 100);
+      await queue.decide(longest, decision());
+      expect(readFileSync(fd).equals(Buffer.alloc(size))).toBe(true);
+    } finally {
+      closeSync(fd);
+    }
   });
 
   it('refuses an actor of the context that does not fit and keeps nothing', async () => {
