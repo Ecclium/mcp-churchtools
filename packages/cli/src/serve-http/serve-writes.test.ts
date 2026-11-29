@@ -723,4 +723,36 @@ describe('ecclium serve-http with writes', () => {
     expect(patches()).toBe(0);
     await session.stop();
   });
+
+  it('keeps at most 20 waiting entries of one token in the queue, and another token still queues', async () => {
+    const session = start(install());
+    const app = await session.bound;
+    const write = (token: string, text: string) =>
+      legacy(app, token, 'tools/call', {
+        name: tool,
+        arguments: section(text),
+      });
+    for (let index = 0; index < 20; index += 1) {
+      const queued = await write(writer, `Eintrag ${String(index)}`);
+      expect((queued['structuredContent'] as Json)['state']).toBe('queued');
+    }
+    const full = await write(writer, 'Eintrag 20');
+    expect(full['isError']).toBe(true);
+    expect(JSON.stringify(full['content'])).toContain(
+      'Too many of your writes wait for the approval of the operator',
+    );
+    expect(session.audit().at(-1)).toMatchObject({
+      actor: { kind: 'user', id: 'bearer:writer' },
+      outcome: 'denied',
+      errorCode: 'policy_denied',
+    });
+    const other = await write(second, 'Eintrag 0');
+    expect((other['structuredContent'] as Json)['state']).toBe('queued');
+    expect(session.audit().at(-1)).toMatchObject({
+      actor: { kind: 'user', id: 'bearer:second' },
+      writeState: 'queued',
+    });
+    expect(patches()).toBe(0);
+    await session.stop();
+  });
 });

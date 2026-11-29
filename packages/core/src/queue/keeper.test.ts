@@ -1,7 +1,9 @@
 import type {
+  Actor,
   ApprovalQueue,
   Clock,
   IsoDate,
+  QueueItem,
   TenantContext,
 } from '@ecclium/mcp-churchtools-plugin-api';
 import {
@@ -14,6 +16,9 @@ import { createFileKeyProvider } from '../keys/file-provider.js';
 import {
   createQueueKeeper,
   firstKeptQueueDay,
+  maxWaitingEntries,
+  maxWaitingEntriesPerActor,
+  type QueueLimits,
   queueRetentionDays,
 } from './keeper.js';
 import type { QueueEntryContent } from './seal.js';
@@ -57,7 +62,10 @@ const clockAt = (iso: string): Clock & { set: (next: string) => void } => {
   };
 };
 
-const setup = (store: ApprovalQueue = createMemoryApprovalQueue()) => {
+const setup = (
+  store: ApprovalQueue = createMemoryApprovalQueue(),
+  limits?: QueueLimits,
+) => {
   const dayKeys = createMemoryDayKeys();
   const keys = createFileKeyProvider({ dayKeys });
   const clock = clockAt(day);
@@ -65,8 +73,36 @@ const setup = (store: ApprovalQueue = createMemoryApprovalQueue()) => {
     keys,
     store,
     clock,
-    keeper: createQueueKeeper({ keys, store, clock }),
+    keeper: createQueueKeeper({
+      keys,
+      store,
+      clock,
+      ...(limits === undefined ? {} : { limits }),
+    }),
   };
+};
+
+// The context of another actor of the same tenant, and its content.
+const actorCtx = (actor: Actor, tenantId = 'demo-tenant'): TenantContext =>
+  ({ ...ctx, tenantId, actor }) as unknown as TenantContext;
+const contentOf = (actor: Actor): QueueEntryContent => ({ ...content, actor });
+const token = (name: string): Actor => ({ kind: 'user', id: `bearer:${name}` });
+
+// IDs of their own for each entry of a test.
+const idOf = (seed: number): string =>
+  `00000000-0000-4000-8000-${seed.toString(16).padStart(12, '0')}`;
+
+// Keeps entries straight in the store, as an earlier process did, without
+// sealing: the keeper counts without opening.
+const prefill = async (
+  store: ApprovalQueue,
+  owner: TenantContext,
+  count: number,
+  from: number,
+): Promise<void> => {
+  for (let index = 0; index < count; index += 1) {
+    await store.put(owner, { id: idOf(from + index), day, sealed: 'x' });
+  }
 };
 
 describe('firstKeptQueueDay', () => {
@@ -89,9 +125,10 @@ describe('createQueueKeeper', () => {
   it('queues an entry, loads it again and lists it as open', async () => {
     const { keeper, store } = setup();
     expect(await keeper.load(ctx, id)).toEqual({ kind: 'missing' });
-    await keeper.enqueue(ctx, { id, day, content });
+    expect(await keeper.enqueue(ctx, { id, day, content })).toBe('queued');
     const item = await store.get(ctx, id);
     expect(item?.entry?.sealed).not.toContain('Bericht');
+    expect(item?.actor).toEqual(content.actor);
     expect(await keeper.load(ctx, id)).toEqual({
       kind: 'found',
       day,
@@ -101,11 +138,10 @@ describe('createQueueKeeper', () => {
     expect(listed).toEqual([{ state: 'open', id, day, content }]);
     expect(Object.isFrozen(listed)).toBe(true);
     expect(Object.isFrozen(listed[0])).toBe(true);
-    expect(await keeper.waiting(ctx)).toBe(1);
   });
 
-  it('keeps a decision, destroys the entry and says so', async () => {
-    const { keeper, store } = setup();
+  it('keeps a decision, destroys the entry and says so, and counts the entry no more', async () => {
+    const { keeper, store } = setup(undefined, { perTenant: 1, perActor: 1 });
     await keeper.enqueue(ctx, { id, day, content });
     const decision = {
       id,
@@ -124,19 +160,27 @@ describe('createQueueKeeper', () => {
         decidedAt: '2026-11-03T18:00:00.000Z',
       },
     ]);
-    expect(await keeper.waiting(ctx)).toBe(0);
+    expect(await keeper.enqueue(ctx, { id: second, day, content })).toBe(
+      'queued',
+    );
     await expect(keeper.decide(ctx, decision)).rejects.toThrow();
   });
 
-  it('counts an entry past 14 days as expired by its day, while its day key is still there', async () => {
-    const { keeper, clock } = setup();
+  it('counts an entry past 14 days as expired by its day, while its day key is still there, and as waiting no more', async () => {
+    const { keeper, clock } = setup(undefined, { perTenant: 1, perActor: 1 });
     await keeper.enqueue(ctx, { id, day, content });
     clock.set('2026-11-17');
     expect(await keeper.load(ctx, id)).toEqual({ kind: 'found', day, content });
     clock.set('2026-11-18');
     expect(await keeper.load(ctx, id)).toEqual({ kind: 'expired', day });
     expect(await keeper.list(ctx)).toEqual([{ state: 'expired', id, day }]);
-    expect(await keeper.waiting(ctx)).toBe(0);
+    expect(
+      await keeper.enqueue(ctx, {
+        id: second,
+        day: '2026-11-18' as IsoDate,
+        content,
+      }),
+    ).toBe('queued');
   });
 
   it('counts an entry whose day key is gone as expired', async () => {
@@ -147,9 +191,9 @@ describe('createQueueKeeper', () => {
     expect(await keeper.list(ctx)).toEqual([{ state: 'expired', id, day }]);
   });
 
-  it('lists an entry that does not open as damaged, and its load rejects', async () => {
+  it('lists an entry that does not open as damaged, its load rejects, and it counts as waiting', async () => {
     const store = createMemoryApprovalQueue();
-    const { keeper } = setup(store);
+    const { keeper } = setup(store, { perTenant: 2, perActor: 2 });
     await keeper.enqueue(ctx, { id, day, content });
     await store.put(ctx, { id: second, day, sealed: 'not.sealed' });
     expect(await keeper.list(ctx)).toEqual([
@@ -157,10 +201,12 @@ describe('createQueueKeeper', () => {
       { state: 'damaged', id: second, day },
     ]);
     await expect(keeper.load(ctx, second)).rejects.toThrow('does not open');
-    expect(await keeper.waiting(ctx)).toBe(2);
+    expect(await keeper.enqueue(ctx, { id: idOf(3), day, content })).toBe(
+      'full',
+    );
   });
 
-  it('counts every entry as expired and none as waiting with a clock that fails', async () => {
+  it('counts every entry as expired and queues none with a clock that fails', async () => {
     const dayKeys = createMemoryDayKeys();
     const keys = createFileKeyProvider({ dayKeys });
     const store = createMemoryApprovalQueue();
@@ -180,8 +226,11 @@ describe('createQueueKeeper', () => {
       const keeper = createQueueKeeper({ keys, store, clock });
       expect(await keeper.load(ctx, id)).toEqual({ kind: 'expired', day });
       expect(await keeper.list(ctx)).toEqual([{ state: 'expired', id, day }]);
-      expect(await keeper.waiting(ctx)).toBeUndefined();
+      await expect(
+        keeper.enqueue(ctx, { id: second, day, content }),
+      ).rejects.toThrow('The queue has no day.');
     }
+    expect((await store.list(ctx)).map((item) => item.id)).toEqual([id]);
   });
 
   it('removes entries and day keys before a day, and says when one half failed', async () => {
@@ -269,6 +318,209 @@ describe('createQueueKeeper', () => {
       const other = setup(relabelled).keeper;
       await expect(other.load(ctx, item.id)).rejects.toThrow('does not open');
       expect((await other.list(ctx))[0]?.state).toBe('damaged');
+    }
+  });
+
+  it('has limits of 100 waiting entries per tenant and 20 per actor', () => {
+    expect(maxWaitingEntries).toBe(100);
+    expect(maxWaitingEntriesPerActor).toBe(20);
+  });
+
+  it('refuses the 21st waiting entry of an actor, while another actor still queues', async () => {
+    const { keeper, store } = setup();
+    for (let index = 0; index < 20; index += 1) {
+      expect(await keeper.enqueue(ctx, { id: idOf(index), day, content })).toBe(
+        'queued',
+      );
+    }
+    expect(await keeper.enqueue(ctx, { id: idOf(20), day, content })).toBe(
+      'share_full',
+    );
+    const office = actorCtx(token('office'));
+    expect(
+      await keeper.enqueue(office, {
+        id: idOf(21),
+        day,
+        content: contentOf(token('office')),
+      }),
+    ).toBe('queued');
+    // The same actor of another tenant has its own share.
+    const elsewhere = actorCtx(content.actor, 'other-tenant');
+    expect(
+      await keeper.enqueue(elsewhere, { id: idOf(22), day, content }),
+    ).toBe('queued');
+    expect((await store.list(ctx)).length).toBe(21);
+    expect(await store.get(ctx, idOf(20))).toBeUndefined();
+  });
+
+  it('refuses the 101st waiting entry of a tenant over many actors, before the share', async () => {
+    const { keeper, store } = setup();
+    // Five tokens with 19 entries each and four of the actor of the call.
+    for (let index = 0; index < 5; index += 1) {
+      await prefill(
+        store,
+        actorCtx(token(`t${String(index)}`)),
+        19,
+        index * 19,
+      );
+    }
+    await prefill(store, ctx, 4, 95);
+    expect(await keeper.enqueue(ctx, { id: idOf(99), day, content })).toBe(
+      'queued',
+    );
+    expect(await keeper.enqueue(ctx, { id: idOf(100), day, content })).toBe(
+      'full',
+    );
+    const office = actorCtx(token('office'));
+    expect(
+      await keeper.enqueue(office, {
+        id: idOf(101),
+        day,
+        content: contentOf(token('office')),
+      }),
+    ).toBe('full');
+    // Both reached: the tenant comes first.
+    const both = setup(createMemoryApprovalQueue(), {
+      perTenant: 2,
+      perActor: 2,
+    });
+    await prefill(both.store, ctx, 2, 0);
+    expect(await both.keeper.enqueue(ctx, { id, day, content })).toBe('full');
+  });
+
+  it('counts an entry a store kept without an actor for its tenant only', async () => {
+    const memory = createMemoryApprovalQueue();
+    // A store that gives no actors, as for entries kept before stores
+    // kept them.
+    const drop = (item: QueueItem): QueueItem => ({
+      id: item.id,
+      day: item.day,
+      ...(item.entry === undefined ? {} : { entry: item.entry }),
+      ...(item.decision === undefined ? {} : { decision: item.decision }),
+    });
+    const store: ApprovalQueue = {
+      ...memory,
+      list: async (c) => (await memory.list(c)).map(drop),
+    };
+    const { keeper } = setup(store, { perTenant: 3, perActor: 1 });
+    await prefill(memory, ctx, 2, 0);
+    expect(await keeper.enqueue(ctx, { id: idOf(2), day, content })).toBe(
+      'queued',
+    );
+    expect(await keeper.enqueue(ctx, { id: idOf(3), day, content })).toBe(
+      'full',
+    );
+  });
+
+  it('queues exactly up to the limits when many calls come at the same time', async () => {
+    const { keeper, store } = setup();
+    const results = await Promise.all(
+      Array.from({ length: 40 }, (_, index) =>
+        keeper.enqueue(ctx, { id: idOf(index), day, content }),
+      ),
+    );
+    expect(results.filter((result) => result === 'queued').length).toBe(20);
+    expect(results.filter((result) => result === 'share_full').length).toBe(20);
+    expect((await store.list(ctx)).length).toBe(20);
+
+    const many = setup();
+    const actors = Array.from({ length: 8 }, (_, index) =>
+      token(`t${String(index)}`),
+    );
+    const all = await Promise.all(
+      Array.from({ length: 160 }, (_, index) => {
+        const actor = actors[index % 8] as Actor;
+        return many.keeper.enqueue(actorCtx(actor), {
+          id: idOf(index),
+          day,
+          content: contentOf(actor),
+        });
+      }),
+    );
+    expect(all.filter((result) => result === 'queued').length).toBe(100);
+    expect((await many.store.list(ctx)).length).toBe(100);
+  });
+
+  it('goes on after an enqueue that failed, and runs the tenants apart', async () => {
+    const memory = createMemoryApprovalQueue();
+    let fail = true;
+    let hold: (() => void) | undefined;
+    const store: ApprovalQueue = {
+      ...memory,
+      put: async (c, entry) => {
+        if (c.tenantId === ('stuck' as string)) {
+          // A store that answers this tenant late.
+          await new Promise<void>((resolve) => {
+            hold = resolve;
+          });
+        }
+        if (fail) {
+          fail = false;
+          throw new Error('The disk is full.');
+        }
+        return memory.put(c, entry);
+      },
+    };
+    const { keeper } = setup(store);
+    await expect(keeper.enqueue(ctx, { id, day, content })).rejects.toThrow(
+      'The disk is full.',
+    );
+    expect(await keeper.enqueue(ctx, { id: second, day, content })).toBe(
+      'queued',
+    );
+    // An enqueue of one tenant that waits for its store does not hold up
+    // another tenant.
+    const stuck = keeper.enqueue(actorCtx(content.actor, 'stuck'), {
+      id: idOf(1),
+      day,
+      content,
+    });
+    while (hold === undefined) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    expect(await keeper.enqueue(ctx, { id: idOf(2), day, content })).toBe(
+      'queued',
+    );
+    hold();
+    expect(await stuck).toBe('queued');
+  });
+
+  it('refuses content of another actor than the context and keeps nothing', async () => {
+    const { keeper, store } = setup();
+    await expect(
+      keeper.enqueue(ctx, { id, day, content: contentOf(token('office')) }),
+    ).rejects.toThrow('The entry names another actor.');
+    expect(await store.list(ctx)).toEqual([]);
+  });
+
+  it('counts an entry a store keeps under another actor than the sealed one as damaged', async () => {
+    const store = createMemoryApprovalQueue();
+    const { keeper, keys, clock } = setup(store);
+    await keeper.enqueue(ctx, { id, day, content });
+    const kept = await store.get(ctx, id);
+    if (kept === undefined) throw new Error('no entry');
+    // The same entry opens with the same keys, under its own actor.
+    expect(await keeper.load(ctx, id)).toMatchObject({ kind: 'found' });
+    const moved = { ...kept, actor: token('office') };
+    const relabelled: ApprovalQueue = {
+      ...store,
+      get: () => Promise.resolve(moved),
+      list: () => Promise.resolve([moved]),
+    };
+    const other = createQueueKeeper({ keys, store: relabelled, clock });
+    await expect(other.load(ctx, id)).rejects.toThrow('does not open');
+    expect(await other.list(ctx)).toEqual([{ state: 'damaged', id, day }]);
+  });
+
+  it('refuses limits that are no whole numbers from 1 or a share above the whole', () => {
+    for (const limits of [
+      { perTenant: 0, perActor: 0 },
+      { perTenant: 10, perActor: 0 },
+      { perTenant: 10, perActor: 11 },
+      { perTenant: 1.5, perActor: 1 },
+      { perTenant: 10, perActor: Number.NaN },
+    ]) {
+      expect(() => setup(undefined, limits)).toThrow(TypeError);
     }
   });
 
