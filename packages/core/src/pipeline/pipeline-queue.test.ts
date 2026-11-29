@@ -140,6 +140,7 @@ const assignment = {
 const ctxOf = {
   tenantId: 'default',
   instance: doubleOrigin,
+  actor: { kind: 'user', id: 'stdio:local-stdio' },
 } as unknown as TenantContext;
 
 const request = (extra: Partial<ToolRequest> = {}): ToolRequest => ({

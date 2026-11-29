@@ -21,6 +21,7 @@ import type { QueueEntryContent } from './seal.js';
 const ctx = {
   tenantId: 'demo-tenant',
   instance: 'https://example.church.tools',
+  actor: { kind: 'service', id: 'stdio:local-stdio' },
 } as unknown as TenantContext;
 const id = '11111111-2222-4333-8444-555555555555';
 const second = '11111111-2222-4333-8444-555555555556';

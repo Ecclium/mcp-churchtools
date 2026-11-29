@@ -15,11 +15,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type {
-  IsoDate,
-  QueueDecision,
-  SealedQueueEntry,
-  TenantContext,
+import {
+  type IsoDate,
+  maxSealedQueueEntryLength,
+  type QueueDecision,
+  type SealedQueueEntry,
+  type TenantContext,
 } from '@ecclium/mcp-churchtools-plugin-api';
 import {
   approvalQueueChecks,
@@ -58,6 +59,10 @@ const freshDir = (prepare = true): string => {
 const pid = process.pid;
 const ctx = quotaContext('demo-tenant', 'service', 'stdio:local-stdio');
 const other = quotaContext('zeta', 'service', 'stdio:local-stdio');
+// The line of the actor of `ctx` before the sealed entry in a file.
+const actorLine =
+  '{"v":2,"actor":{"kind":"service","id":"stdio:local-stdio"}}\n';
+const actor = { kind: 'service', id: 'stdio:local-stdio' };
 const day = '2026-11-03' as IsoDate;
 const id = '0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b';
 const entry = (
@@ -94,7 +99,7 @@ describe('the queue of approvals in files', () => {
     await run(() => createFileApprovalQueue({ stateDir, pid }));
   });
 
-  it('keeps an entry as a file with 0600 in a folder of its day with 0700, holding the sealed entry and nothing else', async () => {
+  it('keeps an entry as a file with 0600 in a folder of its day with 0700, holding the line of its actor and the sealed entry and nothing else', async () => {
     const stateDir = freshDir();
     const queue = createFileApprovalQueue({ stateDir, pid });
     await queue.put(ctx, entry());
@@ -106,7 +111,7 @@ describe('the queue of approvals in files', () => {
     const fd = openSync(fileOf(stateDir, day), 'r');
     try {
       expect(fstatSync(fd).mode & 0o777).toBe(0o600);
-      expect(readFileSync(fd, 'utf8')).toBe('v1.sealed-entry_A');
+      expect(readFileSync(fd, 'utf8')).toBe(`${actorLine}v1.sealed-entry_A`);
     } finally {
       closeSync(fd);
     }
@@ -138,7 +143,7 @@ describe('the queue of approvals in files', () => {
       decidedAt: '2026-11-03T18:00:00.000Z',
     });
     expect(readFileSync(copy)).toEqual(
-      Buffer.alloc('v1.sealed-entry_A'.length),
+      Buffer.alloc(`${actorLine}v1.sealed-entry_A`.length),
     );
     const item = await queue.get(ctx, id);
     expect(item).toEqual({ id, day, decision: decision() });
@@ -194,8 +199,10 @@ describe('the queue of approvals in files', () => {
     ]) {
       writeFileSync(join(dayFolder, name), 'x', { mode: 0o600 });
     }
-    expect(await queue.list(ctx)).toEqual([{ id, day, entry: entry() }]);
-    expect(await queue.list(other)).toEqual([{ id, day, entry: entry() }]);
+    expect(await queue.list(ctx)).toEqual([{ id, day, actor, entry: entry() }]);
+    expect(await queue.list(other)).toEqual([
+      { id, day, actor, entry: entry() },
+    ]);
   });
 
   it('gives nothing and removes nothing without a folder of the queue, and writes nothing there', async () => {
@@ -256,6 +263,105 @@ describe('the queue of approvals in files', () => {
     await expect(queue.get(ctx, id)).rejects.toThrow(
       'An entry of the queue is damaged.',
     );
+  });
+
+  it('refuses a line of an actor in any other form than its own', async () => {
+    const stateDir = freshDir();
+    const queue = createFileApprovalQueue({ stateDir, pid });
+    await queue.put(ctx, entry());
+    const file = fileOf(stateDir, day);
+    for (const damaged of [
+      // No line break, or the sealed entry missing or of another form.
+      `${actorLine.trimEnd()}v1.sealed-entry_A`,
+      actorLine,
+      `${actorLine}a+b`,
+      `${actorLine}${actorLine}v1.x`,
+      // Another version, another order, spaces, more or fewer keys.
+      '{"v":1,"actor":{"kind":"service","id":"stdio:local-stdio"}}\nv1.x',
+      '{"actor":{"kind":"service","id":"stdio:local-stdio"},"v":2}\nv1.x',
+      '{"v":2, "actor":{"kind":"service","id":"stdio:local-stdio"}}\nv1.x',
+      '{"v":2,"actor":{"kind":"service","id":"stdio:local-stdio","x":1}}\nv1.x',
+      '{"v":2,"actor":{"kind":"service"}}\nv1.x',
+      '{"v":2}\nv1.x',
+      // A kind or an ID the audit does not know.
+      '{"v":2,"actor":{"kind":"robot","id":"stdio:local-stdio"}}\nv1.x',
+      '{"v":2,"actor":{"kind":"service","id":"Stdio:x"}}\nv1.x',
+      '{"v":2,"actor":{"kind":"service","id":5}}\nv1.x',
+      // Not JSON, and a line longer than an actor ever needs.
+      '{v:2}\nv1.x',
+      `{"v":2,"actor":{"kind":"service","id":"stdio:local-stdio"}}${' '.repeat(300)}\nv1.x`,
+    ]) {
+      rmSync(file);
+      writeFileSync(file, damaged, { mode: 0o600 });
+      const refusal = await queue.get(ctx, id).catch((error: unknown) => error);
+      expect(refusal).toEqual(new Error('An entry of the queue is damaged.'));
+      expectNoPath(refusal);
+      await expect(queue.list(ctx)).rejects.toThrow(
+        'An entry of the queue is damaged.',
+      );
+    }
+  });
+
+  it('reads an entry kept before the store kept actors, without an actor, and destroys it with a decision', async () => {
+    const stateDir = freshDir();
+    const queue = createFileApprovalQueue({ stateDir, pid });
+    mkdirSync(join(stateDir, queueFolderName, day), { mode: 0o700 });
+    writeFileSync(fileOf(stateDir, day), 'v1.sealed-entry_A', { mode: 0o600 });
+    const item = await queue.get(ctx, id);
+    expect(item).toEqual({ id, day, entry: entry() });
+    expect(item !== undefined && 'actor' in item).toBe(false);
+    expect(await queue.list(ctx)).toEqual([{ id, day, entry: entry() }]);
+    await queue.decide(ctx, decision());
+    expect(await queue.get(ctx, id)).toEqual({ id, day, decision: decision() });
+  });
+
+  it('keeps, reads and destroys with zeros an entry of the greatest length with the line of its actor', async () => {
+    const stateDir = freshDir();
+    const queue = createFileApprovalQueue({ stateDir, pid });
+    // The longest actor the audit takes.
+    const longest = quotaContext(
+      'demo-tenant',
+      'operator',
+      `${'o'.repeat(32)}:${'p'.repeat(64)}`,
+    );
+    const sealed = 'A'.repeat(maxSealedQueueEntryLength);
+    await queue.put(longest, entry(day, sealed));
+    const item = await queue.get(longest, id);
+    expect(item?.actor).toEqual(longest.actor);
+    expect(item?.entry?.sealed.length).toBe(maxSealedQueueEntryLength);
+    const copy = join(base, `copy${String(count)}`);
+    linkSync(fileOf(stateDir, day), copy);
+    const size = statSync(copy).size;
+    expect(size).toBeGreaterThan(maxSealedQueueEntryLength + 100);
+    await queue.decide(longest, decision());
+    expect(readFileSync(copy).equals(Buffer.alloc(size))).toBe(true);
+  });
+
+  it('refuses an actor of the context that does not fit and keeps nothing', async () => {
+    const stateDir = freshDir();
+    const queue = createFileApprovalQueue({ stateDir, pid });
+    const tenantId = ctx.tenantId;
+    for (const bad of [
+      quotaContext('demo-tenant', 'robot' as 'service', 'stdio:local-stdio'),
+      quotaContext('demo-tenant', 'service', 'Stdio:X'),
+      quotaContext('demo-tenant', 'service', `x:${'y'.repeat(65)}`),
+      { tenantId, actor: new Proxy(ctx.actor, {}) },
+      {
+        tenantId,
+        actor: {
+          kind: 'service',
+          get id() {
+            return 'stdio:local-stdio';
+          },
+        },
+      },
+      { tenantId },
+    ] as unknown as TenantContext[]) {
+      await expect(queue.put(bad, entry())).rejects.toThrow(
+        'The actor is invalid.',
+      );
+    }
+    expect(readdirSync(join(stateDir, queueFolderName))).toEqual([]);
   });
 
   it('refuses a file that holds no decision', async () => {
@@ -346,7 +452,9 @@ describe('the queue of approvals in files', () => {
     }
     expect(await queue.purgeBefore(day)).toBe(2);
     expect(readdirSync(folder).sort()).toEqual([day, '2026-11-05']);
-    expect(await queue.list(ctx)).toEqual([{ id, day, entry: entry(day) }]);
+    expect(await queue.list(ctx)).toEqual([
+      { id, day, actor, entry: entry(day) },
+    ]);
     expect(await queue.purgeBefore(day)).toBe(0);
   });
 

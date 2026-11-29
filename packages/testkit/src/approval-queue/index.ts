@@ -2,10 +2,11 @@
  * Checks every queue of approvals must pass (ADR 0031): the files of the
  * free core as well as a later replacement from a plugin, and a queue in
  * memory for the tests of the pipeline and of `ecclium queue`. A queue
- * keeps each entry once, per tenant, gives entries back only to their
- * tenant, keeps them over a restart, keeps one decision per entry and
- * destroys the entry with it, and removes the days before a given one for
- * every tenant. The checks use `node:assert`, so that a test runner of any
+ * keeps each entry once, per tenant, with the actor of the context that
+ * put it, gives entries back only to their tenant, keeps them over a
+ * restart, keeps one decision per entry and destroys the entry and its
+ * actor with it, and removes the days before a given one for every
+ * tenant. The checks use `node:assert`, so that a test runner of any
  * kind can run them.
  *
  * @packageDocumentation
@@ -13,6 +14,7 @@
 import assert from 'node:assert/strict';
 
 import {
+  type Actor,
   type ApprovalQueue,
   type IsoDate,
   isIsoDate,
@@ -27,12 +29,18 @@ import {
 
 import { quotaContext } from '../quota/index.js';
 
+/** An entry as {@link createMemoryApprovalQueue} keeps it, with its actor. */
+export interface KeptQueueEntry {
+  readonly entry: SealedQueueEntry;
+  readonly actor: Actor;
+}
+
 /**
  * What {@link createMemoryApprovalQueue} keeps, to share between queues,
  * by tenant, day and ID as JSON.
  */
 export interface ApprovalQueueMemory {
-  readonly entries: Map<string, SealedQueueEntry>;
+  readonly entries: Map<string, KeptQueueEntry>;
   readonly decisions: Map<string, QueueDecision>;
 }
 
@@ -88,6 +96,15 @@ const checkDecision = (decision: QueueDecision): QueueDecision => {
 const keyOf = (tenant: string, day: IsoDate, id: string) =>
   JSON.stringify([tenant, day, id]);
 
+// The actor of the context, copied, as the store takes it.
+const actorOf = (ctx: TenantContext): Actor => {
+  const { kind, id } = ctx.actor;
+  if (typeof kind !== 'string' || typeof id !== 'string' || id === '') {
+    throw new TypeError('The actor is invalid.');
+  }
+  return Object.freeze({ kind, id });
+};
+
 /**
  * A queue of approvals in memory, only for tests. Two queues over the same
  * memory stand for one queue before and after a restart.
@@ -114,12 +131,14 @@ export function createMemoryApprovalQueue(
     return [...keys]
       .map((key) => {
         const [, day, id] = JSON.parse(key) as [string, IsoDate, string];
-        const entry = entries.get(key);
+        const kept = entries.get(key);
         const decision = decisions.get(key);
         return Object.freeze({
           id,
           day,
-          ...(entry === undefined ? {} : { entry }),
+          ...(kept === undefined
+            ? {}
+            : { actor: kept.actor, entry: kept.entry }),
           ...(decision === undefined ? {} : { decision }),
         });
       })
@@ -130,12 +149,13 @@ export function createMemoryApprovalQueue(
   return Object.freeze({
     put: (ctx: TenantContext, entry: SealedQueueEntry): Promise<void> =>
       Promise.resolve().then(() => {
+        const actor = actorOf(ctx);
         const checked = checkEntry(entry);
         const key = keyOf(ctx.tenantId, checked.day, checked.id);
         if (entries.has(key) || decisions.has(key)) {
           throw new Error('The entry is kept or decided already.');
         }
-        entries.set(key, checked);
+        entries.set(key, Object.freeze({ entry: checked, actor }));
       }),
     list: (ctx: TenantContext): Promise<readonly QueueItem[]> =>
       Promise.resolve().then(() => Object.freeze(itemsOf(ctx.tenantId))),
@@ -157,12 +177,16 @@ export function createMemoryApprovalQueue(
       Promise.resolve().then(() => {
         const cut = checkDay(day);
         let removed = 0;
-        for (const map of [entries, decisions] as const) {
-          for (const [key, value] of map) {
-            if (value.day < cut) {
-              map.delete(key);
-              removed += 1;
-            }
+        for (const [key, value] of entries) {
+          if (value.entry.day < cut) {
+            entries.delete(key);
+            removed += 1;
+          }
+        }
+        for (const [key, value] of decisions) {
+          if (value.day < cut) {
+            decisions.delete(key);
+            removed += 1;
           }
         }
         return removed;
@@ -194,6 +218,9 @@ const before = '2026-11-02' as IsoDate;
 const after = '2026-11-04' as IsoDate;
 const one = quotaContext('demo-tenant', 'service', 'stdio:local-stdio');
 const other = quotaContext('other-tenant', 'service', 'stdio:local-stdio');
+// A second actor of the first tenant, and one of a run of the runner.
+const office = quotaContext('demo-tenant', 'user', 'bearer:office');
+const routine = quotaContext('demo-tenant', 'runner', 'runner:report');
 
 // IDs of their own for every use, so that no check depends on another.
 const idOf = (seed: number): string =>
@@ -224,6 +251,9 @@ const fieldsOf = (item: QueueItem | undefined) =>
     : {
         id: item.id,
         day: item.day,
+        ...(item.actor === undefined
+          ? {}
+          : { actor: { kind: item.actor.kind, id: item.actor.id } }),
         ...(item.entry === undefined
           ? {}
           : {
@@ -245,9 +275,10 @@ const fieldsOf = (item: QueueItem | undefined) =>
             }),
       };
 
-const waiting = (entry: SealedQueueEntry) => ({
+const waiting = (entry: SealedQueueEntry, actor: Actor = one.actor) => ({
   id: entry.id,
   day: entry.day,
+  actor: { kind: actor.kind, id: actor.id },
   entry,
 });
 
@@ -394,6 +425,36 @@ export const approvalQueueChecks: readonly ApprovalQueueCheck[] = Object.freeze(
           waiting(entryOf(17, after)),
         );
         assert.equal(await open().purgeBefore(day), 0);
+      },
+    ),
+    check(
+      'gives back each entry with the actor of the context that put it, also after a restart, and drops the actor with the entry',
+      async (open) => {
+        const queue = open();
+        await queue.put(one, entryOf(30));
+        // An actor in the entry is not the actor of the call: the store
+        // takes it from the context, like the tenant.
+        await queue.put(office, {
+          ...entryOf(31),
+          actor: routine.actor,
+        } as SealedQueueEntry);
+        await queue.put(routine, entryOf(32, after));
+        const expected = [
+          waiting(entryOf(30)),
+          waiting(entryOf(31), office.actor),
+          waiting(entryOf(32, after), routine.actor),
+        ];
+        assert.deepEqual((await queue.list(one)).map(fieldsOf), expected);
+        assert.deepEqual((await open().list(office)).map(fieldsOf), expected);
+        assert.deepEqual(
+          fieldsOf(await open().get(routine, idOf(31))),
+          waiting(entryOf(31), office.actor),
+        );
+        await queue.decide(office, decisionOf(31));
+        assert.deepEqual(
+          fieldsOf(await open().get(one, idOf(31))),
+          decided(decisionOf(31)),
+        );
       },
     ),
     check(

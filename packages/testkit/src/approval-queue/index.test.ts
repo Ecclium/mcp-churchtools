@@ -1,6 +1,8 @@
 import type {
+  Actor,
   ApprovalQueue,
   IsoDate,
+  QueueItem,
 } from '@ecclium/mcp-churchtools-plugin-api';
 import { describe, expect, it } from 'vitest';
 
@@ -95,6 +97,68 @@ describe('the checks of queues of approvals', () => {
         'gives nothing for another ID or another tenant',
         'keeps the same ID of another tenant apart',
       ]),
+    );
+  });
+
+  it('fail for a queue that loses the actor of an entry', async () => {
+    const memory = memoryOf();
+    const open = (): ApprovalQueue => {
+      const queue = createMemoryApprovalQueue(memory);
+      const drop = (item: QueueItem): QueueItem => ({
+        id: item.id,
+        day: item.day,
+        ...(item.entry === undefined ? {} : { entry: item.entry }),
+        ...(item.decision === undefined ? {} : { decision: item.decision }),
+      });
+      return {
+        ...queue,
+        list: async (ctx) => (await queue.list(ctx)).map(drop),
+        get: async (ctx, id) => {
+          const item = await queue.get(ctx, id);
+          return item === undefined ? undefined : drop(item);
+        },
+      };
+    };
+    expect(await failures(open)).toContain(
+      'gives back each entry with the actor of the context that put it, also after a restart, and drops the actor with the entry',
+    );
+  });
+
+  it('fail for a queue that keeps every entry under one actor', async () => {
+    const memory = memoryOf();
+    const shared = quotaContext('demo-tenant', 'service', 'stdio:local-stdio');
+    const open = (): ApprovalQueue => {
+      const queue = createMemoryApprovalQueue(memory);
+      return {
+        ...queue,
+        put: (ctx, entry) =>
+          queue.put(ctx.tenantId === shared.tenantId ? shared : ctx, entry),
+      };
+    };
+    expect(await failures(open)).toContain(
+      'gives back each entry with the actor of the context that put it, also after a restart, and drops the actor with the entry',
+    );
+  });
+
+  it('fail for a queue that takes the actor from the entry', async () => {
+    const memory = memoryOf();
+    const open = (): ApprovalQueue => {
+      const queue = createMemoryApprovalQueue(memory);
+      return {
+        ...queue,
+        put: (ctx, entry) => {
+          const carried = (entry as { readonly actor?: Actor }).actor;
+          return queue.put(
+            carried === undefined
+              ? ctx
+              : quotaContext(ctx.tenantId, carried.kind, carried.id),
+            entry,
+          );
+        },
+      };
+    };
+    expect(await failures(open)).toContain(
+      'gives back each entry with the actor of the context that put it, also after a restart, and drops the actor with the entry',
     );
   });
 
