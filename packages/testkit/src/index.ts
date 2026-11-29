@@ -145,6 +145,7 @@ export {
   approvalQueueChecks,
   type ApprovalQueueMemory,
   createMemoryApprovalQueue,
+  type KeptQueueEntry,
   type OpenApprovalQueue,
 } from './approval-queue/index.js';
 export {

@@ -428,6 +428,7 @@ describe('the build of the pipeline', () => {
     const ctx = {
       tenantId: 'default',
       instance: 'https://example.church.tools',
+      actor: { kind: 'user', id: 'stdio:local-stdio' },
     } as never;
 
     it.each([

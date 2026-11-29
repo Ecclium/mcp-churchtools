@@ -102,6 +102,8 @@ Wie ein Schreibvorgang bestätigt wird, legt `ECCLIUM_WRITE_CONFIRMATION` fest (
 
 Den Schlüssel, der eine Rückfrage schützt, zieht der Server bei jedem Start neu und speichert ihn nirgends. Ein Neustart beendet deshalb jede offene Rückfrage, und der Client muss den Schreibvorgang neu anstossen. Ebenso gilt eine Rückfrage nur bei dem Prozess, der sie gestellt hat: Betreiben Sie je Installation genau einen Prozess des Servers. Ein Token hat höchstens 20 offene Rückfragen zugleich, der ganze Server höchstens 100; darüber lehnt der Server einen neuen Schreibvorgang ab, bis ältere Rückfragen nach zehn Minuten verfallen.
 
+Ebenso warten in der Freigabe-Warteschlange höchstens 20 Einträge eines Tokens und höchstens 100 eines Mandanten. In die 100 zählen auch die Einträge der Routinen und eines Betriebs über stdio mit demselben Zustandsordner; jede Routine und jede Installation über stdio hat wie ein Token ihre eigenen 20. Darüber lehnt der Server einen neuen Schreibvorgang ab, bis Sie über ältere Einträge entscheiden oder diese nach 14 Tagen verfallen. Die Logzeile `write_queue_share_full` nennt den Anteil eines Tokens, `write_queue_full` die Grenze des Mandanten.
+
 Die Grenzen der Richtlinie gelten je Akteur, also je Name eines Tokens: `maxPerDay` eines Eintrags im Abschnitt `interactive` und `readBudgetPerDay` zählen für jedes Token für sich, auch über eine Rotation hinweg, weil der Name bleibt ([Richtlinie](../policy.md)).
 
 ## Grenzen dieser Version

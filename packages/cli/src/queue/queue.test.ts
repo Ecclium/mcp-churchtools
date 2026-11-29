@@ -197,7 +197,11 @@ const keep = async (
   });
   const queuedAt = Date.parse(`${today()}T00:00:00.000Z`);
   await keeper.enqueue(
-    { tenantId: 'default', instance: doubleOrigin } as unknown as TenantContext,
+    {
+      tenantId: 'default',
+      instance: doubleOrigin,
+      actor: { kind: 'user', id: 'stdio:local-stdio' },
+    } as unknown as TenantContext,
     { id: entryId, day: today(), content: make(queuedAt) },
   );
   return queuedAt;
@@ -378,6 +382,7 @@ describe('ecclium queue show', () => {
       {
         tenantId: 'default',
         instance: doubleOrigin,
+        actor: { kind: 'user', id: 'stdio:local-stdio' },
       } as unknown as TenantContext,
       {
         id,
@@ -439,6 +444,7 @@ describe('ecclium queue show', () => {
       {
         tenantId: 'default',
         instance: doubleOrigin,
+        actor: { kind: 'user', id: 'stdio:local-stdio' },
       } as unknown as TenantContext,
       {
         id,

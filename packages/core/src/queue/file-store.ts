@@ -4,10 +4,14 @@
  * one for the decision, in a folder per UTC day under the folder `queue`
  * of the folder of state, at `<state>/queue/<day>/<tenant>.<id>.entry` and
  * `<tenant>.<id>.decision`, folders with 0700, files with 0600. An entry
- * holds the sealed record and nothing else, as the core encrypted it with
- * a key of its own that the day key `queue` of its day wraps, and the
- * store never holds a key. A decision holds no content: what was decided
- * and when, as JSON.
+ * holds one line with the actor of the call that queued it, as JSON with
+ * `v: 2`, and then the sealed record, as the core encrypted it with a key
+ * of its own that the day key `queue` of its day wraps; the store never
+ * holds a key. The actor is a neutral name as in the audit, so that the
+ * core counts the waiting entries of each actor without a key (ADR 0073);
+ * it goes with the entry. An entry kept before that holds only the sealed
+ * record and is read without an actor. A decision holds no content and no
+ * actor: what was decided and when, as JSON.
  *
  * Where it stands in the way of a write: the pipeline queues a write here
  * that no person can confirm in the client or that the policy sends here;
@@ -32,6 +36,7 @@
 import { isProxy } from 'node:util/types';
 
 import {
+  type Actor,
   type ApprovalQueue,
   type IsoDate,
   isIsoDate,
@@ -44,6 +49,7 @@ import {
   type TenantContext,
 } from '@ecclium/mcp-churchtools-plugin-api';
 
+import { actorKinds, isActorId } from '../audit/schema.js';
 import { isNormalizedAbsolutePath, stateFolders } from '../config/state-dir.js';
 import {
   destroyPrivateFile,
@@ -79,6 +85,15 @@ const itemName =
 // The largest file of a decision: a small JSON object.
 const maxDecisionBytes = 256;
 
+// The longest line with the actor before the sealed entry, its line break
+// included; an actor of the longest form needs about 140 bytes.
+const maxActorLineBytes = 256;
+
+// The largest file of an entry: the line of the actor and the sealed
+// entry. Reading and destroying are bounded by it, so that the zeros go
+// over an entry of the greatest length too.
+const maxEntryBytes = maxActorLineBytes + maxSealedQueueEntryLength;
+
 // Letters, digits, `-`, `_` and `.`, as the port asks. The length is
 // checked first, so that the pattern never runs over a huge string.
 const sealedPattern = /^[A-Za-z0-9_.-]+$/;
@@ -111,6 +126,59 @@ const tenantOf = (ctx: TenantContext): string => {
   const tenantId = ownData(ctx, 'tenantId');
   if (!isTenantId(tenantId)) throw new TypeError('The tenant is invalid.');
   return tenantId;
+};
+
+// The actor of an entry, of the kinds and in the form of the audit.
+const isActorKind = (kind: unknown): kind is Actor['kind'] =>
+  (actorKinds as readonly unknown[]).includes(kind);
+
+// The actor of the context, read once as own data properties and checked
+// before it goes into a file: the store takes it from the context, like
+// the tenant, and from nothing an entry carries.
+const actorOf = (ctx: TenantContext): Actor => {
+  const actor = ownData(ctx, 'actor');
+  const kind = ownData(actor, 'kind');
+  const id = ownData(actor, 'id');
+  if (!isActorKind(kind) || !isActorId(id)) {
+    throw new TypeError('The actor is invalid.');
+  }
+  return Object.freeze({ kind, id });
+};
+
+// The line before the sealed entry, in the one form the store writes:
+// `v`, then the actor with kind and ID, and a line break.
+const actorLineOf = (actor: Actor): string =>
+  `${JSON.stringify({ v: 2, actor: { kind: actor.kind, id: actor.id } })}\n`;
+
+// Reads the text of an entry file: the line of the actor and the sealed
+// entry, or, kept before the store kept actors, the sealed entry alone. A
+// line counts only in the very form the store writes, so that nothing of
+// another form is taken for an actor.
+const entryTextOf = (
+  text: string,
+): { readonly actor?: Actor; readonly sealed: string } => {
+  if (!text.startsWith('{')) return { sealed: text };
+  const end = text.indexOf('\n');
+  if (end < 0 || end >= maxActorLineBytes) {
+    throw new Error('An entry of the queue is damaged.');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.slice(0, end));
+  } catch {
+    throw new Error('An entry of the queue is damaged.');
+  }
+  const actor = ownData(parsed, 'actor');
+  const kind = ownData(actor, 'kind');
+  const id = ownData(actor, 'id');
+  if (
+    !isActorKind(kind) ||
+    !isActorId(id) ||
+    actorLineOf({ kind, id }) !== text.slice(0, end + 1)
+  ) {
+    throw new Error('An entry of the queue is damaged.');
+  }
+  return { actor: Object.freeze({ kind, id }), sealed: text.slice(end + 1) };
 };
 
 const checkId = (id: unknown): string => {
@@ -231,17 +299,20 @@ export function createFileApprovalQueue(
     tenant: string,
     id: string,
     day: IsoDate,
-  ): SealedQueueEntry | undefined => {
+  ):
+    | { readonly entry: SealedQueueEntry; readonly actor?: Actor }
+    | undefined => {
     const bytes = readPrivateFile(
       dayFolderOf(day),
       entryName(tenant, id),
-      maxSealedQueueEntryLength,
+      maxEntryBytes,
       fs,
     );
     if (bytes === undefined) return undefined;
-    const sealed = latin1(bytes);
+    const { actor, sealed } = entryTextOf(latin1(bytes));
     if (!isSealed(sealed)) throw new Error('An entry of the queue is damaged.');
-    return Object.freeze({ id, day, sealed });
+    const entry = Object.freeze({ id, day, sealed });
+    return actor === undefined ? { entry } : { entry, actor };
   };
 
   const readDecision = (
@@ -289,19 +360,21 @@ export function createFileApprovalQueue(
     id: string,
     day: IsoDate,
   ): QueueItem | undefined => {
-    const entry = readEntry(tenant, id, day);
+    const kept = readEntry(tenant, id, day);
     const decision = readDecision(tenant, id, day);
-    if (entry === undefined && decision === undefined) return undefined;
+    if (kept === undefined && decision === undefined) return undefined;
     return Object.freeze({
       id,
       day,
-      ...(entry === undefined ? {} : { entry }),
+      ...(kept?.actor === undefined ? {} : { actor: kept.actor }),
+      ...(kept === undefined ? {} : { entry: kept.entry }),
       ...(decision === undefined ? {} : { decision }),
     });
   };
 
   const put = (ctx: TenantContext, value: SealedQueueEntry): void => {
     const tenant = tenantOf(ctx);
+    const actor = actorOf(ctx);
     const entry = checkEntry(value);
     const dayFolder = dayFolderOf(entry.day);
     // Only the folder of the day: the folder of the queue is the start's,
@@ -314,7 +387,7 @@ export function createFileApprovalQueue(
     const written = writePrivateFileOnce(
       dayFolder,
       entryName(tenant, entry.id),
-      Buffer.from(entry.sealed, 'utf8'),
+      Buffer.from(`${actorLineOf(actor)}${entry.sealed}`, 'utf8'),
       { pid, fs },
     );
     // The first entry stays; whatever the second holds is not compared.
@@ -384,7 +457,7 @@ export function createFileApprovalQueue(
     // The content goes once the decision has its name, and also after a
     // second decision, so that whatever a stop between the two left is
     // gone now (ADR 0031).
-    destroyPrivateFile(dayFolder, name, maxSealedQueueEntryLength, fs);
+    destroyPrivateFile(dayFolder, name, maxEntryBytes, fs);
     if (written === 'exists') throw new Error('The entry is decided already.');
   };
 
@@ -407,12 +480,7 @@ export function createFileApprovalQueue(
         for (const entry of listPrivateFolder(dayFolder, fs)) {
           try {
             if (
-              destroyPrivateFile(
-                dayFolder,
-                entry,
-                maxSealedQueueEntryLength,
-                fs,
-              ) &&
+              destroyPrivateFile(dayFolder, entry, maxEntryBytes, fs) &&
               itemName.test(entry)
             ) {
               removed += 1;

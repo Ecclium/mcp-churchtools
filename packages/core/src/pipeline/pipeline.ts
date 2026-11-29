@@ -114,6 +114,7 @@ import { policyHashOf } from '../policy/hash.js';
 import type { Policy } from '../policy/schema.js';
 import { isoDateOf, quotaTimeoutMs } from '../quota/budget.js';
 import type {
+  EnqueueResult,
   QueueEntryContent,
   QueueKeeper,
   QueueListing,
@@ -1359,11 +1360,6 @@ const queuedResult = (
     queueId,
   });
 
-// The most entries of the queue that wait for the operator per tenant; a
-// write beyond them is refused, so that the queue cannot fill the disk
-// (ADR 0031).
-const maxWaiting = 100;
-
 // The IDs of a target for the audit (rules.ts). A write that ended before
 // it had a target adds none.
 const addTarget = (
@@ -2155,7 +2151,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
   // Keeps a plan as a sealed entry of the queue of approvals, under the ID
   // of the audit line of the call, so that the line of the request and the
   // line of the decision name the same entry (ADR 0031). A tenant with as
-  // many waiting entries as it may have gets no further one.
+  // many waiting entries as it may have gets no further one, and neither
+  // does an actor with its whole share (ADR 0073); the keeper counts and
+  // keeps in one turn, so that calls at the same time never pass them.
   const enqueue = async (
     run: Run,
     ctx: TenantContext,
@@ -2189,32 +2187,34 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     // The pipeline draws an ID for every call before its first stage.
     const id = run.eventId as string;
     if (day === undefined) return failedToQueue();
-    let waiting: number | undefined;
+    let queued: EnqueueResult;
     try {
-      waiting = await queue.waiting(ctx);
-    } catch {
-      waiting = undefined;
-    }
-    if (waiting === undefined) return failedToQueue();
-    if (waiting >= maxWaiting) {
-      ctx.log.warn('write_queue_full', { code: 'policy_denied' });
-      return {
-        ok: false,
-        failure: writeFailure(
-          run,
-          new EccliumError('policy_denied', confirmationSentences.queueFull),
-          false,
-        ),
-      };
-    }
-    try {
-      await queue.enqueue(ctx, {
+      queued = await queue.enqueue(ctx, {
         id,
         day,
         content: queueEntryOf(plan, text, reason, queuedAt),
       });
     } catch {
       return failedToQueue();
+    }
+    if (queued !== 'queued') {
+      const share = queued === 'share_full';
+      ctx.log.warn(share ? 'write_queue_share_full' : 'write_queue_full', {
+        code: 'policy_denied',
+      });
+      return {
+        ok: false,
+        failure: writeFailure(
+          run,
+          new EccliumError(
+            'policy_denied',
+            share
+              ? confirmationSentences.queueShareFull
+              : confirmationSentences.queueFull,
+          ),
+          false,
+        ),
+      };
     }
     ctx.log.info('write_queued');
     run.write = Object.freeze({ writeState: 'queued', sent: false });

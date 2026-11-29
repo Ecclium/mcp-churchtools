@@ -302,9 +302,11 @@ export const logEvents = Object.freeze({
   // An adoption of the operator, at its end (ADR 0032).
   adoption_call: entry('info', 'code', 'durationMs'),
   // The queue of approvals (ADR 0031): a write queued, a queue that is
-  // full or failed, and a rejection of the operator at its end.
+  // full for the tenant or for the actor (ADR 0073) or failed, and a
+  // rejection of the operator at its end.
   write_queued: entry('info'),
   write_queue_full: entry('warn', 'code'),
+  write_queue_share_full: entry('warn', 'code'),
   write_queue_failed: entry('warn', 'code'),
   queue_reject_call: entry('info', 'code', 'durationMs'),
   queue_approve_call: entry('info', 'code', 'durationMs'),

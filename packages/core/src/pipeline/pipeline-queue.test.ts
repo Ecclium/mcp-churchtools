@@ -140,6 +140,7 @@ const assignment = {
 const ctxOf = {
   tenantId: 'default',
   instance: doubleOrigin,
+  actor: { kind: 'user', id: 'stdio:local-stdio' },
 } as unknown as TenantContext;
 
 const request = (extra: Partial<ToolRequest> = {}): ToolRequest => ({
@@ -443,8 +444,13 @@ describe('a write that waits in the queue (ADR 0031)', () => {
 
   it('writes nothing and queues nothing once 100 entries wait', async () => {
     const store = createMemoryApprovalQueue();
+    // 99 entries of six actors, none above its share of 20.
     for (let index = 0; index < 99; index += 1) {
-      await store.put(ctxOf, {
+      const owner = {
+        ...ctxOf,
+        actor: { kind: 'user', id: `bearer:t${String(index % 6)}` },
+      } as unknown as TenantContext;
+      await store.put(owner, {
         id: `00000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}`,
         day,
         sealed: 'x',
@@ -472,7 +478,56 @@ describe('a write that waits in the queue (ADR 0031)', () => {
       errorCode: 'policy_denied',
     });
     expect(logs()).toContain('write_queue_full');
+    expect(logs()).not.toContain('write_queue_share_full');
     expect((await store.list(ctxOf)).length).toBe(100);
+    assertOnlyReads(double);
+  });
+
+  it('writes nothing and queues nothing once 20 entries of the actor wait, while another actor still queues', async () => {
+    const store = createMemoryApprovalQueue();
+    for (let index = 0; index < 20; index += 1) {
+      await store.put(ctxOf, {
+        id: `00000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}`,
+        day,
+        sealed: 'x',
+      });
+    }
+    const { double, pipeline, events, logs, planReads } = setup({ store });
+    planReads();
+    const outcome = await pipeline.call(
+      'ct_example_note_write',
+      note,
+      request(),
+    );
+    expect(!outcome.ok && outcome.error).toEqual({
+      code: 'policy_denied',
+      message: confirmationSentences.queueShareFull,
+    });
+    expect(events()[0]).toMatchObject({
+      outcome: 'denied',
+      writeState: 'denied',
+      errorCode: 'policy_denied',
+    });
+    expect(logs()).toContain('write_queue_share_full');
+    expect(logs()).not.toContain('write_queue_full');
+    expect((await store.list(ctxOf)).length).toBe(20);
+    planReads();
+    const other = await pipeline.call(
+      'ct_example_note_write',
+      note,
+      request({
+        assignment: {
+          tenantId: 'default',
+          actor: { kind: 'user', id: 'bearer:office' },
+        } as unknown as TenantAssignment,
+      }),
+    );
+    expect(other.ok).toBe(true);
+    const kept = await store.list(ctxOf);
+    expect(kept.length).toBe(21);
+    expect(
+      kept.filter((item) => item.actor?.id === 'bearer:office'),
+    ).toHaveLength(1);
     assertOnlyReads(double);
   });
 
@@ -509,12 +564,12 @@ describe('a write that waits in the queue (ADR 0031)', () => {
     assertOnlyReads(double);
   });
 
-  it('writes nothing when the queue cannot tell its count', async () => {
+  it('writes nothing when the queue cannot count or keep the entry', async () => {
     const queue: QueueKeeper = {
       ...setup().keeper,
-      waiting: () => Promise.resolve(undefined),
+      enqueue: () => Promise.reject(new Error('The queue has no day.')),
     };
-    const { pipeline, planReads } = setup({ queue });
+    const { double, pipeline, planReads, logs } = setup({ queue });
     planReads();
     const outcome = await pipeline.call(
       'ct_example_note_write',
@@ -522,6 +577,8 @@ describe('a write that waits in the queue (ADR 0031)', () => {
       request(),
     );
     expect(!outcome.ok && outcome.error.code).toBe('internal');
+    expect(logs()).toContain('write_queue_failed');
+    assertOnlyReads(double);
   });
 
   // The section of the note needs the day for its marking (ADR 0032), so

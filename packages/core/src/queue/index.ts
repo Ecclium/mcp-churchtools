@@ -14,9 +14,13 @@ export {
 } from './file-store.js';
 export {
   createQueueKeeper,
+  type EnqueueResult,
   firstKeptQueueDay,
   type LoadedQueueEntry,
+  maxWaitingEntries,
+  maxWaitingEntriesPerActor,
   type QueueKeeper,
+  type QueueLimits,
   type QueueListing,
   type QueuePurge,
   queueRetentionDays,

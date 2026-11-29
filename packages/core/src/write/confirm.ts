@@ -95,6 +95,8 @@ export const confirmationSentences = Object.freeze({
     'This write cannot be confirmed with ct_write_confirm, so nothing was written. It needs a question to the person in the client or the approval of the operator.',
   queueFull:
     'Too many writes wait for the approval of the operator on this server, so this one was neither written nor queued. Ask the operator to decide on them.',
+  queueShareFull:
+    'Too many of your writes wait for the approval of the operator on this server, so this one was neither written nor queued. Ask the operator to decide on them.',
 } as const);
 
 /** The way a plan gets confirmed (ADR 0029). */

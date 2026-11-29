@@ -14,8 +14,11 @@
  * key of its own that the day key `queue` of its day wraps
  * (`KeyProvider.wrap`), and the store never holds a key. Once the day key
  * is destroyed, after 14 days, no entry of its day can be read in any
- * copy of the store. A decision holds no content: the ID, what was
- * decided and when.
+ * copy of the store. Beside an entry the store keeps the actor of the call
+ * that queued it, a neutral name as in the audit, so that the core can
+ * count the waiting entries of each actor; it goes with the entry. A
+ * decision holds no content and no actor: the ID, what was decided and
+ * when.
  *
  * A store only keeps and shows. It never decides whether an approval
  * counts: the core checks the identity of the operator, the hash of the
@@ -25,7 +28,7 @@
  *
  * @packageDocumentation
  */
-import type { TenantContext } from './context.js';
+import type { Actor, TenantContext } from './context.js';
 import type { IsoDate } from './quota.js';
 
 /** What the operator decided about an entry of the queue. */
@@ -83,6 +86,15 @@ export interface QueueItem {
   readonly id: string;
   /** The UTC day of the entry. */
   readonly day: IsoDate;
+  /**
+   * The actor of the call that queued the entry, as the store took it from
+   * the context of `put`, while the entry is kept. The core counts the
+   * waiting entries of each actor by it, without opening one (ADR 0073).
+   * An item with only its decision has none, and neither has an entry a
+   * store kept before it kept actors; such an entry counts for its tenant
+   * only.
+   */
+  readonly actor?: Actor;
   /** The sealed entry, while it is kept. */
   readonly entry?: SealedQueueEntry;
   /** The decision, once there is one. */
@@ -91,24 +103,26 @@ export interface QueueItem {
 
 /**
  * Keeps sealed entries of the queue and the decisions about them, for a
- * tenant. It takes the tenant from the context and from nothing a tool or
- * the operator hands over.
+ * tenant. It takes the tenant, and with an entry its actor, from the
+ * context and from nothing a tool or the operator hands over.
  */
 export interface ApprovalQueue {
   /**
-   * Keeps an entry. Each entry is kept once: a second entry with the same
-   * ID on the same day rejects and the first stays as it was, and so does
-   * an entry whose ID was decided on that day. The ID is new for every
-   * call that queues, so a store need not look at other days.
+   * Keeps an entry with the actor of the context. Each entry is kept once:
+   * a second entry with the same ID on the same day rejects and the first
+   * stays as it was, and so does an entry whose ID was decided on that
+   * day. The ID is new for every call that queues, so a store need not
+   * look at other days.
    *
-   * @param ctx - The context of the call, for the tenant.
+   * @param ctx - The context of the call, for the tenant and the actor.
    * @param entry - The sealed entry.
    * @returns Nothing once the entry is kept on the disk or its like.
    */
   put(ctx: TenantContext, entry: SealedQueueEntry): Promise<void>;
 
   /**
-   * Gives every entry and every decision of the tenant of the context.
+   * Gives every entry and every decision of the tenant of the context, of
+   * every actor, each entry with the actor it was kept with.
    *
    * @param ctx - The context of the call, for the tenant.
    * @returns The items, the oldest day first and by ID within a day.

@@ -5,6 +5,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -720,6 +722,62 @@ describe('ecclium serve-http with writes', () => {
     });
     const other = await modern(app, second, section('Plan 0'));
     expect(other['resultType']).toBe('input_required');
+    expect(patches()).toBe(0);
+    await session.stop();
+  });
+
+  it('keeps at most 20 waiting entries of one token in the queue, and another token still queues', async () => {
+    const installation = install();
+    const session = start(installation);
+    const app = await session.bound;
+    const write = (token: string, text: string) =>
+      legacy(app, token, 'tools/call', {
+        name: tool,
+        arguments: section(text),
+      });
+    for (let index = 0; index < 20; index += 1) {
+      const queued = await write(writer, `Eintrag ${String(index)}`);
+      expect((queued['structuredContent'] as Json)['state']).toBe('queued');
+    }
+    const full = await write(writer, 'Eintrag 20');
+    expect(full['isError']).toBe(true);
+    expect(JSON.stringify(full['content'])).toContain(
+      'Too many of your writes wait for the approval of the operator',
+    );
+    expect(session.audit().at(-1)).toMatchObject({
+      actor: { kind: 'user', id: 'bearer:writer' },
+      outcome: 'denied',
+      errorCode: 'policy_denied',
+    });
+    const other = await write(second, 'Eintrag 0');
+    expect((other['structuredContent'] as Json)['state']).toBe('queued');
+    expect(session.audit().at(-1)).toMatchObject({
+      actor: { kind: 'user', id: 'bearer:second' },
+      writeState: 'queued',
+    });
+    // 21 entries of the one tenant, each file opening with its token.
+    const queueDir = join(
+      installation.environment['ECCLIUM_STATE_DIR'] as string,
+      'queue',
+    );
+    const files = readdirSync(queueDir).flatMap((dayName) =>
+      readdirSync(join(queueDir, dayName)).map((name) =>
+        join(queueDir, dayName, name),
+      ),
+    );
+    expect(files).toHaveLength(21);
+    expect(
+      files.every((file) => file.split('/').at(-1)?.startsWith('default.')),
+    ).toBe(true);
+    const owners = files.map(
+      (file) => readFileSync(file, 'latin1').split('\n')[0],
+    );
+    expect(
+      owners.filter((line) => line?.includes('bearer:writer')),
+    ).toHaveLength(20);
+    expect(
+      owners.filter((line) => line?.includes('bearer:second')),
+    ).toHaveLength(1);
     expect(patches()).toBe(0);
     await session.stop();
   });

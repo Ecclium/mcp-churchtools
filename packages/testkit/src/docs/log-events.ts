@@ -254,6 +254,8 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'Ein Schreibvorgang wartet als verschlüsselter Eintrag in der Freigabe-Warteschlange auf den Betreiber, unter der Kennung der Zeile seines Aufrufs im Audit. Geschrieben ist nichts.',
     write_queue_full:
       'Für diesen Mandanten warten schon 100 Einträge in der Freigabe-Warteschlange. Der Schreibvorgang wird weder geschrieben noch eingereiht, `code` ist `policy_denied`.',
+    write_queue_share_full:
+      'Für den Akteur des Aufrufs warten schon 20 Einträge in der Freigabe-Warteschlange, etwa für ein Token über HTTP oder eine Routine. Der Schreibvorgang wird weder geschrieben noch eingereiht, `code` ist `policy_denied`. Andere Akteure reihen weiter ein, bis 100 Einträge des Mandanten warten.',
     write_queue_failed:
       'Ecclium konnte einen Eintrag der Freigabe-Warteschlange nicht festhalten, zählen oder entscheiden, oder einen Entscheid nicht im Zähler der Entscheide zählen. Geschrieben ist nichts, `code` ist `internal`.',
     queue_reject_call:

@@ -5,7 +5,9 @@
  *
  * Where it stands in the way of a write: the pipeline queues a write
  * through `enqueue` when no person can confirm it in the client or the
- * policy sends it here; `ecclium queue list` and `show` read the entries
+ * policy sends it here, as long as its tenant has fewer than 100 waiting
+ * entries and its actor fewer than 20 of them; `ecclium queue list` and
+ * `show` read the entries
  * through `list` and `load`; `reject` keeps a decision through `decide`,
  * which destroys the entry; the start and the day timer remove what is
  * past its retention through `purgeBefore`, entries and day keys alike.
@@ -16,12 +18,21 @@
  * a store of a plugin that keeps an entry longer changes nothing (ADR
  * 0029, ADR 0031).
  *
- * It holds no state of its own beyond the two ports and the clock it was
- * given.
+ * Beyond the two ports and the clock it was given, it holds only the order
+ * of the enqueues that run for a tenant through it: each counts the
+ * waiting entries and keeps its own after the one before it is done, so
+ * that calls at the same time never pass the limits together. The order
+ * holds the tenant while an enqueue runs and nothing once none does, no
+ * entry and no actor; it is the exception ADR 0073 names to ADR 0051. The
+ * composition root builds one keeper per process over stdio and HTTP and
+ * one per run in the runner, whose runs follow one another. Processes that
+ * share the folder of state have no common order and can pass the limits
+ * by a few entries.
  *
  * @packageDocumentation
  */
 import {
+  type Actor,
   type ApprovalQueue,
   type Clock,
   type QueueItem,
@@ -47,6 +58,35 @@ import {
 export const queueRetentionDays = 14;
 
 const dayMs = 86_400_000;
+
+/**
+ * How many entries of a tenant wait for the operator at most; a write
+ * beyond them is refused, so that the queue cannot fill the disk (ADR
+ * 0031).
+ */
+export const maxWaitingEntries = 100;
+
+/**
+ * How many of them one actor of the tenant has at most, so that no token,
+ * routine or person fills the queue alone and locks the others out (ADR
+ * 0073).
+ */
+export const maxWaitingEntriesPerActor = 20;
+
+/** The limits of the waiting entries, only lower ones for tests. */
+export interface QueueLimits {
+  /** How many entries of a tenant wait at most. */
+  readonly perTenant: number;
+  /** How many of them one actor has at most, up to the whole. */
+  readonly perActor: number;
+}
+
+/**
+ * What {@link QueueKeeper.enqueue} did: kept the entry, or kept nothing
+ * because the tenant has as many waiting entries as it may (`full`) or the
+ * actor of the call has (`share_full`). The tenant comes first.
+ */
+export type EnqueueResult = 'queued' | 'full' | 'share_full';
 
 /**
  * The first UTC day whose entries of the queue are still valid at a time:
@@ -129,21 +169,19 @@ export interface QueuePurge {
 /** The queue of approvals over a provider of keys, a store and a clock. */
 export interface QueueKeeper {
   /**
-   * Seals an entry and keeps it.
+   * Counts the entries of the tenant of the context and of its actor that
+   * wait for a decision and are not past their retention, without opening
+   * one, and seals and keeps the entry when both are below their limits.
+   * The enqueues of one tenant run in this process one after the other.
    *
-   * @param ctx - The context of the call that queues.
+   * @param ctx - The context of the call that queues, for the tenant and
+   *   the actor, which the content must name as well.
    * @param entry - ID, day and content.
-   * @returns Nothing once the entry is kept.
+   * @returns Whether the entry is kept, see {@link EnqueueResult}.
+   * @throws {Error} Rejects without a clock that gives a day, for content
+   *   of another actor, and when the store or the provider of keys fails.
    */
-  enqueue(ctx: TenantContext, entry: QueueEntryToSeal): Promise<void>;
-  /**
-   * Counts the entries of the tenant of the context that wait for a
-   * decision and are not past their retention, without opening one.
-   *
-   * @param ctx - The context, for the tenant.
-   * @returns The count, or undefined without a clock that gives a day.
-   */
-  waiting(ctx: TenantContext): Promise<number | undefined>;
+  enqueue(ctx: TenantContext, entry: QueueEntryToSeal): Promise<EnqueueResult>;
   /**
    * Gives every entry of the tenant of the context, the oldest first,
    * each opened where it waits.
@@ -186,6 +224,31 @@ const missing: LoadedQueueEntry = Object.freeze({ kind: 'missing' });
 const named = (item: QueueItem, id: string): boolean =>
   item.id === id && item.entry?.id === id && item.entry.day === item.day;
 
+const sameActor = (one: Actor | undefined, other: Actor): boolean =>
+  one !== undefined && one.kind === other.kind && one.id === other.id;
+
+// Whether the actor a store keeps beside an entry is the one sealed into
+// it: a store must not move an entry to another actor, and an entry kept
+// before stores kept actors has none to compare (ADR 0073).
+const ownActor = (item: QueueItem, content: QueueEntryContent): boolean =>
+  item.actor === undefined || sameActor(item.actor, content.actor);
+
+const checkLimits = (limits: QueueLimits): QueueLimits => {
+  const { perTenant, perActor } = limits;
+  if (
+    !Number.isSafeInteger(perTenant) ||
+    perTenant < 1 ||
+    !Number.isSafeInteger(perActor) ||
+    perActor < 1 ||
+    perActor > perTenant
+  ) {
+    throw new TypeError(
+      'The limits are whole numbers from 1, the share of an actor up to the whole.',
+    );
+  }
+  return Object.freeze({ perTenant, perActor });
+};
+
 /**
  * Joins a provider of keys, a store and a clock into the queue of
  * approvals.
@@ -194,7 +257,11 @@ const named = (item: QueueItem, id: string): boolean =>
  * @param ports.keys - The provider of keys with the day keys.
  * @param ports.store - The store of sealed entries.
  * @param ports.clock - The clock, for the retention.
+ * @param ports.limits - Lower limits than {@link maxWaitingEntries} and
+ *   {@link maxWaitingEntriesPerActor}, only for tests.
  * @returns The queue, frozen.
+ * @throws {TypeError} For limits that are no whole numbers from 1, or a
+ *   share of an actor above the whole.
  * @example
  * ```ts
  * const queue = createQueueKeeper({ keys, store, clock });
@@ -205,8 +272,31 @@ export function createQueueKeeper(ports: {
   readonly keys: KeyProvider;
   readonly store: ApprovalQueue;
   readonly clock: Clock;
+  readonly limits?: QueueLimits;
 }): QueueKeeper {
   const { keys, store, clock } = ports;
+  const limits = checkLimits(
+    ports.limits ?? {
+      perTenant: maxWaitingEntries,
+      perActor: maxWaitingEntriesPerActor,
+    },
+  );
+  // The last enqueue of each tenant that runs or waits to run, settled
+  // either way, so that the next one starts after it. A tenant leaves the
+  // map once its last enqueue is done; nothing of an entry is kept here.
+  const running = new Map<string, Promise<void>>();
+  const inTurn = <T>(tenant: string, work: () => Promise<T>): Promise<T> => {
+    const turn = (running.get(tenant) ?? Promise.resolve()).then(work);
+    const done = turn.then(
+      () => undefined,
+      () => undefined,
+    );
+    running.set(tenant, done);
+    void done.then(() => {
+      if (running.get(tenant) === done) running.delete(tenant);
+    });
+    return turn;
+  };
   // The first day that is still valid; a clock that fails gives none, and
   // then every entry counts as expired, so that none is approved past its
   // time.
@@ -221,17 +311,29 @@ export function createQueueKeeper(ports: {
     from !== undefined && day >= from;
 
   return Object.freeze({
-    enqueue: async (ctx: TenantContext, entry: QueueEntryToSeal) => {
-      await store.put(ctx, await sealQueueEntry(keys, ctx, entry));
-    },
-    waiting: async (ctx: TenantContext): Promise<number | undefined> => {
-      const from = cut();
-      if (from === undefined) return undefined;
-      const items = await store.list(ctx);
-      return items.filter(
-        (item) => item.decision === undefined && item.day >= from,
-      ).length;
-    },
+    enqueue: (
+      ctx: TenantContext,
+      entry: QueueEntryToSeal,
+    ): Promise<EnqueueResult> =>
+      inTurn(String(ctx.tenantId), async () => {
+        // An entry names the actor of its call; one of another actor would
+        // count for the wrong share and open as damaged.
+        if (!sameActor(entry.content.actor, ctx.actor)) {
+          throw new Error('The entry names another actor.');
+        }
+        const from = cut();
+        if (from === undefined) throw new Error('The queue has no day.');
+        // Expired entries and decisions do not count; an entry without an
+        // actor counts for its tenant only.
+        const waiting = (await store.list(ctx)).filter(
+          (item) => item.decision === undefined && item.day >= from,
+        );
+        if (waiting.length >= limits.perTenant) return 'full';
+        const own = waiting.filter((item) => sameActor(item.actor, ctx.actor));
+        if (own.length >= limits.perActor) return 'share_full';
+        await store.put(ctx, await sealQueueEntry(keys, ctx, entry));
+        return 'queued';
+      }),
     list: async (ctx: TenantContext): Promise<readonly QueueListing[]> => {
       const from = cut();
       const listed: QueueListing[] = [];
@@ -258,6 +360,10 @@ export function createQueueKeeper(ports: {
               ? await openQueueEntry(keys, ctx, entry)
               : undefined;
         } catch {
+          damaged = true;
+        }
+        if (content !== undefined && !ownActor(item, content)) {
+          content = undefined;
           damaged = true;
         }
         listed.push(
@@ -292,6 +398,7 @@ export function createQueueKeeper(ports: {
         item.entry as NonNullable<typeof item.entry>,
       );
       if (content === undefined) return expired;
+      if (!ownActor(item, content)) throw new Error('The entry does not open.');
       return Object.freeze({ kind: 'found', day, content });
     },
     decide: async (ctx: TenantContext, decision: QueueDecision) => {
