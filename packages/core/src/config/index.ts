@@ -43,6 +43,23 @@ export {
   parseAllowedHosts,
 } from './allowed-hosts.js';
 export {
+  addressKeyOf,
+  formatIpAddress,
+  type IpAddress,
+  type IpRange,
+  isIpRange,
+  maxIpAddressLength,
+  maxTrustedProxies,
+  maxTrustedProxiesLength,
+  parseIpAddress,
+  parseIpRange,
+  parseTrustedProxies,
+  rangeContains,
+  type TrustedProxiesResult,
+  widestIpv4Prefix,
+  widestIpv6Prefix,
+} from './trusted-proxies.js';
+export {
   checkRunnerTokensDir,
   type KeysDirCode,
   keysDirCodes,
