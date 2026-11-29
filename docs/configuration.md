@@ -178,7 +178,7 @@ Die Hosts, die eine Anfrage an `ecclium serve-http` in den Kopfzeilen `Host` und
 
 ## `ECCLIUM_TRUSTED_PROXIES`
 
-Die Adressen oder Bereiche der Reverse-Proxys, denen `ecclium serve-http` die Kopfzeile `X-Forwarded-For` glaubt, als Liste mit Komma, etwa `10.0.0.0/8` oder `192.0.2.10, fd00::/8` ([ADR 0073](adr/0073-betrieb-ueber-http.md), `docs/betrieb/http.md`). Das Rate-Limit zählt Fehlversuche je Adresse eines Clients: Kommt eine Anfrage von einer dieser Adressen, gilt die rechte Adresse in `X-Forwarded-For`, die selbst nicht in der Liste steht, sonst die Adresse der Verbindung. Jeder Eintrag in eindeutiger Schreibweise, ohne Klammern und ohne Port, kein Bit nach der Länge gesetzt, höchstens so weit wie `10.0.0.0/8` bei IPv4 und `fc00::/7` bei IPv6, höchstens 32 Einträge. Bindet der Server ausserhalb von Loopback ohne die Liste, warnt der Start. Für den Runner nicht erlaubt. Nicht gesetzt, zählt nur die Adresse der Verbindung.
+Die Adressen oder Bereiche der Reverse-Proxys, denen `ecclium serve-http` die Kopfzeile `X-Forwarded-For` glaubt, als Liste mit Komma, etwa `10.0.0.0/8` oder `192.0.2.10, fd00::/8` ([ADR 0073](adr/0073-betrieb-ueber-http.md), `docs/betrieb/http.md`). Das Rate-Limit zählt Fehlversuche je Adresse eines Clients: Kommt eine Anfrage von einer dieser Adressen, liest der Server `X-Forwarded-For` von rechts, höchstens 20 Einträge, und es gilt die erste Adresse, die nicht in der Liste steht, oder die linke der gelesenen, wenn alle darin stehen. Fehlt die Kopfzeile oder ist ein gelesener Eintrag keine blosse Adresse, gilt die Adresse der Verbindung, ebenso für jede Anfrage von einer anderen Adresse. Jeder Eintrag in eindeutiger Schreibweise, ohne Klammern und ohne Port, kein Bit nach der Länge gesetzt, höchstens so weit wie `10.0.0.0/8` bei IPv4 und `fc00::/7` bei IPv6, höchstens 32 Einträge. Bindet der Server ausserhalb von Loopback ohne die Liste, warnt der Start. Für den Runner nicht erlaubt. Nicht gesetzt, zählt nur die Adresse der Verbindung.
 
 ## `ECCLIUM_HTTP_REQUESTS_PER_MINUTE`
 
@@ -186,7 +186,7 @@ Wie viele Anfragen `ecclium serve-http` je Token und Minute annimmt ([ADR 0073](
 
 ## `ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE`
 
-Wie viele gescheiterte Anmeldungen `ecclium serve-http` je Adresse eines Clients und Minute mit 401 beantwortet ([ADR 0073](adr/0073-betrieb-ueber-http.md)). Jeder weitere Fehlversuch im selben Fenster von 60 Sekunden erhält 429 mit `Retry-After`; ein gültiges Token geht auch dann durch. Eine Anfrage ohne Token oder mit einem anderen Schema als `Bearer` zählt nicht. Eine IPv6-Adresse zählt mit ihrem ganzen `/64`. Kein Wert schaltet die Grenze ab. Für den Runner nicht erlaubt.
+Wie viele gescheiterte Anmeldungen `ecclium serve-http` je Adresse eines Clients und Minute mit 401 beantwortet ([ADR 0073](adr/0073-betrieb-ueber-http.md)). Jeder weitere Fehlversuch im selben Fenster von 60 Sekunden erhält 429 mit `Retry-After`; ein gültiges Token geht auch dann durch. Eine Anfrage ohne Token oder mit einem anderen Schema als `Bearer` zählt nicht, ebenso wenig eine Abweisung, weil die Datei der Tokens fehlt oder ungültig ist oder die Prüfung scheiterte. Eine IPv6-Adresse zählt mit ihrem ganzen `/64`. Kein Wert schaltet die Grenze ab. Für den Runner nicht erlaubt.
 
 ## `ECCLIUM_STDIO_SUBJECT`
 

@@ -1881,7 +1881,7 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
   http_no_trusted_proxies: message(
     `Der Server über HTTP bindet ausserhalb von Loopback, aber ${trustedProxies} ist nicht gesetzt.`,
     'Das Rate-Limit zählt Fehlversuche je Adresse eines Clients. Läuft der Server hinter einem Reverse-Proxy, sieht er nur dessen Adresse, und die Fehlversuche aller Clients zählen zusammen. Ein gültiges Token geht trotzdem durch.',
-    `Setzen Sie ${trustedProxies} auf die Adresse Ihres Reverse-Proxys, etwa ‹10.0.0.0/8› für ein Netz von Docker. Erreichen Clients den Server direkt, können Sie die Meldung übergehen.`,
+    `Setzen Sie ${trustedProxies} auf die Adresse Ihres Reverse-Proxys, etwa ‹10.0.0.0/8› für das Netz, aus dem er verbindet. Erreichen Clients den Server direkt, können Sie die Meldung übergehen.`,
   ),
   // One text for every setting, which the report of the loader does not
   // name: a value of such a variable can hold a user and a password.
