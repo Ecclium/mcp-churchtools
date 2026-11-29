@@ -169,6 +169,7 @@ export {
   createBearerTenantResolver,
   createStdioIdentity,
   createStdioTenantResolver,
+  isFailedSignIn,
   isSignInRefusal,
   presentedCredential,
   type SignInRefusal,

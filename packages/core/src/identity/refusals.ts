@@ -78,3 +78,27 @@ export function isSignInRefusal(value: unknown): value is SignInRefusal {
 export function presentedCredential(reason: SignInRefusal): boolean {
   return reason !== 'missing' && reason !== 'scheme';
 }
+
+/**
+ * Tells whether a refusal counts as a failed sign-in, against the address
+ * of the client in the rate limit (ADR 0073): the request presented a
+ * credential, and the server could check it. A request without one, or
+ * with another scheme, begins a sign-in; `tokens_file` and `failed` are
+ * faults of the server, not of the client.
+ *
+ * @param reason - A reason of the list.
+ * @returns Whether it counts.
+ * @example
+ * ```ts
+ * isFailedSignIn('unknown'); // true
+ * isFailedSignIn('missing'); // false
+ * isFailedSignIn('tokens_file'); // false
+ * ```
+ */
+export function isFailedSignIn(reason: SignInRefusal): boolean {
+  return (
+    presentedCredential(reason) &&
+    reason !== 'tokens_file' &&
+    reason !== 'failed'
+  );
+}

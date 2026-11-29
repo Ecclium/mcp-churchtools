@@ -18,6 +18,9 @@
  * @packageDocumentation
  */
 import {
+  type IpRange,
+  isFailedSignIn,
+  isIpRange,
   isSignInRefusal,
   presentedCredential,
   type SignInRefusal,
@@ -62,6 +65,8 @@ import {
   loopbackNames,
   originAllowed,
 } from './hosts.js';
+import { clientAddressKeyOf } from './client-address.js';
+import { type HttpRateLimits, isHttpRateLimits } from './rate-limit.js';
 import { asJsonWhenSingle } from './stream.js';
 
 /** The path of MCP. Every other path ends with 404. */
@@ -112,12 +117,29 @@ export interface HttpAppOptions {
    * names of loopback with the port the connection came in on (ADR 0073).
    */
   readonly allowedHosts?: readonly AllowedHost[];
+  /**
+   * The counters of the rate limit, built once per process by the
+   * composition root (ADR 0073). There is no default: without them there
+   * is no server over HTTP.
+   */
+  readonly rateLimits: HttpRateLimits;
+  /**
+   * The ranges of the proxies whose `X-Forwarded-For` counts for the
+   * address of a client, read with `parseTrustedProxies`; none if left
+   * out, then only the address of the socket counts.
+   */
+  readonly trustedProxies?: readonly IpRange[];
 }
 
 /** What the server knows of the connection a request came in on. */
 export interface HttpConnection {
   /** The port of the server the connection reached. */
   readonly localPort: number;
+  /**
+   * The address of the client of the socket, as Node.js gives it, which
+   * the rate limit counts failed sign-ins of (ADR 0073).
+   */
+  readonly remoteAddress?: string;
 }
 
 /** The server over HTTP, as a function from a request to an answer. */
@@ -135,10 +157,11 @@ export interface HttpApp {
   readonly close: () => Promise<void>;
 }
 
-// What the application hands Hono for each request: the port of the
-// connection, when the bridge knows it.
+// What the application hands Hono for each request: the port and the
+// address of the client of the connection, when the bridge knows them.
 interface Bindings {
   readonly localPort?: number;
+  readonly remoteAddress?: string;
 }
 
 // The key under which the checked identity of a request travels in the
@@ -165,6 +188,11 @@ const handlerErrorEvent = 'mcp_http_error';
 const internalErrorEvent = 'http_internal_error';
 const hostRefusedEvent = 'http_host_refused';
 const originRefusedEvent = 'http_origin_refused';
+// The rate limit (ADR 0073): once per key and window, never with the key.
+const requestsLimitedEvent = 'http_requests_limited';
+const signInsLimitedEvent = 'http_sign_ins_limited';
+const addressesFullEvent = 'http_sign_in_addresses_full';
+const principalsFullEvent = 'http_principals_full';
 
 type WarnEvent =
   | typeof hostRefusedEvent
@@ -175,7 +203,11 @@ type WarnEvent =
   | typeof tooLargeEvent
   | typeof unparsableEvent
   | typeof tooDeepEvent
-  | typeof listenRefusedEvent;
+  | typeof listenRefusedEvent
+  | typeof requestsLimitedEvent
+  | typeof signInsLimitedEvent
+  | typeof addressesFullEvent
+  | typeof principalsFullEvent;
 type ErrorEvent = typeof handlerErrorEvent | typeof internalErrorEvent;
 
 // The answers the place ingress gives itself, each with a fixed sentence.
@@ -192,6 +224,10 @@ const sentences = Object.freeze({
   listen:
     'This server offers no subscriptions: the lists of tools and prompts do not change while it runs.',
   internal: 'The server failed. The log of the operator says more.',
+  requests:
+    'This sign-in sent too many requests. Wait the seconds in Retry-After before the next one.',
+  signIns:
+    'Too many failed sign-ins came from this address. Wait the seconds in Retry-After before the next one.',
 });
 
 const noStore = Object.freeze({ 'cache-control': 'no-store' });
@@ -205,6 +241,21 @@ const refusal = (
   Response.json(
     { jsonrpc: '2.0', id, error: { code, message } },
     { status, headers: noStore },
+  );
+
+// The answer of the rate limit, before the body is read, with the whole
+// seconds until the window of the key ends (ADR 0073).
+const tooMany = (sentence: string, retryAfterSeconds: number): Response =>
+  Response.json(
+    {
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32000, message: sentence },
+    },
+    {
+      status: 429,
+      headers: { ...noStore, 'retry-after': String(retryAfterSeconds) },
+    },
   );
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -302,6 +353,41 @@ export function withoutCors(response: Response): Response {
   });
 }
 
+// The ranges of the trusted proxies as the application keeps them: none
+// when left out, else every entry of the form parseTrustedProxies gives,
+// copied and frozen, so that a caller cannot hand a range the grammar
+// would refuse.
+const listedProxies = (
+  ranges: readonly IpRange[] | undefined,
+): readonly IpRange[] => {
+  if (ranges === undefined) return Object.freeze([]);
+  if (!Array.isArray(ranges) || !ranges.every(isIpRange)) {
+    throw new TypeError(
+      'The trusted proxies must be ranges read with parseTrustedProxies.',
+    );
+  }
+  return Object.freeze(
+    ranges.map((range) =>
+      Object.freeze({
+        address: Object.freeze({
+          version: range.address.version,
+          bytes: Object.freeze([...range.address.bytes]),
+        }),
+        prefix: range.prefix,
+      }),
+    ),
+  );
+};
+
+// The address of the client of a connection, when it is a text of the
+// length of an address; anything else counts as no address.
+const remoteOf = (
+  connection: HttpConnection | undefined,
+): string | undefined => {
+  const remote: unknown = connection?.remoteAddress;
+  return typeof remote === 'string' && remote.length <= 64 ? remote : undefined;
+};
+
 // The port of a connection, when it has the form of one.
 const portOf = (connection: HttpConnection | undefined): number | undefined => {
   const port: unknown = connection?.localPort;
@@ -365,6 +451,11 @@ const checkedSignIn = (
  *   request presented a token, `error="invalid_token"`; status, body and
  *   challenge are the same for every reason of such a request, and only
  *   the log line names the reason (ADR 0074);
+ * - 429 with `Retry-After`, before the body is read, for a failed sign-in
+ *   over the limit of the address of the client, and for a request over
+ *   the limit of its principal; a valid token passes also from an address
+ *   over its limit, and a request without a token, with another scheme or
+ *   refused for a fault of the server stays 401 (ADR 0073);
  * - 415 for a `POST` without JSON as its content type, 413 for a body over
  *   1 MiB, 400 for one that is no JSON or nests deeper than 64 levels;
  * - an error of JSON-RPC for `subscriptions/listen`, before the handler;
@@ -396,11 +487,19 @@ const checkedSignIn = (
  * ```
  */
 export function createHttpApp(options: HttpAppOptions): HttpApp {
-  const { logger, authenticate } = options;
+  const { logger, authenticate, rateLimits } = options;
   if (typeof authenticate !== 'function') {
     throw new TypeError('The server over HTTP needs a check of the sign-in.');
   }
+  // As with the sign-in, there is no server over HTTP without its rate
+  // limit, and no default the application would make itself (ADR 0073).
+  if (!isHttpRateLimits(rateLimits)) {
+    throw new TypeError(
+      'The server over HTTP needs the counters of its rate limit.',
+    );
+  }
   const listed = listedHosts(options.allowedHosts);
+  const proxies = listedProxies(options.trustedProxies);
   // The first layer, the check of the adapter, knows names only, without
   // port and scheme.
   const hostnames =
@@ -430,7 +529,28 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       // The answer does not depend on the log.
     }
   };
-  const refuseSignIn = (reason: SignInRefusal): Response => {
+  // A refused sign-in. One that counts against the address of the client
+  // gets 429 over the limit, without the line of each refusal; the others
+  // stay 401, also from an address over its limit (ADR 0073).
+  const refuseSignIn = (
+    reason: SignInRefusal,
+    request: Request,
+    remoteAddress: string | undefined,
+  ): Response => {
+    if (isFailedSignIn(reason)) {
+      const counted = rateLimits.countFailedSignIn(
+        clientAddressKeyOf(
+          remoteAddress,
+          request.headers.get('x-forwarded-for'),
+          proxies,
+        ),
+      );
+      if (counted.sharedOpened) warn(addressesFullEvent);
+      if (counted.limited) {
+        if (counted.firstOver) warn(signInsLimitedEvent);
+        return tooMany(sentences.signIns, counted.retryAfterSeconds);
+      }
+    }
     try {
       logger.warn(authRefusedEvent, { reason });
     } catch {
@@ -495,7 +615,13 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       extra: Object.freeze({ [identityKey]: identity }),
     });
 
-  const serve = async (request: Request): Promise<Response> => {
+  const serve = async (
+    request: Request,
+    remoteAddress: string | undefined,
+  ): Promise<Response> => {
+    // The token first: a valid one passes also from an address over its
+    // limit of failed sign-ins, whose errors are those of others (ADR
+    // 0073).
     let signedIn: unknown;
     try {
       signedIn = await authenticate(request);
@@ -503,8 +629,19 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       signedIn = undefined;
     }
     const checked = checkedSignIn(signedIn);
-    if (checked.reason !== undefined) return refuseSignIn(checked.reason);
+    if (checked.reason !== undefined) {
+      return refuseSignIn(checked.reason, request, remoteAddress);
+    }
     const { identity } = checked;
+    // Every request of a principal counts, before its body is read.
+    const counted = rateLimits.countRequest(
+      `${identity.source}:${identity.subject}`,
+    );
+    if (counted.sharedOpened) warn(principalsFullEvent);
+    if (counted.limited) {
+      if (counted.firstOver) warn(requestsLimitedEvent);
+      return tooMany(sentences.requests, counted.retryAfterSeconds);
+    }
     const authInfo = authInfoOf(identity);
     if (request.method !== 'POST') {
       return asJsonWhenSingle(await handler.fetch(request, { authInfo }));
@@ -617,7 +754,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     await next();
     return undefined;
   });
-  app.all(mcpPath, (context) => serve(context.req.raw));
+  app.all(mcpPath, (context) =>
+    serve(context.req.raw, context.env.remoteAddress),
+  );
   app.notFound(() => new Response(null, { status: 404, headers: noStore }));
   app.onError(() => {
     fail(internalErrorEvent);
@@ -632,11 +771,12 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     ): Promise<Response> => {
       try {
         const localPort = portOf(connection);
+        const remoteAddress = remoteOf(connection);
         return withoutCors(
-          await app.fetch(
-            request,
-            localPort === undefined ? {} : { localPort },
-          ),
+          await app.fetch(request, {
+            ...(localPort === undefined ? {} : { localPort }),
+            ...(remoteAddress === undefined ? {} : { remoteAddress }),
+          }),
         );
       } catch {
         fail(internalErrorEvent);
