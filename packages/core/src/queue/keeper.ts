@@ -19,13 +19,15 @@
  * 0029, ADR 0031).
  *
  * Beyond the two ports and the clock it was given, it holds only the order
- * of the enqueues that run for a tenant in this process: each counts the
+ * of the enqueues that run for a tenant through it: each counts the
  * waiting entries and keeps its own after the one before it is done, so
  * that calls at the same time never pass the limits together. The order
  * holds the tenant while an enqueue runs and nothing once none does, no
- * entry and no actor; it is the exception ADR 0073 names to ADR 0051.
- * Processes that share the folder of state have no common order and can
- * pass the limits by a few entries.
+ * entry and no actor; it is the exception ADR 0073 names to ADR 0051. The
+ * composition root builds one keeper per process over stdio and HTTP and
+ * one per run in the runner, whose runs follow one another. Processes that
+ * share the folder of state have no common order and can pass the limits
+ * by a few entries.
  *
  * @packageDocumentation
  */
