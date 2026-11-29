@@ -32,6 +32,10 @@ import {
   maxKillSwitchDirLength,
   maxStateDirLength,
 } from './state-dir.js';
+import {
+  maxTrustedProxiesLength,
+  parseTrustedProxies,
+} from './trusted-proxies.js';
 
 /** The prefix of every variable. The loader recognises it in any case. */
 export const variablePrefix = 'ECCLIUM_';
@@ -70,6 +74,9 @@ export const variableNames = Object.freeze([
   'ECCLIUM_HTTP_ADDRESS',
   'ECCLIUM_HTTP_PORT',
   'ECCLIUM_ALLOWED_HOSTS',
+  'ECCLIUM_TRUSTED_PROXIES',
+  'ECCLIUM_HTTP_REQUESTS_PER_MINUTE',
+  'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
   'ECCLIUM_STDIO_SUBJECT',
   'ECCLIUM_LOG_LEVEL',
 ] as const);
@@ -244,7 +251,8 @@ export type VariableKind =
   | 'subject'
   | 'zone'
   | 'address'
-  | 'hosts';
+  | 'hosts'
+  | 'ranges';
 
 /** The range of the requests per minute to ChurchTools (ADR 0057). */
 export const requestsPerMinuteRange = Object.freeze({ min: 1, max: 500 });
@@ -319,6 +327,87 @@ export function isHttpPort(value: string): boolean {
     number = number * 10 + (code - 0x30);
   }
   return number >= httpPortRange.min && number <= httpPortRange.max;
+}
+
+/**
+ * The range of the requests per minute and principal of the server over
+ * HTTP (ADR 0073). There is no value that turns the limit off.
+ */
+export const httpRequestsPerMinuteRange = Object.freeze({
+  min: 1,
+  max: 10_000,
+});
+
+/** The requests per minute and principal when the variable is not set. */
+export const defaultHttpRequestsPerMinute = 120;
+
+/**
+ * The range of the failed sign-ins per minute and address of the server
+ * over HTTP (ADR 0073). There is no value that turns the limit off.
+ */
+export const failedSignInsPerMinuteRange = Object.freeze({
+  min: 1,
+  max: 1_000,
+});
+
+/** The failed sign-ins per minute and address when the variable is not set. */
+export const defaultFailedSignInsPerMinute = 10;
+
+// A whole number in a range: digits only, no leading zero, at most as
+// many digits as the highest value. Checked sign by sign, like the port.
+const isWholeNumberIn = (
+  value: string,
+  range: { readonly min: number; readonly max: number },
+): boolean => {
+  if (
+    typeof value !== 'string' ||
+    value.length < 1 ||
+    value.length > String(range.max).length
+  ) {
+    return false;
+  }
+  let number = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x30 || code > 0x39) return false;
+    if (index === 0 && code === 0x30) return false;
+    number = number * 10 + (code - 0x30);
+  }
+  return number >= range.min && number <= range.max;
+};
+
+/**
+ * Tells whether a value is a whole number of requests per minute and
+ * principal of the server over HTTP, within
+ * {@link httpRequestsPerMinuteRange}.
+ *
+ * @param value - The value as given.
+ * @returns Whether it fits.
+ * @example
+ * ```ts
+ * isHttpRequestsPerMinute('120'); // true
+ * isHttpRequestsPerMinute('0'); // false
+ * ```
+ */
+export function isHttpRequestsPerMinute(value: string): boolean {
+  return isWholeNumberIn(value, httpRequestsPerMinuteRange);
+}
+
+/**
+ * Tells whether a value is a whole number of failed sign-ins per minute
+ * and address of the server over HTTP, within
+ * {@link failedSignInsPerMinuteRange}.
+ *
+ * @param value - The value as given.
+ * @returns Whether it fits.
+ * @example
+ * ```ts
+ * isFailedSignInsPerMinute('10'); // true
+ * isFailedSignInsPerMinute('010'); // false
+ * ```
+ */
+export function isFailedSignInsPerMinute(value: string): boolean {
+  return isWholeNumberIn(value, failedSignInsPerMinuteRange);
 }
 
 /**
@@ -952,6 +1041,41 @@ export const variables: readonly Variable[] = Object.freeze([
     stdioOnly: false,
     runner: false,
   }),
+  // The rate limit of the server over HTTP (ADR 0073): the proxies whose
+  // X-Forwarded-For counts, none by default, and the limits per principal
+  // and per address of a client. Like the address and the port, a start
+  // over stdio checks their form alone, and the runner never serves over
+  // HTTP.
+  row({
+    name: 'ECCLIUM_TRUSTED_PROXIES',
+    kind: 'ranges',
+    maxLength: maxTrustedProxiesLength,
+    choices: [],
+    defaultValue: undefined,
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
+    name: 'ECCLIUM_HTTP_REQUESTS_PER_MINUTE',
+    kind: 'integer',
+    maxLength: String(httpRequestsPerMinuteRange.max).length,
+    choices: [],
+    defaultValue: String(defaultHttpRequestsPerMinute),
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
+    name: 'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
+    kind: 'integer',
+    maxLength: String(failedSignInsPerMinuteRange.max).length,
+    choices: [],
+    defaultValue: String(defaultFailedSignInsPerMinute),
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
   row({
     name: 'ECCLIUM_STDIO_SUBJECT',
     kind: 'subject',
@@ -1125,6 +1249,18 @@ export const variableSchemas: Readonly<
     .string()
     .max(maxAllowedHostsLength)
     .refine((value) => parseAllowedHosts(value).ok),
+  ECCLIUM_TRUSTED_PROXIES: z
+    .string()
+    .max(maxTrustedProxiesLength)
+    .refine((value) => parseTrustedProxies(value).ok),
+  ECCLIUM_HTTP_REQUESTS_PER_MINUTE: z
+    .string()
+    .max(String(httpRequestsPerMinuteRange.max).length)
+    .refine((value) => isHttpRequestsPerMinute(value)),
+  ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE: z
+    .string()
+    .max(String(failedSignInsPerMinuteRange.max).length)
+    .refine((value) => isFailedSignInsPerMinute(value)),
   ECCLIUM_STDIO_SUBJECT: z.string().max(32).regex(stdioSubjectPattern),
   ECCLIUM_LOG_LEVEL: choiceOf('ECCLIUM_LOG_LEVEL'),
 });
@@ -1177,6 +1313,11 @@ export const environmentSchema = z.strictObject({
   ECCLIUM_HTTP_ADDRESS: variableSchemas.ECCLIUM_HTTP_ADDRESS.optional(),
   ECCLIUM_HTTP_PORT: variableSchemas.ECCLIUM_HTTP_PORT.optional(),
   ECCLIUM_ALLOWED_HOSTS: variableSchemas.ECCLIUM_ALLOWED_HOSTS.optional(),
+  ECCLIUM_TRUSTED_PROXIES: variableSchemas.ECCLIUM_TRUSTED_PROXIES.optional(),
+  ECCLIUM_HTTP_REQUESTS_PER_MINUTE:
+    variableSchemas.ECCLIUM_HTTP_REQUESTS_PER_MINUTE.optional(),
+  ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE:
+    variableSchemas.ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE.optional(),
   ECCLIUM_STDIO_SUBJECT: variableSchemas.ECCLIUM_STDIO_SUBJECT.optional(),
   ECCLIUM_LOG_LEVEL: variableSchemas.ECCLIUM_LOG_LEVEL.optional(),
 });

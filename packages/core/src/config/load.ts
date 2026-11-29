@@ -58,6 +58,11 @@ import {
 } from './state-dir.js';
 import { readTokenFile, type TokenFileSystem } from './token-file.js';
 import {
+  formatIpAddress,
+  type IpRange,
+  parseTrustedProxies,
+} from './trusted-proxies.js';
+import {
   debugVariableName,
   defaultHttpWriteConfirmation,
   environmentProxyOption,
@@ -292,6 +297,23 @@ export interface EccliumConfig {
    * (ADR 0073).
    */
   readonly allowedHosts: readonly AllowedHost[] | undefined;
+  /**
+   * The ranges of the proxies whose `X-Forwarded-For` the rate limit of the
+   * server over HTTP reads, in the order given without repeats, empty when
+   * the variable is not set: then only the address of the socket counts
+   * (ADR 0073).
+   */
+  readonly trustedProxies: readonly IpRange[];
+  /**
+   * The requests per minute and principal of the server over HTTP, 1 to
+   * 10'000, 120 by default (ADR 0073).
+   */
+  readonly httpRequestsPerMinute: number;
+  /**
+   * The failed sign-ins per minute and address of a client of the server
+   * over HTTP, 1 to 1'000, 10 by default (ADR 0073).
+   */
+  readonly httpFailedSignInsPerMinute: number;
   readonly stdioSubject: string;
   readonly logLevel: LogLevel;
 }
@@ -329,6 +351,9 @@ export type SettingKey =
   | 'httpAddress'
   | 'httpPort'
   | 'allowedHosts'
+  | 'trustedProxies'
+  | 'httpRequestsPerMinute'
+  | 'httpFailedSignInsPerMinute'
   | 'stdioSubject'
   | 'logLevel';
 
@@ -368,6 +393,11 @@ export type ShownValue =
         readonly port: string;
       }[];
     }
+  /**
+   * The ranges of the trusted proxies, each as `address/prefix` in the
+   * canonical form of the grammar.
+   */
+  | { readonly kind: 'ranges'; readonly values: readonly string[] }
   | { readonly kind: 'hidden' }
   | { readonly kind: 'none' };
 
@@ -2257,6 +2287,98 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     report('http_address_needs_allowed_hosts', addressName);
   }
 
+  // The rate limit of the server over HTTP (ADR 0073): the proxies whose
+  // X-Forwarded-For counts and the two limits. Every start checks their
+  // form, only the start over HTTP uses them, and the runner refuses them
+  // through their rows. A refused list names the place of its entry in no
+  // report, only that the list is wrong.
+  const proxiesName = 'ECCLIUM_TRUSTED_PROXIES';
+  const proxiesRead = read(row(proxiesName));
+  let trustedProxies: readonly IpRange[] = Object.freeze([]);
+  let proxiesValid = proxiesRead.state !== 'invalid';
+  if (proxiesRead.state === 'unset') {
+    setting('trustedProxies', proxiesName, 'unset', shownNone);
+  } else if (proxiesRead.state === 'invalid') {
+    setting('trustedProxies', proxiesName, 'invalid', shownNone);
+  } else {
+    const parsed = fitsVariable(proxiesName, proxiesRead.value)
+      ? parseTrustedProxies(proxiesRead.value)
+      : undefined;
+    if (parsed?.ok === true) {
+      trustedProxies = parsed.ranges;
+      setting(
+        'trustedProxies',
+        proxiesName,
+        'environment',
+        record({
+          kind: 'ranges',
+          values: Object.freeze(
+            parsed.ranges.map(
+              (range) =>
+                `${formatIpAddress(range.address)}/${String(range.prefix)}`,
+            ),
+          ),
+        }),
+      );
+    } else {
+      proxiesValid = false;
+      report('trusted_proxies_invalid', proxiesName);
+      setting('trustedProxies', proxiesName, 'invalid', shownNone);
+    }
+  }
+  // Behind a reverse proxy without this list, every client counts as the
+  // address of the proxy. A server beyond loopback is usually behind one,
+  // so the start says so, without stopping: a server reached directly
+  // needs no list.
+  if (
+    transport === 'http' &&
+    httpAddress !== undefined &&
+    !loopbackBindAddresses.includes(httpAddress.value) &&
+    proxiesRead.state === 'unset'
+  ) {
+    warnings.add('http_no_trusted_proxies');
+  }
+
+  // The limits: digits only, checked sign by sign, no value turns them
+  // off. The value kept is the number.
+  const limitOf = (
+    name:
+      | 'ECCLIUM_HTTP_REQUESTS_PER_MINUTE'
+      | 'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
+    key: 'httpRequestsPerMinute' | 'httpFailedSignInsPerMinute',
+  ): { readonly value: number; readonly origin: ValueOrigin } | undefined => {
+    const variable = row(name);
+    const limitRead = read(variable);
+    let limit:
+      { readonly value: number; readonly origin: ValueOrigin } | undefined;
+    if (limitRead.state === 'unset') {
+      limit = { value: Number(variable.defaultValue), origin: 'default' };
+    } else if (limitRead.state === 'set') {
+      if (fitsVariable(name, limitRead.value)) {
+        limit = { value: Number(limitRead.value), origin: 'environment' };
+      } else {
+        report('invalid_integer', name);
+      }
+    }
+    setting(
+      key,
+      name,
+      limit === undefined ? 'invalid' : limit.origin,
+      limit === undefined
+        ? shownNone
+        : record({ kind: 'integer', value: limit.value }),
+    );
+    return limit;
+  };
+  const httpRequests = limitOf(
+    'ECCLIUM_HTTP_REQUESTS_PER_MINUTE',
+    'httpRequestsPerMinute',
+  );
+  const httpFailedSignIns = limitOf(
+    'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
+    'httpFailedSignInsPerMinute',
+  );
+
   // The subject must fit the pattern, and the placeholder of the audit is
   // refused although it fits.
   const subjectName = 'ECCLIUM_STDIO_SUBJECT';
@@ -2334,6 +2456,9 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     httpAddress === undefined ||
     httpPort === undefined ||
     !hostsValid ||
+    !proxiesValid ||
+    httpRequests === undefined ||
+    httpFailedSignIns === undefined ||
     subject === undefined ||
     logLevel === undefined
   ) {
@@ -2376,6 +2501,9 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       httpAddress: httpAddress.value,
       httpPort: httpPort.value,
       allowedHosts,
+      trustedProxies,
+      httpRequestsPerMinute: httpRequests.value,
+      httpFailedSignInsPerMinute: httpFailedSignIns.value,
       stdioSubject: subject.value,
       logLevel: logLevel.value as LogLevel,
     }),

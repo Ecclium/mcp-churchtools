@@ -629,6 +629,9 @@ describe('loadConfig with a good configuration', () => {
       egressAllowLan: [],
       httpAddress: '127.0.0.1',
       httpPort: 8765,
+      trustedProxies: [],
+      httpRequestsPerMinute: 120,
+      httpFailedSignInsPerMinute: 10,
       stdioSubject: 'local-stdio',
       logLevel: 'info',
     });
@@ -747,6 +750,19 @@ describe('loadConfig with a good configuration', () => {
         { kind: 'integer', value: 8765 },
       ],
       ['allowedHosts', 'ECCLIUM_ALLOWED_HOSTS', 'unset', { kind: 'none' }],
+      ['trustedProxies', 'ECCLIUM_TRUSTED_PROXIES', 'unset', { kind: 'none' }],
+      [
+        'httpRequestsPerMinute',
+        'ECCLIUM_HTTP_REQUESTS_PER_MINUTE',
+        'default',
+        { kind: 'integer', value: 120 },
+      ],
+      [
+        'httpFailedSignInsPerMinute',
+        'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
+        'default',
+        { kind: 'integer', value: 10 },
+      ],
       [
         'stdioSubject',
         'ECCLIUM_STDIO_SUBJECT',
@@ -4044,6 +4060,17 @@ describe('loadConfig and its problems', () => {
     http_port_invalid: () => load({ ...valid(), ECCLIUM_HTTP_PORT: '0' }),
     allowed_hosts_invalid: () =>
       load({ ...valid(), ECCLIUM_ALLOWED_HOSTS: '127.1' }),
+    trusted_proxies_invalid: () =>
+      load({ ...valid(), ECCLIUM_TRUSTED_PROXIES: '0.0.0.0/0' }),
+    http_no_trusted_proxies: () =>
+      load(
+        {
+          ...valid(),
+          ECCLIUM_HTTP_ADDRESS: '0.0.0.0',
+          ECCLIUM_ALLOWED_HOSTS: 'mcp.example.org',
+        },
+        'http',
+      ),
     http_address_needs_allowed_hosts: () =>
       load({ ...valid(), ECCLIUM_HTTP_ADDRESS: '0.0.0.0' }, 'http'),
     http_state_dir_required: () =>
@@ -5918,16 +5945,102 @@ describe('loadConfig and the settings of the server over HTTP', () => {
     expect(setting(load(valid()), 'httpTokensFile')?.origin).toBe('unset');
   });
 
-  it('refuses the three variables for the runner', () => {
+  it('refuses the variables of the server over HTTP for the runner', () => {
     for (const [name, value] of [
       ['ECCLIUM_HTTP_ADDRESS', '127.0.0.1'],
       ['ECCLIUM_HTTP_PORT', '8765'],
       ['ECCLIUM_ALLOWED_HOSTS', 'mcp.example.org'],
+      ['ECCLIUM_TRUSTED_PROXIES', '10.0.0.0/8'],
+      ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '120'],
+      ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '10'],
     ] as const) {
       expect(
         problems(asRunner({ extra: { [name]: value } })),
         name,
       ).toContainEqual(['runner_stdio_only', name]);
+    }
+  });
+
+  // The rate limit (ADR 0073): the trusted proxies and the two limits,
+  // checked on every start and used only over HTTP.
+  it('takes the trusted proxies and the limits, over http and over stdio', () => {
+    for (const transport of ['stdio', 'http'] as const) {
+      const result = load(
+        {
+          ...valid(),
+          ECCLIUM_TRUSTED_PROXIES:
+            ' 10.0.0.0/8, fd00::/8,10.0.0.0/8, 192.0.2.10',
+          ECCLIUM_HTTP_REQUESTS_PER_MINUTE: '600',
+          ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE: '5',
+        },
+        transport,
+      );
+      expect(problems(result), transport).toEqual([]);
+      if (!result.ok) return;
+      expect(result.config.trustedProxies.map((range) => range.prefix)).toEqual(
+        [8, 8, 32],
+      );
+      expect(Object.isFrozen(result.config.trustedProxies)).toBe(true);
+      expect(result.config.httpRequestsPerMinute).toBe(600);
+      expect(result.config.httpFailedSignInsPerMinute).toBe(5);
+      expect(setting(result, 'trustedProxies')).toMatchObject({
+        origin: 'environment',
+        shown: {
+          kind: 'ranges',
+          values: ['10.0.0.0/8', 'fd00::/8', '192.0.2.10/32'],
+        },
+      });
+      expect(setting(result, 'httpRequestsPerMinute')).toMatchObject({
+        origin: 'environment',
+        shown: { kind: 'integer', value: 600 },
+      });
+    }
+  });
+
+  it('refuses wrong proxies and limits without repeating them', () => {
+    const result = load(
+      {
+        ...valid(),
+        ECCLIUM_TRUSTED_PROXIES: '10.0.0.0/8, 192.0.2.77/24',
+        ECCLIUM_HTTP_REQUESTS_PER_MINUTE: '10001',
+        ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE: '0',
+      },
+      'http',
+    );
+    expect(problems(result)).toEqual([
+      ['trusted_proxies_invalid', 'ECCLIUM_TRUSTED_PROXIES'],
+      ['invalid_integer', 'ECCLIUM_HTTP_REQUESTS_PER_MINUTE'],
+      ['invalid_integer', 'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE'],
+    ]);
+    for (const key of [
+      'trustedProxies',
+      'httpRequestsPerMinute',
+      'httpFailedSignInsPerMinute',
+    ] as const) {
+      expect(setting(result, key)?.origin, key).toBe('invalid');
+    }
+    const text = JSON.stringify(result.report);
+    expect(text).not.toContain('192.0.2.77');
+    expect(text).not.toContain('10001');
+  });
+
+  it('warns over http beyond loopback without trusted proxies, and only then', () => {
+    const beyond = {
+      ...valid(),
+      ECCLIUM_HTTP_ADDRESS: '0.0.0.0',
+      ECCLIUM_ALLOWED_HOSTS: 'mcp.example.org',
+    };
+    const warned = load(beyond, 'http');
+    expect(warned.ok).toBe(true);
+    expect(warned.report.warnings).toContain('http_no_trusted_proxies');
+    // Counter-checks: with a list, on loopback and over stdio no warning.
+    for (const result of [
+      load({ ...beyond, ECCLIUM_TRUSTED_PROXIES: '10.0.0.0/8' }, 'http'),
+      load(valid(), 'http'),
+      load({ ...valid(), ECCLIUM_HTTP_ADDRESS: '::1' }, 'http'),
+      load(beyond),
+    ]) {
+      expect(result.report.warnings).not.toContain('http_no_trusted_proxies');
     }
   });
 });

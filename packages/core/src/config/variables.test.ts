@@ -6,8 +6,10 @@ import { logLevels, redactionLevels } from '../logger/index.js';
 import { toolsetNames } from '../registry/toolsets.js';
 import {
   allToolsets,
+  defaultFailedSignInsPerMinute,
   defaultHttpAddress,
   defaultHttpPort,
+  defaultHttpRequestsPerMinute,
   defaultHttpWriteConfirmation,
   defaultStdioSubject,
   environmentProxyOption,
@@ -135,12 +137,21 @@ describe('the table of variables', () => {
       ['ECCLIUM_HTTP_ADDRESS', '127.0.0.1', false, false, false],
       ['ECCLIUM_HTTP_PORT', '8765', false, false, false],
       ['ECCLIUM_ALLOWED_HOSTS', undefined, false, false, false],
+      ['ECCLIUM_TRUSTED_PROXIES', undefined, false, false, false],
+      ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '120', false, false, false],
+      ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '10', false, false, false],
       ['ECCLIUM_STDIO_SUBJECT', 'local-stdio', false, true, false],
       ['ECCLIUM_LOG_LEVEL', 'info', false, false, true],
     ]);
     expect(row('ECCLIUM_STDIO_SUBJECT').defaultValue).toBe(defaultStdioSubject);
     expect(row('ECCLIUM_HTTP_ADDRESS').defaultValue).toBe(defaultHttpAddress);
     expect(row('ECCLIUM_HTTP_PORT').defaultValue).toBe(String(defaultHttpPort));
+    expect(row('ECCLIUM_HTTP_REQUESTS_PER_MINUTE').defaultValue).toBe(
+      String(defaultHttpRequestsPerMinute),
+    );
+    expect(row('ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE').defaultValue).toBe(
+      String(defaultFailedSignInsPerMinute),
+    );
   });
 
   it('marks only the token as a secret and keeps it from every schema', () => {
@@ -297,6 +308,14 @@ describe('fitsVariable', () => {
     ['ECCLIUM_HTTP_PORT', '65535'],
     ['ECCLIUM_ALLOWED_HOSTS', 'mcp.example.org'],
     ['ECCLIUM_ALLOWED_HOSTS', 'mcp.example.org:8443, localhost:8765'],
+    ['ECCLIUM_TRUSTED_PROXIES', '10.0.0.0/8'],
+    ['ECCLIUM_TRUSTED_PROXIES', '192.0.2.10, fd00::/8, 127.0.0.1'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '1'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '120'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '10000'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '1'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '10'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '1000'],
     ['ECCLIUM_STDIO_SUBJECT', 'a'],
     ['ECCLIUM_STDIO_SUBJECT', 'a'.repeat(32)],
     ['ECCLIUM_STDIO_SUBJECT', 'local-operator-2'],
@@ -400,6 +419,18 @@ describe('fitsVariable', () => {
     ['ECCLIUM_ALLOWED_HOSTS', 'mcp.example.org,,localhost'],
     ['ECCLIUM_ALLOWED_HOSTS', 'https://mcp.example.org'],
     ['ECCLIUM_ALLOWED_HOSTS', '127.1'],
+    ['ECCLIUM_TRUSTED_PROXIES', ''],
+    ['ECCLIUM_TRUSTED_PROXIES', '0.0.0.0/0'],
+    ['ECCLIUM_TRUSTED_PROXIES', '10.0.0.1/8'],
+    ['ECCLIUM_TRUSTED_PROXIES', 'proxy'],
+    ['ECCLIUM_TRUSTED_PROXIES', '[fd00::]/8'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '0'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '10001'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '0120'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '1e3'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '0'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '1001'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', ' 10'],
     ['ECCLIUM_LOG_LEVEL', 'warning'],
     ['ECCLIUM_LOG_LEVEL', 'INFO'],
   ] as const)('refuse %s=%j', (name, value) => {
@@ -452,6 +483,9 @@ describe('fitsVariable', () => {
         ['ECCLIUM_HTTP_ADDRESS', 'localhost'],
         ['ECCLIUM_HTTP_PORT', '0'],
         ['ECCLIUM_ALLOWED_HOSTS', '127.1'],
+        ['ECCLIUM_TRUSTED_PROXIES', '0.0.0.0/0'],
+        ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '0'],
+        ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '0'],
         ['ECCLIUM_STDIO_SUBJECT', 'Max'],
         ['ECCLIUM_LOG_LEVEL', 'INFO'],
       ];

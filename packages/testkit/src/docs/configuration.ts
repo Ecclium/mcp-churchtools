@@ -8,7 +8,9 @@
  */
 import { variableDescriptions } from '@ecclium/mcp-churchtools';
 import {
+  failedSignInsPerMinuteRange,
   httpPortRange,
+  httpRequestsPerMinuteRange,
   requestsPerMinuteRange,
   retentionMonthsRange,
   searchToolsVariableName,
@@ -56,6 +58,8 @@ const valuesOf = (variable: Variable): string => {
       return `IP-Adresse wie ${code('127.0.0.1')} oder ${code('::1')}`;
     case 'hosts':
       return `Liste aus Hosts mit oder ohne Port wie ${code('mcp.example.org:8443')}, mit Komma getrennt`;
+    case 'ranges':
+      return `Liste aus IP-Adressen und Bereichen wie ${code('10.0.0.0/8')}, mit Komma getrennt`;
     case 'boolean':
     case 'choice':
       return variable.choices.map(code).join(', ');
@@ -74,7 +78,11 @@ const valuesOf = (variable: Variable): string => {
             ? retentionMonthsRange
             : variable.name === 'ECCLIUM_HTTP_PORT'
               ? httpPortRange
-              : undefined;
+              : variable.name === 'ECCLIUM_HTTP_REQUESTS_PER_MINUTE'
+                ? httpRequestsPerMinuteRange
+                : variable.name === 'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE'
+                  ? failedSignInsPerMinuteRange
+                  : undefined;
       if (range === undefined) {
         throw new TypeError(`no range known for ${variable.name}`);
       }

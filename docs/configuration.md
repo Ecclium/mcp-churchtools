@@ -42,6 +42,9 @@ Die Spalte «Server nur über stdio» sagt, ob der Server die Variable nur im Be
 | `ECCLIUM_HTTP_ADDRESS` | IP-Adresse wie `127.0.0.1` oder `::1` | `127.0.0.1` | nein | nein | nein |
 | `ECCLIUM_HTTP_PORT` | ganze Zahl von 1 bis 65'535 | `8765` | nein | nein | nein |
 | `ECCLIUM_ALLOWED_HOSTS` | Liste aus Hosts mit oder ohne Port wie `mcp.example.org:8443`, mit Komma getrennt | keine | nein | nein | nein |
+| `ECCLIUM_TRUSTED_PROXIES` | Liste aus IP-Adressen und Bereichen wie `10.0.0.0/8`, mit Komma getrennt | keine | nein | nein | nein |
+| `ECCLIUM_HTTP_REQUESTS_PER_MINUTE` | ganze Zahl von 1 bis 10'000 | `120` | nein | nein | nein |
+| `ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE` | ganze Zahl von 1 bis 1'000 | `10` | nein | nein | nein |
 | `ECCLIUM_STDIO_SUBJECT` | Bezeichnung mit höchstens 32 Zeichen | `local-stdio` | nein | ja | nein |
 | `ECCLIUM_LOG_LEVEL` | `debug`, `info`, `warn`, `error` | `info` | nein | nein | ja |
 
@@ -172,6 +175,18 @@ Der Port von `ecclium serve-http`, von 1 bis 65'535. Ist der Port belegt, bricht
 ## `ECCLIUM_ALLOWED_HOSTS`
 
 Die Hosts, die eine Anfrage an `ecclium serve-http` in den Kopfzeilen `Host` und `Origin` nennen darf, als Liste mit Komma, etwa `mcp.example.org` oder `mcp.example.org:8443, 127.0.0.1:8765` ([ADR 0073](adr/0073-betrieb-ueber-http.md), `docs/betrieb/http.md`). Jeder Eintrag ist ein Name oder eine IP-Adresse in eindeutiger Schreibweise, mit oder ohne Port, ohne Schema und ohne Pfad, eine IPv6-Adresse in Klammern. Ein Eintrag ohne Port erlaubt nur den Namen ohne Port. Gesetzt gelten nur diese Einträge, auch die Namen von Loopback nur, wenn die Liste sie nennt. Pflicht mit einer Adresse ausserhalb von Loopback. Für den Runner nicht erlaubt. Nicht gesetzt: `localhost`, `127.0.0.1` und `[::1]` mit dem Port des Servers.
+
+## `ECCLIUM_TRUSTED_PROXIES`
+
+Die Adressen oder Bereiche der Reverse-Proxys, denen `ecclium serve-http` die Kopfzeile `X-Forwarded-For` glaubt, als Liste mit Komma, etwa `10.0.0.0/8` oder `192.0.2.10, fd00::/8` ([ADR 0073](adr/0073-betrieb-ueber-http.md), `docs/betrieb/http.md`). Das Rate-Limit zählt Fehlversuche je Adresse eines Clients: Kommt eine Anfrage von einer dieser Adressen, gilt die rechte Adresse in `X-Forwarded-For`, die selbst nicht in der Liste steht, sonst die Adresse der Verbindung. Jeder Eintrag in eindeutiger Schreibweise, ohne Klammern und ohne Port, kein Bit nach der Länge gesetzt, höchstens so weit wie `10.0.0.0/8` bei IPv4 und `fc00::/7` bei IPv6, höchstens 32 Einträge. Bindet der Server ausserhalb von Loopback ohne die Liste, warnt der Start. Für den Runner nicht erlaubt. Nicht gesetzt, zählt nur die Adresse der Verbindung.
+
+## `ECCLIUM_HTTP_REQUESTS_PER_MINUTE`
+
+Wie viele Anfragen `ecclium serve-http` je Token und Minute annimmt ([ADR 0073](adr/0073-betrieb-ueber-http.md)). Die nächste Anfrage im selben Fenster von 60 Sekunden erhält 429 mit `Retry-After`. Kein Wert schaltet die Grenze ab. Für den Runner nicht erlaubt.
+
+## `ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE`
+
+Wie viele gescheiterte Anmeldungen `ecclium serve-http` je Adresse eines Clients und Minute mit 401 beantwortet ([ADR 0073](adr/0073-betrieb-ueber-http.md)). Jeder weitere Fehlversuch im selben Fenster von 60 Sekunden erhält 429 mit `Retry-After`; ein gültiges Token geht auch dann durch. Eine Anfrage ohne Token oder mit einem anderen Schema als `Bearer` zählt nicht. Eine IPv6-Adresse zählt mit ihrem ganzen `/64`. Kein Wert schaltet die Grenze ab. Für den Runner nicht erlaubt.
 
 ## `ECCLIUM_STDIO_SUBJECT`
 

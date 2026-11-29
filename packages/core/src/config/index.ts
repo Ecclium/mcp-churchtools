@@ -105,9 +105,13 @@ export {
   type TokenFileSystem,
 } from './token-file.js';
 export {
+  defaultFailedSignInsPerMinute,
+  defaultHttpRequestsPerMinute,
   defaultStdioSubject,
   environmentProxyVariableNames,
+  failedSignInsPerMinuteRange,
   httpPortRange,
+  httpRequestsPerMinuteRange,
   recommendedRetentionMonths,
   requestsPerMinuteRange,
   retentionMonthsRange,

@@ -56,6 +56,8 @@ export const configProblemCodes = Object.freeze([
   'http_address_invalid',
   'http_port_invalid',
   'allowed_hosts_invalid',
+  // The ranges of the trusted proxies of the rate limit (ADR 0073).
+  'trusted_proxies_invalid',
   'http_address_needs_allowed_hosts',
   'http_state_dir_required',
   'http_kill_switch_dir_required',
@@ -137,6 +139,10 @@ export const configWarningCodes = Object.freeze([
   'egress_off',
   'environment_proxy_ignored',
   'egress_allow_lan_unused',
+  // The server over HTTP binds beyond loopback without a trusted proxy, so
+  // that behind a reverse proxy the rate limit counts only its address
+  // (ADR 0073).
+  'http_no_trusted_proxies',
 ] as const);
 
 /** What the start reports although it goes on. */
