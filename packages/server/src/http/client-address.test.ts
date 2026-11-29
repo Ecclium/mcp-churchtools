@@ -39,7 +39,7 @@ describe('the address of the socket', () => {
     ['an empty address', ''],
     ['a name', 'localhost'],
     ['an address with a port', '192.0.2.1:443'],
-    ['an address that is too long', `${'0'.repeat(60)}::1%en0`],
+    ['an address that is too long', `fe80::1%${'x'.repeat(100)}`],
     ['a value that is no text', 7 as unknown as string],
   ])('counts %s as unknown', (_name, remote) => {
     expect(clientAddressKeyOf(remote, null, none)).toBe(unknownAddressKey);

@@ -6035,7 +6035,18 @@ describe('loadConfig and the settings of the server over HTTP', () => {
     }
   });
 
-  it('refuses wrong proxies and limits without repeating them', () => {
+  it('refuses wrong proxies and limits without repeating them, also over stdio', () => {
+    const overStdio = load({
+      ...valid(),
+      ECCLIUM_TRUSTED_PROXIES: '0.0.0.0/0',
+      ECCLIUM_HTTP_REQUESTS_PER_MINUTE: '0',
+      ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE: '1001',
+    });
+    expect(problems(overStdio)).toEqual([
+      ['trusted_proxies_invalid', 'ECCLIUM_TRUSTED_PROXIES'],
+      ['invalid_integer', 'ECCLIUM_HTTP_REQUESTS_PER_MINUTE'],
+      ['invalid_integer', 'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE'],
+    ]);
     const result = load(
       {
         ...valid(),
@@ -6125,6 +6136,29 @@ describe('loadConfig and renamed variables', () => {
     expect(result.report.warnings).not.toContain('variable_renamed');
   });
 
+  it('refuses two former names of one variable set together', () => {
+    const table = [
+      ...renamedTable,
+      { old: 'ECCLIUM_LOGGING', current: 'ECCLIUM_LOG_LEVEL', until: '0.1' },
+    ];
+    const both = withRenamed(
+      { ...valid(), ECCLIUM_LOGLEVEL: 'debug', ECCLIUM_LOGGING: 'warn' },
+      'stdio',
+      table,
+    );
+    expect(both.ok).toBe(false);
+    expect(problems(both)).toEqual([
+      ['renamed_variable_conflict', 'ECCLIUM_LOG_LEVEL'],
+    ]);
+    // Counter-check: one of the two alone is taken.
+    const one = withRenamed(
+      { ...valid(), ECCLIUM_LOGGING: 'warn' },
+      'stdio',
+      table,
+    );
+    expect(one.ok && one.config.logLevel).toBe('warn');
+  });
+
   it('wants the former name in capitals, like any other', () => {
     expect(
       problems(withRenamed({ ...valid(), ecclium_loglevel: 'debug' })),
@@ -6154,6 +6188,7 @@ describe('loadConfig and renamed variables', () => {
 
   it.each([
     ['no array', {}],
+    ['a row that is no object', ['ECCLIUM_X']],
     ['a row without a current name', [{ old: 'ECCLIUM_X', until: '0.1' }]],
     [
       'a former name without the prefix',

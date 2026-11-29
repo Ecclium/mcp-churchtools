@@ -18,7 +18,8 @@ import {
 // The grammar of addresses and ranges of the server over HTTP (ADR 0073),
 // which the loader and the way in of the server share. Every refusal
 // stands next to a case that passes, so each test fails without the rule
-// it covers. Only ranges for documentation and 10.0.0.0/8 appear.
+// it covers. Only ranges for documentation, 10.0.0.0/8, fd00::/8,
+// loopback and special or reserved addresses appear, none of a host.
 
 const v4 = (...bytes: number[]): IpAddress => ({ version: 4, bytes });
 const v6 = (...groups: number[]): IpAddress => ({
@@ -176,7 +177,7 @@ describe('the canonical form', () => {
 describe('a range of the configuration', () => {
   it.each([
     ['10.0.0.0/8', v4(10, 0, 0, 0), 8],
-    ['172.16.0.0/12', v4(172, 16, 0, 0), 12],
+    ['10.16.0.0/12', v4(10, 16, 0, 0), 12],
     ['192.0.2.0/24', v4(192, 0, 2, 0), 24],
     ['192.0.2.1', v4(192, 0, 2, 1), 32],
     ['192.0.2.1/32', v4(192, 0, 2, 1), 32],
@@ -251,6 +252,18 @@ describe('the list of trusted proxies', () => {
     expect(parseTrustedProxies(text)).toEqual({ ok: false, entry });
   });
 
+  it('keeps the same address with another prefix and counts repeats against the most entries', () => {
+    const both = parseTrustedProxies('10.0.0.0/8, 10.0.0.0/16');
+    expect(both.ok && both.ranges.map((entry) => entry.prefix)).toEqual([
+      8, 16,
+    ]);
+    expect(
+      parseTrustedProxies(
+        new Array<string>(maxTrustedProxies + 1).fill('10.0.0.0/8').join(','),
+      ),
+    ).toEqual({ ok: false, entry: maxTrustedProxies + 1 });
+  });
+
   it('reads the most entries and refuses one more', () => {
     const entries = Array.from(
       { length: maxTrustedProxies },
@@ -301,6 +314,11 @@ describe('the form of a range', () => {
       { address: v4(192, 0, 2, '0' as never), prefix: 24 },
     ],
     ['version 5', { address: { version: 5, bytes: [0, 0, 0, 0] }, prefix: 8 }],
+    ['an IPv6 prefix of 6', { address: v6(0, 0, 0, 0, 0, 0, 0, 0), prefix: 6 }],
+    [
+      'an IPv6 prefix over 128',
+      { address: v6(0, 0, 0, 0, 0, 0, 0, 0), prefix: 129 },
+    ],
     ['no bytes', { address: { version: 4 }, prefix: 8 }],
     ['no address', { prefix: 8 }],
     [

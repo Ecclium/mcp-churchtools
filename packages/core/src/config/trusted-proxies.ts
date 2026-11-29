@@ -346,8 +346,8 @@ export function parseIpRange(text: string): IpRange | undefined {
  *   first entry that is no range.
  * @example
  * ```ts
- * parseTrustedProxies('172.16.0.0/12'); // { ok: true, ranges: [...] }
- * parseTrustedProxies('172.16.0.0/12, proxy'); // { ok: false, entry: 2 }
+ * parseTrustedProxies('198.51.100.0/24'); // { ok: true, ranges: [...] }
+ * parseTrustedProxies('198.51.100.0/24, proxy'); // { ok: false, entry: 2 }
  * ```
  */
 export function parseTrustedProxies(text: string): TrustedProxiesResult {

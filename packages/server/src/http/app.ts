@@ -379,13 +379,13 @@ const listedProxies = (
   );
 };
 
-// The address of the client of a connection, when it is a text of the
-// length of an address; anything else counts as no address.
+// The address of the client of a connection, when it is a text; the
+// reading of the address bounds its length (client-address.ts).
 const remoteOf = (
   connection: HttpConnection | undefined,
 ): string | undefined => {
   const remote: unknown = connection?.remoteAddress;
-  return typeof remote === 'string' && remote.length <= 64 ? remote : undefined;
+  return typeof remote === 'string' ? remote : undefined;
 };
 
 // The port of a connection, when it has the form of one.

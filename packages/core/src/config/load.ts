@@ -707,23 +707,41 @@ const sortName = (
     : problem('unknown_variable', unknownRank + 1);
 };
 
-/** A value set under a former name, by the current name. */
+/**
+ * A value set under a former name, by the current name, and whether a
+ * second former name of the same variable was set as well.
+ */
 type FromOld = Map<
   VariableName,
-  { readonly old: string; readonly value: string }
+  { readonly old: string; readonly value: string; readonly twice: boolean }
 >;
 
+// Notes a value under a former name. Two former names of one variable
+// count as a conflict, like a former and the current name.
+const noteOld = (
+  fromOld: FromOld,
+  row: RenamedVariable,
+  value: string,
+): void => {
+  fromOld.set(row.current, {
+    old: row.old,
+    value,
+    twice: fromOld.has(row.current),
+  });
+};
+
 // The variables set under a former name (ADR 0055): each counts for its
-// current name, unless that is set as well, which is a problem, so that
-// neither value wins silently. Gives the former name of each one taken.
+// current name, unless that or a second former name is set as well, which
+// is a problem, so that no value wins silently. Gives the former name of
+// each one taken.
 const takeRenamed = (
   given: Map<VariableName, string>,
   fromOld: FromOld,
   conflict: (name: VariableName) => void,
 ): ReadonlyMap<VariableName, string> => {
   const taken = new Map<VariableName, string>();
-  for (const [current, { old, value }] of fromOld) {
-    if (given.has(current)) {
+  for (const [current, { old, value, twice }] of fromOld) {
+    if (twice || given.has(current)) {
       conflict(current);
       continue;
     }
@@ -912,9 +930,8 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     }
     const sorted = sortName(key, renamedTable);
     if (sorted.kind === 'known') given.set(sorted.name, value);
-    else if (sorted.kind === 'renamed') {
-      fromOld.set(sorted.row.current, { old: sorted.row.old, value });
-    } else add(sorted.code, sorted.rank, sorted.variable);
+    else if (sorted.kind === 'renamed') noteOld(fromOld, sorted.row, value);
+    else add(sorted.code, sorted.rank, sorted.variable);
   }
 
   // The options of TLS, in NODE_OPTIONS and among those Node.js was started
@@ -2625,6 +2642,11 @@ export interface AuditConfigSources {
   readonly environment: Readonly<Record<string, string | undefined>>;
   /** The file functions for the folder of state, only for tests. */
   readonly stateDirFiles?: StateDirFileSystem;
+  /**
+   * The table of renamed variables, only for tests; the one of the core
+   * when absent.
+   */
+  readonly renamedVariables?: readonly RenamedVariable[];
 }
 
 /**
@@ -2654,10 +2676,12 @@ export function loadAuditConfig(
   if (!isRecord(sources)) throw new TypeError(invalidSources);
   const environment = ownData(sources, 'environment');
   const stateDirFiles = ownData(sources, 'stateDirFiles');
+  const renamedTable = ownData(sources, 'renamedVariables') ?? renamedVariables;
   if (!isRecord(environment)) throw new TypeError(invalidSources);
   if (stateDirFiles !== undefined && !isRecord(stateDirFiles)) {
     throw new TypeError(invalidSources);
   }
+  if (!isRenamedTable(renamedTable)) throw new TypeError(invalidSources);
 
   const ranked: Ranked[] = [];
   const add = (
@@ -2684,11 +2708,10 @@ export function loadAuditConfig(
     const value = ownData(environment, key);
     if (value === undefined) continue;
     if (typeof value !== 'string') throw new TypeError(invalidSources);
-    const sorted = sortName(key);
+    const sorted = sortName(key, renamedTable);
     if (sorted.kind === 'known') given.set(sorted.name, value);
-    else if (sorted.kind === 'renamed') {
-      fromOld.set(sorted.row.current, { old: sorted.row.old, value });
-    } else add(sorted.code, sorted.rank, sorted.variable);
+    else if (sorted.kind === 'renamed') noteOld(fromOld, sorted.row, value);
+    else add(sorted.code, sorted.rank, sorted.variable);
   }
   takeRenamed(given, fromOld, (name) => {
     report('renamed_variable_conflict', name);
@@ -2790,6 +2813,11 @@ export interface TokenCommandConfigSources {
   readonly environment: Readonly<Record<string, string | undefined>>;
   /** The file functions for the folder of state, only for tests. */
   readonly stateDirFiles?: StateDirFileSystem;
+  /**
+   * The table of renamed variables, only for tests; the one of the core
+   * when absent.
+   */
+  readonly renamedVariables?: readonly RenamedVariable[];
 }
 
 /**
@@ -2819,10 +2847,12 @@ export function loadTokenCommandConfig(
   if (!isRecord(sources)) throw new TypeError(invalidSources);
   const environment = ownData(sources, 'environment');
   const stateDirFiles = ownData(sources, 'stateDirFiles');
+  const renamedTable = ownData(sources, 'renamedVariables') ?? renamedVariables;
   if (!isRecord(environment)) throw new TypeError(invalidSources);
   if (stateDirFiles !== undefined && !isRecord(stateDirFiles)) {
     throw new TypeError(invalidSources);
   }
+  if (!isRenamedTable(renamedTable)) throw new TypeError(invalidSources);
 
   const ranked: Ranked[] = [];
   const add = (
@@ -2849,11 +2879,10 @@ export function loadTokenCommandConfig(
     const value = ownData(environment, key);
     if (value === undefined) continue;
     if (typeof value !== 'string') throw new TypeError(invalidSources);
-    const sorted = sortName(key);
+    const sorted = sortName(key, renamedTable);
     if (sorted.kind === 'known') given.set(sorted.name, value);
-    else if (sorted.kind === 'renamed') {
-      fromOld.set(sorted.row.current, { old: sorted.row.old, value });
-    } else add(sorted.code, sorted.rank, sorted.variable);
+    else if (sorted.kind === 'renamed') noteOld(fromOld, sorted.row, value);
+    else add(sorted.code, sorted.rank, sorted.variable);
   }
   takeRenamed(given, fromOld, (name) => {
     report('renamed_variable_conflict', name);

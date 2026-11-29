@@ -13,8 +13,9 @@
  * - At most `maxKeys` keys per kind live at once, 10'000 by default.
  *   Beyond that, every new key counts in one shared counter, so that many
  *   addresses cannot grow the memory of the process.
- * - Windows that are over go in the order they began, a few at each
- *   count, without a look at every key.
+ * - Windows that are over go in the order they began: each count removes
+ *   the ones at the front that are over and stops at the first that is
+ *   not, without a look at every key.
  * - A clock that gives no finite number or throws keeps the last time it
  *   gave, so that nothing ends and the counts stay; one that runs back
  *   starts the window of the key anew, so that a correction of the clock

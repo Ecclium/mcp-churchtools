@@ -126,7 +126,7 @@ describe('the failed sign-ins of an address', () => {
     expect(Object.isFrozen(third)).toBe(true);
   });
 
-  it('never counts past one over the limit', () => {
+  it('stays over the limit and tells once, however often a key counts', () => {
     const { clock } = clockAt();
     const counters = limits(clock, { failedSignInsPerMinute: 1 });
     for (let count = 0; count < 10_000; count += 1) {
@@ -228,6 +228,23 @@ describe('the clock of the counters', () => {
       { requestsPerMinute: 1 },
     );
     expect(counters.countRequest('bearer:a').limited).toBe(false);
+    expect(counters.countRequest('bearer:a').limited).toBe(true);
+  });
+
+  it('starts the window of a key anew when the clock runs back before it, behind a window that holds', () => {
+    const { clock, at } = clockAt();
+    const counters = limits(clock, { requestsPerMinute: 1 });
+    counters.countRequest('bearer:a');
+    at(40_000);
+    counters.countRequest('bearer:b');
+    expect(counters.countRequest('bearer:b').limited).toBe(true);
+    at(30_000);
+    // The window of b began after this time: it starts anew, so that no
+    // key waits longer than a minute. The one of a still holds.
+    expect(counters.countRequest('bearer:b')).toMatchObject({
+      limited: false,
+      retryAfterSeconds: 60,
+    });
     expect(counters.countRequest('bearer:a').limited).toBe(true);
   });
 

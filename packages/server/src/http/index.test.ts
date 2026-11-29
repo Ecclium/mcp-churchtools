@@ -1464,6 +1464,9 @@ describe('the rate limit of the server over HTTP', () => {
     expect(await statuses(app, '192.0.2.1', 2)).toEqual([401, 429]);
     const valid = await from(app, '192.0.2.1');
     expect(valid.response.status).toBe(200);
+    // Counter-check of the unread body in the other tests: a request that
+    // passes is read.
+    expect(valid.read).toBe(true);
     expect(at(await json(valid.response), 'result', 'tools')).toBeDefined();
     expect(calls).toEqual([]);
     // Counter-check: the address stays over its limit for wrong tokens.
@@ -1590,19 +1593,88 @@ describe('the rate limit of the server over HTTP', () => {
   });
 
   it('writes one line per window of a shared counter', async () => {
-    const { app, events } = limited({ failures: 5, maxKeys: 1 });
+    const { app, events, time } = limited({ failures: 5, maxKeys: 1 });
+    const count = (event: string): number =>
+      events.filter((entry) => entry.event === event).length;
     await statuses(app, '192.0.2.1', 1);
     await statuses(app, '192.0.2.2', 1);
     await statuses(app, '192.0.2.3', 1);
-    expect(
-      events.filter((event) => event.event === 'http_sign_in_addresses_full'),
-    ).toHaveLength(1);
+    expect(count('http_sign_in_addresses_full')).toBe(1);
     await from(app, '192.0.2.1');
     await from(app, '192.0.2.1', { authorization: `Bearer ${tokenB}` });
-    expect(events.map((event) => event.event)).toContain(
-      'http_principals_full',
-    );
+    await from(app, '192.0.2.1', { authorization: `Bearer ${tokenB}` });
+    expect(count('http_principals_full')).toBe(1);
+    // In the next window the shared counter opens and tells again.
+    time.now = 60_000;
+    await statuses(app, '192.0.2.4', 1);
+    await statuses(app, '192.0.2.5', 1);
+    expect(count('http_sign_in_addresses_full')).toBe(2);
     expect(JSON.stringify(events)).not.toContain('person-id');
+  });
+
+  it('reads neither Forwarded nor X-Real-IP, also from a trusted proxy', async () => {
+    const parsed = parseTrustedProxies('192.0.2.0/28');
+    if (!parsed.ok) throw new Error('no ranges');
+    const { app } = limited({ failures: 1 }, { trustedProxies: parsed.ranges });
+    const statusFrom = async (client: string): Promise<number> =>
+      (
+        await from(app, '192.0.2.2', {
+          ...wrong,
+          forwarded: `for=${client}`,
+          'x-real-ip': client,
+        })
+      ).response.status;
+    expect(await statusFrom('198.51.100.7')).toBe(401);
+    expect(await statusFrom('198.51.100.8')).toBe(429);
+  });
+
+  it('counts the requests of one subject together, whatever its token', async () => {
+    const { app } = limited(
+      { requests: 1 },
+      {
+        authenticate: (request) =>
+          Promise.resolve(
+            request.headers.get('authorization') === 'Bearer wrong'
+              ? refusedFor('unknown')
+              : signedIn(identityA),
+          ),
+      },
+    );
+    expect(
+      (await from(app, '192.0.2.1', { authorization: 'Bearer one' })).response
+        .status,
+    ).toBe(200);
+    expect(
+      (await from(app, '192.0.2.1', { authorization: 'Bearer two' })).response
+        .status,
+    ).toBe(429);
+  });
+
+  it('counts no failed sign-in for a principal over its limit', async () => {
+    const { app } = limited({ requests: 1, failures: 1 });
+    expect((await from(app, '192.0.2.1')).response.status).toBe(200);
+    expect((await from(app, '192.0.2.1')).response.status).toBe(429);
+    expect((await from(app, '192.0.2.1')).response.status).toBe(429);
+    // The address has no failed sign-in yet: the first wrong token is 401.
+    expect(await statuses(app, '192.0.2.1', 2)).toEqual([401, 429]);
+  });
+
+  it('keeps its own copy of the trusted proxies', async () => {
+    const parsed = parseTrustedProxies('192.0.2.0/28');
+    if (!parsed.ok) throw new Error('no ranges');
+    const given = [...parsed.ranges];
+    const { app } = limited({ failures: 1 }, { trustedProxies: given });
+    given.length = 0;
+    const via = (client: string): Readonly<Record<string, string>> => ({
+      ...wrong,
+      'x-forwarded-for': client,
+    });
+    expect(await statuses(app, '192.0.2.2', 1, via('198.51.100.7'))).toEqual([
+      401,
+    ]);
+    expect(await statuses(app, '192.0.2.2', 1, via('198.51.100.8'))).toEqual([
+      401,
+    ]);
   });
 
   it('cannot be built without its counters or with ranges of another form', () => {

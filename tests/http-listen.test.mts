@@ -403,6 +403,7 @@ describe('the server over HTTP on 127.0.0.1', () => {
   });
 
   it('answers 401 without a sign-in before the body has arrived', async () => {
+    countedAddresses.length = 0;
     const client = await open();
     client.write(
       `POST /mcp HTTP/1.1\r\nHost: ${host()}\r\nContent-Type: application/json\r\nContent-Length: 500000\r\n\r\n{`,
@@ -423,13 +424,13 @@ describe('the server over HTTP on 127.0.0.1', () => {
     countedAddresses.length = 0;
     const client = await open();
     client.write(
-      `POST /mcp HTTP/1.1\r\nHost: ${host()}\r\nAuthorization: Bearer not-a-token\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}`,
+      `POST /mcp HTTP/1.1\r\nHost: ${host()}\r\nAuthorization: Bearer not-a-token\r\nX-Forwarded-For: 198.51.100.7\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}`,
     );
     const answer = await client.answer();
     client.end();
     expect(answer?.status).toBe(401);
-    // The failed sign-in counts against the address of the socket, never
-    // against one a header names.
+    // The failed sign-in counts against the address of the socket; the
+    // header counts for nothing without a trusted proxy.
     expect(countedAddresses).toEqual(['127.0.0.1']);
   });
 
