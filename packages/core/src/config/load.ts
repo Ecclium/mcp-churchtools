@@ -1037,13 +1037,6 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   // queue write. It does not wait for a toolset with write tools, so that
   // the operator hears of the switch before any tool uses it.
   if (readOnly?.value === 'false') warnings.add('writes_enabled');
-  // The server over HTTP does not write in this version: the confirmation
-  // of a write at a server over HTTP is not built yet (ADR 0074). Said with
-  // its own problem, so that no text points to the folder of keys, which
-  // HTTP refuses.
-  if (transport === 'http' && readOnly?.value === 'false') {
-    report('http_writes_unsupported', 'ECCLIUM_READ_ONLY');
-  }
 
   // off is allowed over stdio only, with a warning on every start. strict
   // needs the key file and refuses the toolset api, both checked below
@@ -1230,18 +1223,17 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     report('toolsets_without_state_dir', stateDirName);
   }
 
-  // Writing over stdio needs the folder of state (ADR 0029): the audit
-  // file, the snapshots, the queue and the counters of the policy live
-  // there. Without it a write would end with policy_denied each time, so
-  // the start refuses up front and offers no write tool that could never
-  // write. The folder of the kill switches is checked further below, once
-  // the folders it must not overlap are read. Over HTTP the folder of keys
-  // is refused, so a server there does not write. The runner writes with
-  // the same folders as a server over stdio.
-  const writing =
-    (transport === 'stdio' || runner) && readOnly?.value === 'false';
-  // The runner needs the folder in any case and reports it so below.
-  if (writing && !runner && stateDirRead.state === 'unset') {
+  // Writing needs the folder of state (ADR 0029): the audit file, the
+  // snapshots, the queue and the counters of the policy live there.
+  // Without it a write would end with policy_denied each time, so the start
+  // refuses up front and offers no write tool that could never write. The
+  // folder of the kill switches is checked further below, once the folders
+  // it must not overlap are read. The runner and the server over HTTP write
+  // with the same folders as a server over stdio (ADR 0073).
+  const writing = readOnly?.value === 'false';
+  // The runner and the server over HTTP need the folder in any case and
+  // report it so above and below.
+  if (writing && transport === 'stdio' && stateDirRead.state === 'unset') {
     report('writes_without_state_dir', stateDirName);
   }
 
@@ -1262,9 +1254,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   let keysDir: string | undefined;
   let keysDirValid = true;
   if (keysDirRead.state === 'unset') {
-    // Over HTTP a write has its own problem above, and the variable is
-    // refused there, so a server over HTTP does not write in this version.
-    if (readOnly?.value === 'false' && transport !== 'http') {
+    if (writing) {
       report('keys_dir_required', keysDirName);
       keysDirValid = false;
       setting('keysDir', keysDirName, 'missing', shownNone);
@@ -1310,9 +1300,11 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
 
   // The folder of the kill switches (ADR 0029). Over stdio it is the
   // folder stop of the folder of state unless the variable names another;
-  // the runner requires the variable, so that a container without it never
-  // looks into a folder stop that someone made in its volume and misses the
-  // switches the operator made on the host (ADR 0036). A variable that is
+  // the runner requires the variable, and so does the server over HTTP when
+  // it writes, so that a container without it never looks into a folder
+  // stop that someone made in its volume and misses the switches the
+  // operator made on the host (ADR 0036, ADR 0073). A server over HTTP
+  // that only reads needs no kill switch and gets no folder. A variable that is
   // set but refused never falls back to the folder stop. The folder may lie
   // in the folder of state, as stop does, or elsewhere, such as /config/stop
   // in the container, but it is neither the folder of state nor holds it,
@@ -1372,6 +1364,11 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     if (runner) {
       report('kill_switch_dir_required', killSwitchName);
       killSwitchDirValid = false;
+    } else if (transport === 'http') {
+      if (writing) {
+        report('http_kill_switch_dir_required', killSwitchName);
+        killSwitchDirValid = false;
+      }
     } else if (stateDir !== undefined) {
       killSwitchDir = `${stateDir === '/' ? '' : stateDir}/${stateFolders.stop}`;
       killSwitchOrigin = 'default';
@@ -1415,8 +1412,8 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   // over stdio; over HTTP the echo holds only when the operator sets it,
   // so there the default is elicitation-or-queue, and echo-allowed set on
   // purpose warns on every start. The warning does not wait for a start
-  // that writes: over HTTP no server writes in this version, and the
-  // operator should learn of the choice before one does.
+  // that writes, so that the operator learns of the choice before a
+  // server writes with it.
   const confirmationName = 'ECCLIUM_WRITE_CONFIRMATION';
   let confirmation = choose(confirmationName);
   if (confirmation?.origin === 'default' && transport === 'http') {

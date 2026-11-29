@@ -75,11 +75,17 @@ export function stubPlan(label: string): PlannedWrite {
 
 /**
  * Opens a store over storage of its own for one check, with the clock the
- * check moves and the most entries it may hold. A store for several
- * instances takes the capacity for its tests as well, so that the checks
- * can show what it does when it is full.
+ * check moves, the most entries it may hold and the most of them one
+ * tenant and actor may hold, at most the capacity. A store for several
+ * instances takes both for its tests as well, so that the checks can show
+ * what it does when it or the share of an actor is full. The core keeps
+ * 100 plans and 20 of one actor (ADR 0073).
  */
-export type OpenPlanStore = (clock: Clock, capacity: number) => PlanStore;
+export type OpenPlanStore = (
+  clock: Clock,
+  capacity: number,
+  perActor: number,
+) => PlanStore;
 
 /** As {@link OpenPlanStore}, for a store of nonces. */
 export type OpenNonceStore = (clock: Clock, capacity: number) => NonceStore;
@@ -132,20 +138,21 @@ const check = <Open>(
  * @example
  * ```ts
  * it.each(planStoreChecks)('$name', ({ run }) =>
- *   run((clock, capacity) => createStore(clock, capacity)));
+ *   run((clock, capacity, perActor) =>
+ *     createStore(clock, capacity, perActor)));
  * ```
  */
 export const planStoreChecks: readonly WriteStoreCheck<OpenPlanStore>[] =
   Object.freeze([
     check<OpenPlanStore>('gives a plan back once', async (open) => {
-      const store = open(createTestClock(start), roomy);
+      const store = open(createTestClock(start), roomy, roomy);
       const plan = stubPlan('a');
       assert.equal(await store.put(one, hashA, plan, planTtl), 'stored');
       assert.equal(await store.take(one, hashA), plan);
       assert.equal(await store.take(one, hashA), undefined);
     }),
     check<OpenPlanStore>('keeps tenants and actors apart', async (open) => {
-      const store = open(createTestClock(start), roomy);
+      const store = open(createTestClock(start), roomy, roomy);
       const plan = stubPlan('a');
       await store.put(one, hashA, plan, planTtl);
       for (const other of others) {
@@ -154,7 +161,7 @@ export const planStoreChecks: readonly WriteStoreCheck<OpenPlanStore>[] =
       assert.equal(await store.take(one, hashA), plan);
     }),
     check<OpenPlanStore>('keeps plans apart by their hash', async (open) => {
-      const store = open(createTestClock(start), roomy);
+      const store = open(createTestClock(start), roomy, roomy);
       const a = stubPlan('a');
       const b = stubPlan('b');
       await store.put(one, hashA, a, planTtl);
@@ -166,7 +173,7 @@ export const planStoreChecks: readonly WriteStoreCheck<OpenPlanStore>[] =
       'gives a plan until its time is over and never after',
       async (open) => {
         const clock = createTestClock(start);
-        const store = open(clock, roomy);
+        const store = open(clock, roomy, roomy);
         const plan = stubPlan('a');
         await store.put(one, hashA, plan, planTtl);
         await store.put(one, hashB, stubPlan('b'), planTtl);
@@ -180,7 +187,7 @@ export const planStoreChecks: readonly WriteStoreCheck<OpenPlanStore>[] =
       'keeps a plan only for the time it was given',
       async (open) => {
         const clock = createTestClock(start);
-        const store = open(clock, roomy);
+        const store = open(clock, roomy, roomy);
         const plan = stubPlan('a');
         await store.put(one, hashA, plan, 1_000);
         await store.put(one, hashB, stubPlan('b'), 1_000);
@@ -193,7 +200,7 @@ export const planStoreChecks: readonly WriteStoreCheck<OpenPlanStore>[] =
     check<OpenPlanStore>(
       'gives a plan to only one of many takes at the same time',
       async (open) => {
-        const store = open(createTestClock(start), roomy);
+        const store = open(createTestClock(start), roomy, roomy);
         const plan = stubPlan('a');
         await store.put(one, hashA, plan, planTtl);
         const taken = await Promise.all(
@@ -208,30 +215,79 @@ export const planStoreChecks: readonly WriteStoreCheck<OpenPlanStore>[] =
     check<OpenPlanStore>(
       'answers full beyond its capacity and keeps every plan it took',
       async (open) => {
-        const store = open(createTestClock(start), small);
+        // Each plan of another actor, so that only the capacity, never the
+        // share of an actor, fills the store.
+        const store = open(createTestClock(start), small, 1);
+        const actors = [one, ...others];
+        // One actor more than the capacity, so that the last plan meets a
+        // full store and an empty share.
+        assert.ok(actors.length > small);
         const plans = Array.from({ length: small }, (_, index) =>
           stubPlan(String(index)),
         );
         for (const [index, plan] of plans.entries()) {
+          const actor = actors[index] ?? one;
           assert.equal(
-            await store.put(one, hashOf(index), plan, planTtl),
+            await store.put(actor, hashOf(index), plan, planTtl),
+            'stored',
+          );
+        }
+        const last = actors[small] ?? one;
+        assert.equal(
+          await store.put(last, hashOf(small), stubPlan('x'), planTtl),
+          'full',
+        );
+        for (const [index, plan] of plans.entries()) {
+          const actor = actors[index] ?? one;
+          assert.equal(await store.take(actor, hashOf(index)), plan);
+        }
+        assert.equal(await store.take(last, hashOf(small)), undefined);
+      },
+    ),
+    check<OpenPlanStore>(
+      'answers full for one actor beyond its share and keeps room for the others',
+      async (open) => {
+        const share = 2;
+        const store = open(
+          createTestClock(start),
+          share + others.length,
+          share,
+        );
+        for (const index of [0, 1]) {
+          assert.equal(
+            await store.put(one, hashOf(index), stubPlan('a'), planTtl),
             'stored',
           );
         }
         assert.equal(
-          await store.put(one, hashOf(small), stubPlan('x'), planTtl),
+          await store.put(one, hashOf(share), stubPlan('a'), planTtl),
           'full',
         );
-        for (const [index, plan] of plans.entries()) {
-          assert.equal(await store.take(one, hashOf(index)), plan);
+        // Another tenant, another kind and another ID of the actor each
+        // have a share of their own.
+        for (const other of others) {
+          assert.equal(
+            await store.put(other, hashOf(share), stubPlan('b'), planTtl),
+            'stored',
+          );
         }
-        assert.equal(await store.take(one, hashOf(small)), undefined);
+        // The same hash again takes the place of its plan and counts once.
+        assert.equal(
+          await store.put(one, hashOf(1), stubPlan('a'), planTtl),
+          'stored',
+        );
+        // A plan taken makes room in the share again.
+        assert.notEqual(await store.take(one, hashOf(0)), undefined);
+        assert.equal(
+          await store.put(one, hashOf(share), stubPlan('a'), planTtl),
+          'stored',
+        );
       },
     ),
     check<OpenPlanStore>(
       'refuses a time that is no whole number from 1 or beyond 600 seconds',
       async (open) => {
-        const store = open(createTestClock(start), roomy);
+        const store = open(createTestClock(start), roomy, roomy);
         for (const ttl of [...badTtls, planTtl + 1]) {
           await assert.rejects(store.put(one, hashA, stubPlan('a'), ttl));
         }

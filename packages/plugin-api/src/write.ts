@@ -275,7 +275,11 @@ export interface PlanStore {
    * @param plan - The sealed plan, which the store keeps as it is.
    * @param ttlMs - How long the plan may be taken, in milliseconds.
    * @returns `stored`, or `full` when the store holds as many plans as it
-   *   may; the plan is then not kept, and no older plan is dropped for it.
+   *   may, in all or for this tenant and actor, whose share lies below
+   *   the whole so that one principal never fills it alone; the plan is
+   *   then not kept, and no older plan is dropped for it. The same hash
+   *   for the same tenant and actor takes the place of its plan and counts
+   *   once.
    * @throws {TypeError} For a time that is no whole number from 1 or longer
    *   than a plan may live, and when the store cannot tell the time. A
    *   caller treats a rejection as a plan that was not kept.

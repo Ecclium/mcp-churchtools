@@ -9,7 +9,9 @@
  * to a file (ADR 0051): a restart loses every open plan, and nothing is
  * written without one. Each plan is bound to the tenant and the actor of
  * the call that planned it and lives as long as the requestState of the
- * confirmation.
+ * confirmation. The store keeps at most 100 open plans, and at most 20 of
+ * one tenant and actor, so that over HTTP no principal fills it alone
+ * (ADR 0073).
  *
  * Only the composition root may build it, through the subpath
  * `./composition` of core, and hand it to the pipeline; it does so once
@@ -39,6 +41,14 @@ export const planTtlMs = 600_000;
  */
 export const maxOpenPlans = 100;
 
+/**
+ * How many open plans one tenant and actor keep at most, below the 100 of
+ * the process (ADR 0073). Over HTTP many principals share one process; a
+ * plan beyond this share is refused, so that no principal fills the store
+ * and locks the others out for up to 600 seconds.
+ */
+export const maxOpenPlansPerActor = 20;
+
 // A plan hash of the core: SHA-256 in lowercase hex.
 const planHashPattern = /^[0-9a-f]{64}$/;
 
@@ -48,9 +58,10 @@ const checkHash = (planHash: string): void => {
   }
 };
 
-/** One plan with the time until which it can be taken. */
+/** One plan with its tenant and actor and the time until it can be taken. */
 interface Kept {
   readonly plan: PlannedWrite;
+  readonly owner: string;
   readonly until: number;
 }
 
@@ -60,8 +71,12 @@ interface Kept {
  * @param clock - The clock that decides when a plan expires.
  * @param capacity - How many open plans it keeps at most; {@link maxOpenPlans}
  *   unless a test sets fewer.
+ * @param perActor - How many of them one tenant and actor keep at most;
+ *   {@link maxOpenPlansPerActor}, or the capacity when that is smaller,
+ *   unless a test sets fewer.
  * @returns The store, frozen.
- * @throws {TypeError} When the capacity is no whole number from 1.
+ * @throws {TypeError} When the capacity is no whole number from 1, or the
+ *   share of an actor no whole number from 1 up to the capacity.
  * @example
  * ```ts
  * const plans = createMemoryPlanStore(systemClock);
@@ -72,16 +87,35 @@ interface Kept {
 export function createMemoryPlanStore(
   clock: Clock,
   capacity: number = maxOpenPlans,
+  perActor: number = Math.min(maxOpenPlansPerActor, capacity),
 ): PlanStore {
   if (!Number.isSafeInteger(capacity) || capacity < 1) {
     throw new TypeError('The capacity is a whole number from 1.');
   }
+  if (!Number.isSafeInteger(perActor) || perActor < 1 || perActor > capacity) {
+    throw new TypeError(
+      'The share of an actor is a whole number from 1 up to the capacity.',
+    );
+  }
   const kept = new Map<string, Kept>();
 
-  // Tenant, kind and ID of the actor and the hash, as one key that no
-  // value of one part can shift into another.
+  // Tenant, kind and ID of the actor, as one key that no value of one part
+  // can shift into another.
+  const ownerOf = (ctx: TenantContext): string =>
+    JSON.stringify([ctx.tenantId, ctx.actor.kind, ctx.actor.id]);
+
+  // The owner and the hash, the same way.
   const keyOf = (ctx: TenantContext, planHash: string): string =>
     JSON.stringify([ctx.tenantId, ctx.actor.kind, ctx.actor.id, planHash]);
+
+  // How many open plans one owner keeps now.
+  const heldBy = (owner: string): number => {
+    let count = 0;
+    for (const entry of kept.values()) {
+      if (entry.owner === owner) count += 1;
+    }
+    return count;
+  };
 
   // A clock that throws or gives no finite number lets no plan out.
   const now = (): number => {
@@ -113,10 +147,17 @@ export function createMemoryPlanStore(
         const at = now();
         sweep(at);
         const key = keyOf(ctx, planHash);
+        const owner = ownerOf(ctx);
         // The same hash for the same tenant and actor is the same plan,
-        // so it takes the place of the one before and counts once.
-        if (!kept.has(key) && kept.size >= capacity) return 'full';
-        kept.set(key, { plan, until: at + ttlMs });
+        // so it takes the place of the one before and counts once. A new
+        // one needs room in the store and in the share of its actor.
+        if (
+          !kept.has(key) &&
+          (kept.size >= capacity || heldBy(owner) >= perActor)
+        ) {
+          return 'full';
+        }
+        kept.set(key, { plan, owner, until: at + ttlMs });
         return 'stored';
       }),
     take: (

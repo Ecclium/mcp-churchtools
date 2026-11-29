@@ -22,14 +22,14 @@ export const policyFieldMeanings: Readonly<Record<string, string>> =
       'Format der Datei, immer `policy.v1`. Ohne diese Angabe oder mit einer anderen startet Ecclium nicht.',
     interactive:
       'Der Teil für Schreibvorgänge, die eine Person über ihren KI-Assistenten bestätigt, und das Lesebudget.',
-    'interactive.readBudgetPerDay': `Wie oft ein Akteur je UTC-Tag Tools mit besonders schützenswerten Daten und Tools, die Namen anderer Personen nennen, zusammen aufrufen darf. Ohne Angabe ${String(policyLimits.defaultReadBudgetPerDay)}, 0 sperrt diese Tools für alle.`,
+    'interactive.readBudgetPerDay': `Wie oft ein Akteur je UTC-Tag Tools mit besonders schützenswerten Daten und Tools, die Namen anderer Personen nennen, zusammen aufrufen darf, über HTTP je Bearer-Token. Ohne Angabe ${String(policyLimits.defaultReadBudgetPerDay)}, 0 sperrt diese Tools für alle.`,
     'interactive.targets':
       'Die Ziele, auf die bestätigte Schreibvorgänge gehen dürfen. Ohne Eintrag ist erlaubt, was das Dienstkonto darf, ausser bei Gruppen und Diensten. Mit einem Eintrag ist die Liste abschliessend.',
     'interactive.targets[].target': 'Das Ziel, siehe «Ziele».',
     'interactive.targets[].tools':
       'Die Schreib-Tools, die auf das Ziel schreiben dürfen, mit ihrem Namen wie `ct_wiki_page_create`.',
     'interactive.targets[].maxPerDay':
-      'Wie oft je Prinzipal und UTC-Tag jedes dieser Tools auf das Ziel schreiben darf.',
+      'Wie oft je Prinzipal und UTC-Tag jedes dieser Tools auf das Ziel schreiben darf. Über HTTP ist jedes Bearer-Token ein eigener Prinzipal, die Grenze gilt also je Token, auch über eine Rotation hinweg, weil der Name bleibt.',
     'interactive.contacts':
       'Die Kontaktangaben der Gemeinde, die ein Text stehen haben darf, den Ecclium schreibt: E-Mail-Adressen, Telefonnummern, IBAN und AHV-Nummern, je ein Wert. Jede andere solche Angabe lehnt die ContentPolicy ab. Ohne Eintrag steht keine. Eine E-Mail-Adresse gilt ohne Gross und Klein, eine Nummer nur mit ihren Ziffern, Buchstaben und einem führenden `+`, so dass `000 000 12 34` und `000-000-12-34` gleich sind, `+41 00 000 12 34` aber nicht. Einen Wert nur aus Ziffern setzen Sie in Anführungszeichen, sonst liest YAML ihn als Zahl.',
     'interactive.inquiriesTo':

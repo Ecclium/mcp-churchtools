@@ -627,16 +627,24 @@ describe('the catalog of messages', () => {
     }
   });
 
-  it('says that the folder of keys is only for stdio, and that HTTP does not write', () => {
+  // A server over HTTP that writes takes its kill switches only from the
+  // folder the operator names, as in its container (ADR 0073).
+  it('asks a server over HTTP that writes for the folder of the kill switches', () => {
     const message = problemMessage({
-      code: 'stdio_only',
-      variable: 'ECCLIUM_KEYS_DIR',
+      code: 'http_kill_switch_dir_required',
+      variable: 'ECCLIUM_KILL_SWITCH_DIR',
     });
     expect(message.what).toBe(
-      '‹ECCLIUM_KEYS_DIR› gilt vorerst nur im Betrieb über stdio.',
+      '‹ECCLIUM_READ_ONLY› ist ‹false›, aber ‹ECCLIUM_KILL_SWITCH_DIR› ist für den Server über HTTP nicht gesetzt.',
     );
-    expect(message.why).toContain('schreibt Ecclium in dieser Version nicht');
-    expect(textOf(message)).not.toContain('Audit-Datei');
+    expect(message.action).toContain('‹/config/stop›');
+    expect(message.action).toContain('‹ECCLIUM_READ_ONLY› auf ‹true›');
+    // No text says any more that a server over HTTP does not write.
+    for (const code of configProblemCodes) {
+      expect(
+        textOf(problemMessage({ code, variable: variableOf(code) })),
+      ).not.toMatch(/über HTTP schreibt|schreibt Ecclium in dieser Version/);
+    }
   });
 
   it('points from the replaced switch to the toolset persons', () => {

@@ -47,6 +47,7 @@ import {
   listeningText,
   serveHttpTexts,
   tokensText,
+  writingText,
 } from './texts.js';
 
 // `ecclium serve-http` in process (ADR 0073, ADR 0074): the real start
@@ -311,7 +312,7 @@ describe('ecclium serve-http', () => {
     });
     expect(settings?.allowedHosts).toBeUndefined();
     expect(session.notices()).toEqual([
-      tokensText(2, 1),
+      tokensText(2, 1, true),
       serveHttpTexts.readOnly,
       listeningText({ address: '127.0.0.1', port: 8765 }),
     ]);
@@ -425,10 +426,16 @@ describe('ecclium serve-http', () => {
       'ECCLIUM_HTTP_TOKENS_FILE',
     ],
     [
-      'with writes',
+      'to write without the folder of keys',
       { ECCLIUM_READ_ONLY: 'false' },
-      'http_writes_unsupported',
-      'ECCLIUM_READ_ONLY',
+      'keys_dir_required',
+      'ECCLIUM_KEYS_DIR',
+    ],
+    [
+      'to write without the folder of the kill switches',
+      { ECCLIUM_READ_ONLY: 'false', ECCLIUM_KEYS_DIR: privateDir('keys') },
+      'http_kill_switch_dir_required',
+      'ECCLIUM_KILL_SWITCH_DIR',
     ],
     [
       'with an address beyond loopback and no hosts',
@@ -691,9 +698,15 @@ describe('ecclium serve-http when a part fails', () => {
 describe('the texts of ecclium serve-http', () => {
   const texts = [
     ...Object.values(serveHttpTexts),
-    tokensText(1, 0),
-    tokensText(2, 1),
-    tokensText(1_200, 3),
+    tokensText(1, 0, true),
+    tokensText(2, 1, true),
+    tokensText(1_200, 3, true),
+    tokensText(2, 1, false),
+    tokensText(1_200, 3, false),
+    tokensText(2, 0, false),
+    writingText('elicitation-or-queue'),
+    writingText('queue'),
+    writingText('echo-allowed'),
     listeningText({ address: '127.0.0.1', port: 8765 }),
     listeningText({ address: '::1', port: 8765 }),
     bindText('address', undefined),
@@ -725,8 +738,40 @@ describe('the texts of ecclium serve-http', () => {
   });
 
   it('names one token in the singular and many in the plural', () => {
-    expect(tokensText(1, 0)).toContain('ein Token, das heute gilt');
-    expect(tokensText(2, 0)).toContain('2 Tokens, die heute gelten');
-    expect(tokensText(2, 0)).not.toContain('write');
+    expect(tokensText(1, 0, true)).toContain('ein Token, das heute gilt');
+    expect(tokensText(2, 0, true)).toContain('2 Tokens, die heute gelten');
+    expect(tokensText(2, 0, true)).not.toContain('write');
+  });
+
+  it('says whether the scope write opens anything', () => {
+    expect(tokensText(2, 1, true)).toContain(
+      'den Scope ‹write›, der nichts freischaltet, solange der Server nur liest.',
+    );
+    expect(tokensText(2, 1, false)).toContain(
+      'Davon hat eines den Scope ‹write› und darf schreiben.',
+    );
+    expect(tokensText(3, 2, false)).toContain(
+      'Davon haben 2 den Scope ‹write› und dürfen schreiben.',
+    );
+    expect(tokensText(2, 0, false)).toContain(
+      'Keines hat den Scope ‹write›, deshalb sieht keines ein Schreib-Tool.',
+    );
+  });
+
+  // Never the echo unless the operator sets it, and every way names the
+  // queue as the way for a client without a question (ADR 0029).
+  it('names the way of confirmation of a server that writes', () => {
+    expect(writingText('elicitation-or-queue')).not.toContain(
+      'ct_write_confirm',
+    );
+    expect(writingText('queue')).not.toContain('Rückfrage');
+    expect(writingText('echo-allowed')).toContain('‹ct_write_confirm›');
+    for (const way of [
+      'elicitation-or-queue',
+      'queue',
+      'echo-allowed',
+    ] as const) {
+      expect(writingText(way)).toContain('‹ecclium queue approve›');
+    }
   });
 });

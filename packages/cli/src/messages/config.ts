@@ -676,11 +676,13 @@ const problems: Readonly<
       'Im Zustandsordner liegen die Audit-Datei, die Zähler des Lesebudgets und der Tag der letzten Verwendung jedes Tokens. Über HTTP nutzen mehrere Clients denselben Server, und jeder Aufruf gehört ins Protokoll.',
       `Setzen Sie ${name} auf einen Ordner Ihres Benutzers mit den Rechten 700, der zwischen zwei Starts erhalten bleibt.`,
     ),
-  http_writes_unsupported: (name = readOnly) =>
+  // A server over HTTP that writes looks for its kill switches only in a
+  // folder the operator names, like the runner (ADR 0036, ADR 0073).
+  http_kill_switch_dir_required: (name = killSwitchDir) =>
     message(
-      `${name} ist auf ‹false› gesetzt, aber über HTTP schreibt diese Version noch nicht.`,
-      'Die Bestätigung eines Schreibvorgangs am Server über HTTP ist noch nicht gebaut. Schreiben über HTTP kommt mit einer späteren Version.',
-      `Entfernen Sie ${name} oder setzen Sie die Variable auf ‹true›. Zum Schreiben nutzen Sie bis dahin den Betrieb über stdio.`,
+      `${readOnly} ist ‹false›, aber ${name} ist für den Server über HTTP nicht gesetzt.`,
+      'In diesem Ordner liegen die Kill-Switches, mit denen Sie das Schreiben ohne Neustart anhalten. Der Server über HTTP läuft meist in einem Container und sucht sie deshalb nur in einem Ordner, den Sie ausdrücklich nennen, damit er nie einen anderen Ordner liest als den, in dem Sie sie anlegen.',
+      `Legen Sie einen Ordner an, in dem nur sein Besitzer schreiben darf, und nennen Sie ihn in ${name}, im Container ‹/config/stop›. Oder setzen Sie ${readOnly} auf ‹true›.`,
     ),
   // The proxy of outbound connections and the switch for a runner without
   // one (ADR 0035).
@@ -951,21 +953,6 @@ const problems: Readonly<
           'Über HTTP kommt das Subjekt aus der Anmeldung jeder Anfrage.',
           'Entfernen Sie die Variable für den Betrieb über HTTP.',
         );
-      case 'ECCLIUM_STATE_DIR':
-      case 'ECCLIUM_AUDIT_RETENTION_MONTHS':
-        return message(
-          `${quote(raw)} gilt vorerst nur im Betrieb über stdio.`,
-          'Für den Betrieb über HTTP folgt die Audit-Datei mit einer späteren Version.',
-          'Entfernen Sie die Variable für den Betrieb über HTTP.',
-        );
-      // Without the folder of the day keys nothing writes, so a server
-      // over HTTP only reads in this version (ADR 0031).
-      case 'ECCLIUM_KEYS_DIR':
-        return message(
-          `${quote(raw)} gilt vorerst nur im Betrieb über stdio.`,
-          'Über HTTP schreibt Ecclium in dieser Version nicht, die Tagesschlüssel dafür folgen mit einer späteren Version.',
-          `Entfernen Sie die Variable für den Betrieb über HTTP und lassen Sie ${readOnly} auf ‹true›.`,
-        );
       default:
         return message(
           `${name ?? 'Diese Einstellung'} ist nur im Betrieb über stdio erlaubt.`,
@@ -1183,7 +1170,7 @@ const problems: Readonly<
   keys_dir_required: (name = keysDir) =>
     message(
       `${readOnly} ist ‹false›, aber ${name} ist nicht gesetzt.`,
-      'Vor jedem Schreiben in ChurchTools wird Ecclium den bisherigen Stand in einem Snapshot festhalten, verschlüsselt mit einem Tagesschlüssel aus diesem Ordner, und den Schlüssel nach 30 Tagen vernichten. Deshalb verlangt Schreiben den Ordner schon jetzt. Im Betrieb über HTTP gibt es den Ordner vorerst nicht.',
+      'Vor jedem Schreiben in ChurchTools wird Ecclium den bisherigen Stand in einem Snapshot festhalten, verschlüsselt mit einem Tagesschlüssel aus diesem Ordner, und den Schlüssel nach 30 Tagen vernichten. Deshalb verlangt Schreiben den Ordner schon jetzt.',
       `Legen Sie einen eigenen Ordner Ihres Benutzers mit den Rechten 700 an, ausserhalb des Zustandsordners und ausserhalb jeder Sicherung, und nennen Sie ihn in ${name}. Oder setzen Sie ${readOnly} auf ‹true›.`,
     ),
   // A backup of the folder of state would hold the keys that open its
