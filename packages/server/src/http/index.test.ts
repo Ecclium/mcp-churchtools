@@ -565,6 +565,8 @@ describe('a refused sign-in for the audit', () => {
       });
       const response = await modern(app, 'tools/list');
       expect(response.status).toBe(401);
+      // Frozen, so that the function cannot change what it was handed.
+      for (const handed of refused) expect(Object.isFrozen(handed)).toBe(true);
       expect(refused).toEqual(
         counted.has(reason)
           ? [
@@ -595,6 +597,7 @@ describe('a refused sign-in for the audit', () => {
         { ok: false, reason: 'not_yet_valid', name: 42 },
         { reason: 'not_yet_valid' },
       ],
+      [{ ok: false, reason: 'expired', name: 5 }, { reason: 'expired' }],
       [
         { ok: false, reason: 'unknown', name: 'claude-code-office' },
         { reason: 'unknown' },
@@ -679,6 +682,30 @@ describe('a refused sign-in for the audit', () => {
     expect(answers.size).toBe(1);
     expect([...answers][0]).not.toContain('person-id-1');
     expect([...answers][0]).not.toContain('claude-code-office');
+  });
+
+  it('hands on nothing for a check that rejects or gives something of another form, which counts as failed', async () => {
+    for (const authenticate of [
+      () => Promise.reject(new Error('person-id-1')),
+      () => Promise.resolve({ ok: false } as unknown as SignInResult),
+      () => Promise.resolve('unknown' as unknown as SignInResult),
+      () =>
+        Promise.resolve({
+          ok: false,
+          reason: 'person-id-1',
+        } as unknown as SignInResult),
+    ]) {
+      const { app, refused, events } = setup({ authenticate });
+      expect((await modern(app, 'tools/list')).status).toBe(401);
+      expect(refused).toEqual([]);
+      expect(events).toEqual([
+        {
+          level: 'warn',
+          event: 'http_auth_refused',
+          fields: { reason: 'failed' },
+        },
+      ]);
+    }
   });
 
   it('cannot be built without the function', () => {

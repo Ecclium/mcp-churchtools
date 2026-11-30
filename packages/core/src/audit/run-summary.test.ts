@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AuditFileRead, AuditFolder, AuditLine } from './reader.js';
 import { runIdFromText, summarizeRun } from './run-summary.js';
+import { auditEventV1Schema } from './schema.js';
 
 // One run of a routine in the audit files, from synthetic lines. All data
 // are made up.
@@ -305,6 +306,38 @@ describe('summarizeRun', () => {
         until: '2026-11-09',
       }).lines,
     ).toBe(2);
+  });
+
+  it('passes over a failed sign-in between the lines of the run (ADR 0074)', () => {
+    const failedSignIn = event({
+      type: 'auth',
+      actor: { kind: 'user', id: 'unauthenticated' },
+      mode: 'interactive',
+      runId: undefined,
+      routineId: undefined,
+      tool: undefined,
+      outcome: 'denied',
+      errorCode: 'auth',
+      authReason: 'unknown',
+      durationMs: 0,
+    });
+    // A line that fits the schema, so it is passed over, not skipped.
+    expect(auditEventV1Schema.safeParse(JSON.parse(failedSignIn)).success).toBe(
+      true,
+    );
+    const own = [event({}), write(), runEnd()];
+    const name = nameOf('2026-11-09', 1);
+    expect(
+      summarizeRun({
+        folder: folderOf({
+          [name]: [
+            failedSignIn,
+            ...own.flatMap((text) => [text, failedSignIn]),
+          ],
+        }),
+        runId,
+      }),
+    ).toEqual(summarizeRun({ folder: folderOf({ [name]: own }), runId }));
   });
 
   it('counts the adoptions of the section of the run by state, apart from its undos (ADR 0032)', () => {

@@ -493,6 +493,28 @@ describe('ecclium serve-http', () => {
       .map((line) => JSON.parse(line) as Json);
     const auth = lines.filter((line) => line['type'] === 'auth');
     expect(auth).toHaveLength(60);
+    // Every line has exactly the fields of a failed sign-in in the file,
+    // nothing more, such as an address or a name in another field.
+    for (const line of auth) {
+      expect(Object.keys(line).sort()).toEqual(
+        [
+          'v',
+          'eventId',
+          'ts',
+          'type',
+          'tenantId',
+          'actor',
+          'mode',
+          'outcome',
+          'objectRefs',
+          'errorCode',
+          'authReason',
+          'durationMs',
+          'seq',
+          'prevHash',
+        ].sort(),
+      );
+    }
     expect(auth.slice(0, 2)).toMatchObject([
       {
         type: 'auth',

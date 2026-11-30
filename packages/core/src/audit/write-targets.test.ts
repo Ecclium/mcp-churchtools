@@ -237,6 +237,27 @@ describe('collectWriteTargets', () => {
     expect(targets.days).toEqual({ first: '2026-10-30', last: '2026-10-31' });
   });
 
+  it('leaves out a failed sign-in, which writes nothing, but reads its day (ADR 0074)', () => {
+    const failedSignIn = write('denied', {
+      type: 'auth',
+      ts: '2026-10-31T09:00:00.000Z',
+      actor: { kind: 'user', id: 'unauthenticated' },
+      tool: undefined,
+      writeState: undefined,
+      errorCode: 'auth',
+      authReason: 'unknown',
+      objectRefs: [],
+      durationMs: 0,
+    });
+    const targets = collectWriteTargets(
+      folderOf({ [nameOf(1)]: [write('verified'), failedSignIn] }),
+    );
+    expect(targets.categories).toEqual([
+      { id: 12, tools: [create], highestPerDay: 1 },
+    ]);
+    expect(targets.days).toEqual({ first: '2026-10-30', last: '2026-10-31' });
+  });
+
   it('counts files it could not read, and notices a folder that moved', () => {
     const targets = collectWriteTargets(
       folderOf({

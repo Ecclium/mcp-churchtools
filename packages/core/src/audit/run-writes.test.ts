@@ -282,6 +282,49 @@ describe('findRunWrites', () => {
     expect(found.period).toBeUndefined();
   });
 
+  it('passes over a failed sign-in between the lines of the run (ADR 0074)', () => {
+    const failedSignIn = (): string =>
+      event({
+        type: 'auth',
+        actor: { kind: 'user', id: 'unauthenticated' },
+        mode: 'interactive',
+        runId: undefined,
+        routineId: undefined,
+        tool: undefined,
+        outcome: 'denied',
+        errorCode: 'auth',
+        authReason: 'unknown',
+        durationMs: 0,
+      });
+    const own = [event({}), write(), runEnd()];
+    const name = nameOf('2026-11-09', 1);
+    const plain = findRunWrites({ folder: folderOf({ [name]: own }), runId });
+    expect(
+      findRunWrites({
+        folder: folderOf({
+          [name]: [
+            failedSignIn(),
+            ...own.flatMap((text) => [text, failedSignIn()]),
+          ],
+        }),
+        runId,
+      }),
+    ).toEqual(plain);
+    expect(
+      findRoutineWrites({
+        folder: folderOf({ [name]: [failedSignIn(), ...own, failedSignIn()] }),
+        routineId: 'weekly-report',
+        period: '2026-W46',
+      }),
+    ).toEqual(
+      findRoutineWrites({
+        folder: folderOf({ [name]: own }),
+        routineId: 'weekly-report',
+        period: '2026-W46',
+      }),
+    );
+  });
+
   it('takes the last end, should a run have two', () => {
     const found = findRunWrites({
       folder: folderOf({

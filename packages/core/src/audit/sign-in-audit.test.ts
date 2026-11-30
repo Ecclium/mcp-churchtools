@@ -48,8 +48,11 @@ function make(): Made {
   const logger: Logger = {
     debug: () => undefined,
     info: () => undefined,
-    warn: (event) => {
-      warnings.push(event);
+    // The event alone: a field, even an empty one, would show here.
+    warn: (...given: unknown[]) => {
+      warnings.push(
+        given.length === 1 ? String(given[0]) : JSON.stringify(given),
+      );
     },
     error: () => undefined,
   };

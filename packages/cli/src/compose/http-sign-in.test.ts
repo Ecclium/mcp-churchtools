@@ -459,9 +459,10 @@ describe('the sign-in with a bearer token over HTTP, end to end', () => {
     expect(text()).not.toContain(presented.slice(12, 30));
   });
 
-  it('names the token of an entry whose last day is over as the actor of its failed sign-in', async () => {
+  it('names the token of an entry whose days do not hold as the actor of its failed sign-in', async () => {
     const own = join(folder, 'expired-tokens.yaml');
     const token = createBearerToken();
+    const early = createBearerToken();
     writeFileSync(
       own,
       serializeBearerTokens([
@@ -472,18 +473,37 @@ describe('the sign-in with a bearer token over HTTP, end to end', () => {
           createdAt: '2026-06-01',
           expiresAt: '2026-11-25',
         },
+        {
+          name: 'next-client',
+          sha256: hashBearerToken(early),
+          scopes: ['read'],
+          createdAt: '2026-11-27',
+          expiresAt: '2027-05-26',
+        },
       ]),
       { mode: 0o600 },
     );
     chmodSync(own, 0o600);
     const { app, signIns, logLines } = setup(own);
     expect((await ask(app, token, 'tools/list')).status).toBe(401);
-    expect(signIns()).toMatchObject([
-      {
-        type: 'auth',
-        actor: { kind: 'user', id: 'bearer:old-client' },
-        authReason: 'expired',
-      },
+    expect((await ask(app, early, 'tools/list')).status).toBe(401);
+    const line = (id: string, authReason: string) => ({
+      v: 1,
+      eventId: expect.any(String) as unknown,
+      ts: '2026-11-26T12:00:00.000Z',
+      type: 'auth',
+      tenantId: 'default',
+      actor: { kind: 'user', id },
+      mode: 'interactive',
+      outcome: 'denied',
+      objectRefs: [],
+      errorCode: 'auth',
+      authReason,
+      durationMs: 0,
+    });
+    expect(signIns()).toEqual([
+      line('bearer:old-client', 'expired'),
+      line('bearer:next-client', 'not_yet_valid'),
     ]);
     // The log keeps the reason only, never the name.
     expect(
@@ -493,8 +513,13 @@ describe('the sign-in with a bearer token over HTTP, end to end', () => {
         event: 'http_auth_refused',
         reason: 'expired',
       }),
+      expect.objectContaining({
+        event: 'http_auth_refused',
+        reason: 'not_yet_valid',
+      }),
     ]);
     expect(JSON.stringify(logLines())).not.toContain('old-client');
+    expect(JSON.stringify(logLines())).not.toContain('next-client');
   });
 
   it('notes the day each token signed in, and nothing for a token it refused', async () => {
