@@ -469,11 +469,18 @@ export async function listenHttp(
         warn('http_request_malformed');
         return answerOf(refusalOf(400, malformedSentence), head);
       }
+      // The port for the check of Host, the address of the client for the
+      // rate limit (ADR 0073).
       const response = await app.fetch(
         request,
         socket.localPort === undefined
           ? undefined
-          : { localPort: socket.localPort },
+          : {
+              localPort: socket.localPort,
+              ...(socket.remoteAddress === undefined
+                ? {}
+                : { remoteAddress: socket.remoteAddress }),
+            },
       );
       try {
         return await answerOf(response, head);

@@ -190,3 +190,41 @@ describe('loadAuditConfig', () => {
     }
   });
 });
+
+// A variable under a former name counts here as at the start (ADR 0055).
+describe('loadAuditConfig and renamed variables', () => {
+  const table = [
+    { old: 'ECCLIUM_STATE_FOLDER', current: 'ECCLIUM_STATE_DIR', until: '0.1' },
+  ] as const;
+  const loadRenamed = (environment: Record<string, string | undefined>) =>
+    loadAuditConfig({ environment, renamedVariables: table });
+
+  it('takes the folder of state under its former name', () => {
+    expect(loadRenamed({ ECCLIUM_STATE_FOLDER: stateDir })).toEqual({
+      ok: true,
+      config: { stateDir, auditRetentionMonths: 12 },
+    });
+    // Counter-check: without the table the former name is unknown.
+    expect(load({ ECCLIUM_STATE_FOLDER: stateDir }).ok).toBe(false);
+  });
+
+  it('refuses the former and the current name together', () => {
+    const result = loadRenamed({
+      ECCLIUM_STATE_FOLDER: stateDir,
+      ECCLIUM_STATE_DIR: stateDir,
+    });
+    expect(result.ok).toBe(false);
+    expect(result.ok ? [] : result.problems.map((p) => p.code)).toContain(
+      'renamed_variable_conflict',
+    );
+  });
+
+  it('refuses a table of another form', () => {
+    expect(() =>
+      loadAuditConfig({
+        environment: {},
+        renamedVariables: [{ old: 'X' }] as never,
+      }),
+    ).toThrow(TypeError);
+  });
+});

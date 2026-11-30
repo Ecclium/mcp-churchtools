@@ -9,6 +9,8 @@
  * - `listenHttp` builds it and binds it with the bridge of node:http, its
  *   limits and the rule for the address.
  * - `parseAllowedHosts` reads the list of hosts a request may name.
+ * - `createHttpRateLimits` builds the counters of the rate limit, which
+ *   the composition root hands to the application (ADR 0073).
  *
  * It hands out only functions and types of its own folder, never the
  * mount, the handler or an object of the SDK, of Hono or of node:http.
@@ -40,3 +42,12 @@ export {
   listenHttp,
   maxHttpHeaderBytes,
 } from './listen.js';
+export {
+  createHttpRateLimits,
+  type HttpRateLimitOptions,
+  type HttpRateLimits,
+  isHttpRateLimits,
+  maxRateKeys,
+  type RateCount,
+  rateWindowMs,
+} from './rate-limit.js';

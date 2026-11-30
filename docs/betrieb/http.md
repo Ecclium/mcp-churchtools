@@ -59,6 +59,19 @@ Läuft der Server, schreibt er auf stderr, unter welcher Adresse er Anfragen ann
 
 Der Server selbst spricht kein TLS. Wer ihn über das lokale Netz oder das Internet erreichbar macht, setzt einen Reverse-Proxy mit TLS davor; die Anleitung dazu folgt mit dem Bundle für das Self-Hosting.
 
+### Rate-Limit und Reverse-Proxy
+
+Der Server begrenzt Anfragen in Fenstern von 60 Sekunden ([ADR 0073](../adr/0073-betrieb-ueber-http.md)):
+
+- Je Token nimmt er höchstens `ECCLIUM_HTTP_REQUESTS_PER_MINUTE` Anfragen an, voreingestellt 120. Jede weitere erhält 429 mit `Retry-After`, der Zahl der Sekunden bis zum Ende des Fensters, bevor der Server ihren Körper liest.
+- Je Adresse eines Clients beantwortet er höchstens `ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE` gescheiterte Anmeldungen mit 401, voreingestellt 10, danach mit 429. Ein gültiges Token geht auch von dieser Adresse durch: Der Server prüft das Token zuerst, so dass die Fehlversuche einer fremden Person niemanden aussperren, der dieselbe Adresse teilt.
+- Als Fehlversuch zählt ein Token in falscher Form, mit falscher Prüfsumme, unbekannt, widerrufen, abgelaufen oder noch nicht gültig. Eine Anfrage ohne Token oder mit einem anderen Verfahren als `Bearer` zählt nicht, ebenso wenig eine Abweisung, weil die Datei der Tokens fehlt, nicht lesbar oder ungültig ist oder die Prüfung selbst scheiterte.
+- Eine IPv6-Adresse zählt mit ihrem ganzen `/64`, weil ein Rechner meist ein ganzes solches Netz hat. Kommen in einer Minute Fehlversuche von mehr als 10'000 Adressen, zählt jede weitere in einem gemeinsamen Zähler.
+
+Kein Wert schaltet die Grenzen ab. Die Logzeilen `http_requests_limited` und `http_sign_ins_limited` stehen einmal je Token oder Adresse und Fenster, ohne Token und ohne Adresse ([Logzeilen](../log-events.md)). Ein Neustart setzt die Zähler zurück.
+
+Hinter einem Reverse-Proxy sieht der Server nur dessen Adresse. Nennen Sie den Proxy in `ECCLIUM_TRUSTED_PROXIES`, etwa `10.0.0.0/8`, wenn das Netz Ihres Reverse-Proxys darin liegt; das Netz eines Containers zeigt `docker network inspect`. Nur einer Verbindung von dort glaubt der Server die Kopfzeile `X-Forwarded-For`. Er liest sie von rechts, höchstens 20 Einträge, und es zählt die erste Adresse, die selbst kein vertrauter Proxy ist, oder die linke der gelesenen, wenn alle vertraut sind. Fehlt die Kopfzeile oder ist ein gelesener Eintrag keine blosse Adresse, etwa eine mit Port, zählt die Adresse der Verbindung. Ohne die Liste zählen die Fehlversuche aller Clients hinter dem Proxy zusammen, und ein Start ausserhalb von Loopback warnt deshalb. Läuft der Reverse-Proxy auf demselben Rechner und der Server auf Loopback, warnt der Start nicht; nennen Sie dann `127.0.0.1` und `::1`. `Forwarded` und `X-Real-IP` liest der Server nicht.
+
 ### Beenden
 
 SIGTERM oder Ctrl+C schliessen den Server: Er nimmt keine neue Verbindung mehr an, laufende Anfragen enden noch, höchstens zehn Sekunden lang, dann schliesst er die Audit-Datei mit dem Anker ihrer Kette. Der Befehl endet mit 143 nach SIGTERM und 130 nach SIGINT. Ein zweites Signal beendet ihn sofort. SIGHUP behandelt der Server nicht selbst, so dass ein Start mit `nohup` das Schliessen des Terminals übersteht.
@@ -110,7 +123,7 @@ Die Grenzen der Richtlinie gelten je Akteur, also je Name eines Tokens: `maxPerD
 
 - Nur statische Bearer-Tokens. Den OAuth-Modus, mit dem sich claude.ai und ChatGPT anmelden, bringt ein späterer Schritt dieser Phase.
 - Ein Mandant, `default`, wie über stdio.
-- Fehlversuche stehen mit ihrem Grund im Log als `http_auth_refused`, noch nicht im Audit, und es gibt noch kein Rate-Limit je Adresse und Token. Beides kommt mit dem nächsten Schritt.
+- Fehlversuche stehen mit ihrem Grund im Log als `http_auth_refused`, noch nicht im Audit. Das kommt mit dem nächsten Schritt.
 - Keine Endpunkte `/healthz`, `/readyz` und `/metrics`.
 
 ## Tag der letzten Verwendung

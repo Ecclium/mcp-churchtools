@@ -43,6 +43,23 @@ export {
   parseAllowedHosts,
 } from './allowed-hosts.js';
 export {
+  addressKeyOf,
+  formatIpAddress,
+  type IpAddress,
+  type IpRange,
+  isIpRange,
+  maxIpAddressLength,
+  maxTrustedProxies,
+  maxTrustedProxiesLength,
+  parseIpAddress,
+  parseIpRange,
+  parseTrustedProxies,
+  rangeContains,
+  type TrustedProxiesResult,
+  widestIpv4Prefix,
+  widestIpv6Prefix,
+} from './trusted-proxies.js';
+export {
   checkRunnerTokensDir,
   type KeysDirCode,
   keysDirCodes,
@@ -88,10 +105,17 @@ export {
   type TokenFileSystem,
 } from './token-file.js';
 export {
+  defaultFailedSignInsPerMinute,
+  defaultHttpRequestsPerMinute,
   defaultStdioSubject,
   environmentProxyVariableNames,
+  failedSignInsPerMinuteRange,
   httpPortRange,
+  httpRequestsPerMinuteRange,
   recommendedRetentionMonths,
+  type RenamedVariable,
+  renamedVariableHolds,
+  renamedVariables,
   requestsPerMinuteRange,
   retentionMonthsRange,
   searchToolsVariableName,

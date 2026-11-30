@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -6,8 +8,10 @@ import { logLevels, redactionLevels } from '../logger/index.js';
 import { toolsetNames } from '../registry/toolsets.js';
 import {
   allToolsets,
+  defaultFailedSignInsPerMinute,
   defaultHttpAddress,
   defaultHttpPort,
+  defaultHttpRequestsPerMinute,
   defaultHttpWriteConfirmation,
   defaultStdioSubject,
   environmentProxyOption,
@@ -21,6 +25,9 @@ import {
   type PlainVariableName,
   plainVariableNames,
   readToolsetList,
+  type RenamedVariable,
+  renamedVariableHolds,
+  renamedVariables,
   reservedStdioSubjects,
   searchToolsVariableName,
   stdioSubjectPattern,
@@ -135,12 +142,21 @@ describe('the table of variables', () => {
       ['ECCLIUM_HTTP_ADDRESS', '127.0.0.1', false, false, false],
       ['ECCLIUM_HTTP_PORT', '8765', false, false, false],
       ['ECCLIUM_ALLOWED_HOSTS', undefined, false, false, false],
+      ['ECCLIUM_TRUSTED_PROXIES', undefined, false, false, false],
+      ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '120', false, false, false],
+      ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '10', false, false, false],
       ['ECCLIUM_STDIO_SUBJECT', 'local-stdio', false, true, false],
       ['ECCLIUM_LOG_LEVEL', 'info', false, false, true],
     ]);
     expect(row('ECCLIUM_STDIO_SUBJECT').defaultValue).toBe(defaultStdioSubject);
     expect(row('ECCLIUM_HTTP_ADDRESS').defaultValue).toBe(defaultHttpAddress);
     expect(row('ECCLIUM_HTTP_PORT').defaultValue).toBe(String(defaultHttpPort));
+    expect(row('ECCLIUM_HTTP_REQUESTS_PER_MINUTE').defaultValue).toBe(
+      String(defaultHttpRequestsPerMinute),
+    );
+    expect(row('ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE').defaultValue).toBe(
+      String(defaultFailedSignInsPerMinute),
+    );
   });
 
   it('marks only the token as a secret and keeps it from every schema', () => {
@@ -297,6 +313,14 @@ describe('fitsVariable', () => {
     ['ECCLIUM_HTTP_PORT', '65535'],
     ['ECCLIUM_ALLOWED_HOSTS', 'mcp.example.org'],
     ['ECCLIUM_ALLOWED_HOSTS', 'mcp.example.org:8443, localhost:8765'],
+    ['ECCLIUM_TRUSTED_PROXIES', '10.0.0.0/8'],
+    ['ECCLIUM_TRUSTED_PROXIES', '192.0.2.10, fd00::/8, 127.0.0.1'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '1'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '120'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '10000'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '1'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '10'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '1000'],
     ['ECCLIUM_STDIO_SUBJECT', 'a'],
     ['ECCLIUM_STDIO_SUBJECT', 'a'.repeat(32)],
     ['ECCLIUM_STDIO_SUBJECT', 'local-operator-2'],
@@ -400,6 +424,18 @@ describe('fitsVariable', () => {
     ['ECCLIUM_ALLOWED_HOSTS', 'mcp.example.org,,localhost'],
     ['ECCLIUM_ALLOWED_HOSTS', 'https://mcp.example.org'],
     ['ECCLIUM_ALLOWED_HOSTS', '127.1'],
+    ['ECCLIUM_TRUSTED_PROXIES', ''],
+    ['ECCLIUM_TRUSTED_PROXIES', '0.0.0.0/0'],
+    ['ECCLIUM_TRUSTED_PROXIES', '10.0.0.1/8'],
+    ['ECCLIUM_TRUSTED_PROXIES', 'proxy'],
+    ['ECCLIUM_TRUSTED_PROXIES', '[fd00::]/8'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '0'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '10001'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '0120'],
+    ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '1e3'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '0'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '1001'],
+    ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', ' 10'],
     ['ECCLIUM_LOG_LEVEL', 'warning'],
     ['ECCLIUM_LOG_LEVEL', 'INFO'],
   ] as const)('refuse %s=%j', (name, value) => {
@@ -452,6 +488,9 @@ describe('fitsVariable', () => {
         ['ECCLIUM_HTTP_ADDRESS', 'localhost'],
         ['ECCLIUM_HTTP_PORT', '0'],
         ['ECCLIUM_ALLOWED_HOSTS', '127.1'],
+        ['ECCLIUM_TRUSTED_PROXIES', '0.0.0.0/0'],
+        ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '0'],
+        ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '0'],
         ['ECCLIUM_STDIO_SUBJECT', 'Max'],
         ['ECCLIUM_LOG_LEVEL', 'INFO'],
       ];
@@ -656,5 +695,79 @@ describe('the proxy of outbound connections (ADR 0035)', () => {
     for (const name of environmentProxyVariableNames) {
       expect(name.startsWith(variablePrefix), name).toBe(false);
     }
+  });
+});
+
+// The renamed variables (ADR 0055): an old name holds for one minor
+// version with a warning, and a row may not outlive it.
+describe('the table of renamed variables', () => {
+  // The version of the package, which the release raises.
+  const { version } = JSON.parse(
+    readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+  ) as { readonly version: string };
+
+  it('holds rows of the right form, each name once', () => {
+    expect(Object.isFrozen(renamedVariables)).toBe(true);
+    const olds = renamedVariables.map((entry) => entry.old);
+    const currents = renamedVariables.map((entry) => entry.current);
+    expect(new Set(olds).size).toBe(olds.length);
+    expect(new Set(currents).size).toBe(currents.length);
+    for (const entry of renamedVariables) {
+      expect(entry.old).toMatch(/^ECCLIUM_[A-Z0-9_]{1,64}$/);
+      expect(variableNames).not.toContain(entry.old);
+      expect(entry.old).not.toBe(searchToolsVariableName);
+      expect(variableNames).toContain(entry.current);
+      expect(entry.until).toMatch(
+        /^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/,
+      );
+    }
+  });
+
+  it('keeps no row past its minor version', () => {
+    for (const entry of renamedVariables) {
+      expect(renamedVariableHolds(entry, version), entry.old).toBe(true);
+    }
+  });
+
+  const sample: RenamedVariable = {
+    old: 'ECCLIUM_LOGLEVEL',
+    current: 'ECCLIUM_LOG_LEVEL',
+    until: '0.3',
+  };
+
+  it.each([
+    ['0.3.0', true],
+    ['0.3.9', true],
+    ['0.3', true],
+    ['0.2.5', true],
+    ['0.3.1-rc.1', true],
+    ['0.4.0', false],
+    ['1.0.0', false],
+    ['1.2.0', false],
+    ['', false],
+    ['x.y.z', false],
+    ['0', false],
+  ])('lets a row until 0.3 hold in %s: %s', (given, holds) => {
+    expect(renamedVariableHolds(sample, given)).toBe(holds);
+  });
+
+  it('lets a row with a version that cannot be read hold nowhere', () => {
+    expect(renamedVariableHolds({ ...sample, until: 'soon' }, '0.0.0')).toBe(
+      false,
+    );
+    expect(renamedVariableHolds({ ...sample, until: '1.0' }, '0.9.0')).toBe(
+      true,
+    );
+  });
+
+  it('fails for a row once the version of the package lies past it', () => {
+    // Counter-check of the test above: a row until the minor version of
+    // the package holds now and no longer in the next minor version.
+    const [major = '', minor = ''] = version.split('.');
+    const now: RenamedVariable = { ...sample, until: `${major}.${minor}` };
+    expect(renamedVariableHolds(now, version)).toBe(true);
+    expect(
+      renamedVariableHolds(now, `${major}.${String(Number(minor) + 1)}.0`),
+    ).toBe(false);
   });
 });

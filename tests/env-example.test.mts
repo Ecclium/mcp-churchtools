@@ -31,7 +31,8 @@ import { environmentSchema } from '../packages/core/src/config/variables.ts';
 // runner without it and the targets in the local network, which have no
 // default (ADR 0035), and the file of the bearer tokens, which only the
 // server over HTTP and `ecclium token` read (ADR 0074), and the list of
-// allowed hosts, whose entries name the installation (ADR 0073). The zone
+// allowed hosts and the trusted proxies, whose entries name the
+// installation (ADR 0073). The zone
 // of the texts has no default either: a copied zone that is not the one of
 // the installation would refuse the wrong times as whole days.
 
@@ -56,6 +57,7 @@ const commentedOnly: readonly string[] = [
   'ECCLIUM_EGRESS_ALLOW_LAN',
   'ECCLIUM_HTTP_TOKENS_FILE',
   'ECCLIUM_ALLOWED_HOSTS',
+  'ECCLIUM_TRUSTED_PROXIES',
 ];
 
 const text = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');

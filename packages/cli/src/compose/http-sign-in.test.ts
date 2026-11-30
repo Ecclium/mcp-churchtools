@@ -18,6 +18,7 @@ import {
 } from '@ecclium/mcp-churchtools-core/composition';
 import {
   createHttpApp,
+  createHttpRateLimits,
   type HttpApp,
   mcpPath,
 } from '@ecclium/mcp-churchtools-server/http';
@@ -148,6 +149,11 @@ const setup = (file = tokensFile) => {
     readOnly: false,
     logger,
     version: '0.0.0',
+    rateLimits: createHttpRateLimits({
+      requestsPerMinute: config.httpRequestsPerMinute,
+      failedSignInsPerMinute: 1_000,
+      clock,
+    }),
   });
   apps.push(app);
   const parsed = (): readonly Json[] =>

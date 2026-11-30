@@ -24,6 +24,9 @@ import { tokenFileCodes } from './token-file.js';
 export const configProblemCodes = Object.freeze([
   'unknown_variable',
   'miscased_variable',
+  // A variable set under its former name and under its current one
+  // (ADR 0055).
+  'renamed_variable_conflict',
   'search_tools_replaced',
   'tls_check_disabled',
   'debug_output_enabled',
@@ -56,6 +59,8 @@ export const configProblemCodes = Object.freeze([
   'http_address_invalid',
   'http_port_invalid',
   'allowed_hosts_invalid',
+  // The ranges of the trusted proxies of the rate limit (ADR 0073).
+  'trusted_proxies_invalid',
   'http_address_needs_allowed_hosts',
   'http_state_dir_required',
   'http_kill_switch_dir_required',
@@ -137,6 +142,13 @@ export const configWarningCodes = Object.freeze([
   'egress_off',
   'environment_proxy_ignored',
   'egress_allow_lan_unused',
+  // The server over HTTP binds beyond loopback without a trusted proxy, so
+  // that behind a reverse proxy the rate limit counts only its address
+  // (ADR 0073).
+  'http_no_trusted_proxies',
+  // A variable set under its former name, which holds for one minor
+  // version more (ADR 0055).
+  'variable_renamed',
 ] as const);
 
 /** What the start reports although it goes on. */

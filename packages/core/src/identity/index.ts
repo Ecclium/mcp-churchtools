@@ -7,6 +7,7 @@
  */
 export { createBearerTenantResolver } from './bearer.js';
 export {
+  isFailedSignIn,
   isSignInRefusal,
   presentedCredential,
   type SignInRefusal,

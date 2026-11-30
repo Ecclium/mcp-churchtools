@@ -88,3 +88,41 @@ describe('loadTokenCommandConfig', () => {
     expect(Object.isFrozen(bad)).toBe(true);
   });
 });
+
+// A variable under a former name counts here as at the start (ADR 0055).
+describe('loadTokenCommandConfig and renamed variables', () => {
+  const table = [
+    {
+      old: 'ECCLIUM_BEARER_TOKENS_FILE',
+      current: 'ECCLIUM_HTTP_TOKENS_FILE',
+      until: '0.1',
+    },
+  ] as const;
+
+  it('takes the file under its former name and refuses both names together', () => {
+    expect(
+      loadTokenCommandConfig({
+        environment: { ECCLIUM_BEARER_TOKENS_FILE: tokensPath },
+        renamedVariables: table,
+      }),
+    ).toEqual({ ok: true, config: { httpTokensFile: tokensPath } });
+    const both = loadTokenCommandConfig({
+      environment: {
+        ECCLIUM_BEARER_TOKENS_FILE: tokensPath,
+        ECCLIUM_HTTP_TOKENS_FILE: tokensPath,
+      },
+      renamedVariables: table,
+    });
+    expect(problemsOf(both)).toEqual([
+      ['renamed_variable_conflict', 'ECCLIUM_HTTP_TOKENS_FILE'],
+    ]);
+    // Counter-check: without the table the former name is unknown.
+    expect(
+      problemsOf(
+        loadTokenCommandConfig({
+          environment: { ECCLIUM_BEARER_TOKENS_FILE: tokensPath },
+        }),
+      ),
+    ).toContainEqual(['unknown_variable', 'ECCLIUM_BEARER_TOKENS_FILE']);
+  });
+});

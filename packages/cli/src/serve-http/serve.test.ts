@@ -389,6 +389,51 @@ describe('ecclium serve-http', () => {
     await expect(session.run).resolves.toBe(exitCodes.interrupted);
   });
 
+  it('counts with the limits and the trusted proxies of the configuration', async () => {
+    const session = setup({
+      environment: {
+        ECCLIUM_TRUSTED_PROXIES: '127.0.0.0/8',
+        ECCLIUM_HTTP_REQUESTS_PER_MINUTE: '2',
+        ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE: '1',
+      },
+    });
+    const app = await session.bound;
+    expect(session.listened[0]?.trustedProxies).toHaveLength(1);
+    // Through the proxy on loopback, from two clients it names.
+    const from = (token: string, client: string): Promise<Response> =>
+      app.fetch(
+        new Request(`http://127.0.0.1:8765${mcpPath}`, {
+          method: 'POST',
+          headers: {
+            host: '127.0.0.1:8765',
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            'mcp-protocol-version': '2025-11-25',
+            authorization: `Bearer ${token}`,
+            'x-forwarded-for': client,
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' }),
+        }),
+        { localPort: 8765, remoteAddress: '127.0.0.1' },
+      );
+    const stranger = createBearerToken();
+    expect((await from(stranger, '198.51.100.7')).status).toBe(401);
+    expect((await from(stranger, '198.51.100.7')).status).toBe(429);
+    expect((await from(stranger, '198.51.100.8')).status).toBe(401);
+    // A valid token passes from the client over its limit, twice a minute.
+    expect((await from(reader, '198.51.100.7')).status).toBe(200);
+    expect((await from(reader, '198.51.100.7')).status).toBe(200);
+    expect((await from(reader, '198.51.100.7')).status).toBe(429);
+    expect(session.logLines().map((line) => line['event'])).toEqual(
+      expect.arrayContaining([
+        'http_sign_ins_limited',
+        'http_requests_limited',
+      ]),
+    );
+    session.signal('SIGTERM');
+    await expect(session.run).resolves.toBe(exitCodes.terminated);
+  });
+
   it('takes the address, the port and the allowed hosts of the configuration', async () => {
     const session = setup({
       environment: {

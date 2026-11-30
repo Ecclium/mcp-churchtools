@@ -191,6 +191,7 @@ const httpTokensFile = quote('ECCLIUM_HTTP_TOKENS_FILE');
 const httpAddress = quote('ECCLIUM_HTTP_ADDRESS');
 const httpPort = quote('ECCLIUM_HTTP_PORT');
 const allowedHosts = quote('ECCLIUM_ALLOWED_HOSTS');
+const trustedProxies = quote('ECCLIUM_TRUSTED_PROXIES');
 const egressProxy = quote('ECCLIUM_EGRESS_PROXY');
 const egress = quote('ECCLIUM_EGRESS');
 const allowLan = quote('ECCLIUM_EGRESS_ALLOW_LAN');
@@ -495,6 +496,14 @@ const problems: Readonly<
         ? 'Schreiben Sie den Namen in Grossbuchstaben.'
         : `Schreiben Sie den Namen genau als ${name}.`,
     ),
+  // A variable under its former name and its current one: neither value
+  // wins silently (ADR 0055).
+  renamed_variable_conflict: (name) =>
+    message(
+      `${name ?? 'Eine Variable'} ist unter dem neuen und unter dem alten Namen gesetzt.`,
+      'Der alte Name gilt nur noch eine Minor-Version lang. Ecclium weiss nicht, welcher der beiden Werte gemeint ist.',
+      'Entfernen Sie die Variable mit dem alten Namen. Welcher es ist, steht im Abschnitt «Umbenannte Variablen» von ‹docs/configuration.md›.',
+    ),
   // Refused whatever its value, so that no configuration loses its search
   // tools without a word (ADR 0062).
   search_tools_replaced: (name = quote('ECCLIUM_SEARCH_TOOLS')) =>
@@ -663,6 +672,14 @@ const problems: Readonly<
       `Die Liste in ${name} ist keine gültige Liste von Hosts.`,
       'Jeder Eintrag ist ein Name oder eine IP-Adresse in eindeutiger Schreibweise, mit oder ohne Port, ohne Schema und ohne Pfad. Der Server vergleicht ‹Host› und ‹Origin› jeder Anfrage genau mit diesen Einträgen.',
       'Trennen Sie die Einträge mit Kommas, etwa ‹mcp.example.org› oder ‹mcp.example.org:8443, 127.0.0.1:8765›, ohne leeren Eintrag und ohne ‹https://›.',
+    ),
+  // The ranges of the trusted proxies of the rate limit (ADR 0073). The
+  // report names neither the entry nor its place.
+  trusted_proxies_invalid: (name = trustedProxies) =>
+    message(
+      `Die Liste in ${name} ist keine gültige Liste von Adressen und Bereichen.`,
+      'Jeder Eintrag ist eine IP-Adresse oder ein Bereich in eindeutiger Schreibweise, etwa ‹10.0.0.0/8› oder ‹fd00::/8›, ohne Klammern und ohne Port, und nach der Länge des Bereichs ist kein Bit gesetzt. Ein Bereich ist höchstens so weit wie ‹10.0.0.0/8› bei IPv4 und ‹fc00::/7› bei IPv6, sonst könnte jeder Client darin seine Adresse selbst wählen. Höchstens 32 Einträge.',
+      'Nennen Sie die Adresse Ihres Reverse-Proxys oder das Netz, aus dem er verbindet, mit Kommas getrennt, etwa ‹10.0.0.0/8›.',
     ),
   http_address_needs_allowed_hosts: (name = httpAddress) =>
     message(
@@ -1851,6 +1868,20 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
     `${allowLan} ist gesetzt, aber der Runner läuft ohne Proxy, weil ${egress} auf ‹off› steht.`,
     `Die Ziele im lokalen Netz wirken nur über die Liste, die ‹ecclium init egress› für den Proxy erzeugt. Ohne Proxy bewirken sie nichts.`,
     `Setzen Sie ${egressProxy} und entfernen Sie ${egress}, oder entfernen Sie ${allowLan}.`,
+  ),
+  // The report of `ecclium config check` names each variable with its
+  // former name (ADR 0055).
+  variable_renamed: message(
+    'Mindestens eine Variable ist noch unter ihrem alten Namen gesetzt.',
+    'Ecclium übernimmt den Wert für den neuen Namen. Der alte Name gilt nur noch bis zur nächsten Minor-Version.',
+    'Prüfen Sie mit ‹ecclium config check›, welche Variable es ist, und setzen Sie sie unter ihrem neuen Namen.',
+  ),
+  // Behind a reverse proxy without the list, every client counts as the
+  // address of the proxy for the rate limit (ADR 0073).
+  http_no_trusted_proxies: message(
+    `Der Server über HTTP bindet ausserhalb von Loopback, aber ${trustedProxies} ist nicht gesetzt.`,
+    'Das Rate-Limit zählt Fehlversuche je Adresse eines Clients. Läuft der Server hinter einem Reverse-Proxy, sieht er nur dessen Adresse, und die Fehlversuche aller Clients zählen zusammen. Ein gültiges Token geht trotzdem durch.',
+    `Setzen Sie ${trustedProxies} auf die Adresse Ihres Reverse-Proxys, etwa ‹10.0.0.0/8› für das Netz, aus dem er verbindet. Erreichen Clients den Server direkt, können Sie die Meldung übergehen.`,
   ),
   // One text for every setting, which the report of the loader does not
   // name: a value of such a variable can hold a user and a password.

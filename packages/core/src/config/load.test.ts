@@ -454,6 +454,36 @@ const load = (
     stateDirFiles: folders,
   });
 
+/** A table with one renamed variable, for tests of the loader. */
+const renamedTable = Object.freeze([
+  Object.freeze({
+    old: 'ECCLIUM_LOGLEVEL',
+    current: 'ECCLIUM_LOG_LEVEL' as const,
+    until: '0.1',
+  }),
+]);
+
+/** Loads with a table of renamed variables instead of the one of the core. */
+const withRenamed = (
+  environment: Environment,
+  transport: Transport = 'stdio',
+  table: unknown = renamedTable,
+): ConfigResult =>
+  loadConfig({
+    environment:
+      transport === 'http'
+        ? {
+            ECCLIUM_STATE_DIR: stateDirPath,
+            ECCLIUM_HTTP_TOKENS_FILE: httpTokensPath,
+            ...environment,
+          }
+        : environment,
+    transport,
+    tokenFiles: memoryFiles().fs,
+    stateDirFiles: memoryFolder().fs,
+    renamedVariables: table as never,
+  });
+
 /** A good configuration with a folder of state. */
 const withStateDir = (
   value: string,
@@ -629,6 +659,9 @@ describe('loadConfig with a good configuration', () => {
       egressAllowLan: [],
       httpAddress: '127.0.0.1',
       httpPort: 8765,
+      trustedProxies: [],
+      httpRequestsPerMinute: 120,
+      httpFailedSignInsPerMinute: 10,
       stdioSubject: 'local-stdio',
       logLevel: 'info',
     });
@@ -747,6 +780,19 @@ describe('loadConfig with a good configuration', () => {
         { kind: 'integer', value: 8765 },
       ],
       ['allowedHosts', 'ECCLIUM_ALLOWED_HOSTS', 'unset', { kind: 'none' }],
+      ['trustedProxies', 'ECCLIUM_TRUSTED_PROXIES', 'unset', { kind: 'none' }],
+      [
+        'httpRequestsPerMinute',
+        'ECCLIUM_HTTP_REQUESTS_PER_MINUTE',
+        'default',
+        { kind: 'integer', value: 120 },
+      ],
+      [
+        'httpFailedSignInsPerMinute',
+        'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
+        'default',
+        { kind: 'integer', value: 10 },
+      ],
       [
         'stdioSubject',
         'ECCLIUM_STDIO_SUBJECT',
@@ -4044,6 +4090,25 @@ describe('loadConfig and its problems', () => {
     http_port_invalid: () => load({ ...valid(), ECCLIUM_HTTP_PORT: '0' }),
     allowed_hosts_invalid: () =>
       load({ ...valid(), ECCLIUM_ALLOWED_HOSTS: '127.1' }),
+    renamed_variable_conflict: () =>
+      withRenamed({
+        ...valid(),
+        ECCLIUM_LOGLEVEL: 'debug',
+        ECCLIUM_LOG_LEVEL: 'info',
+      }),
+    variable_renamed: () =>
+      withRenamed({ ...valid(), ECCLIUM_LOGLEVEL: 'debug' }),
+    trusted_proxies_invalid: () =>
+      load({ ...valid(), ECCLIUM_TRUSTED_PROXIES: '0.0.0.0/0' }),
+    http_no_trusted_proxies: () =>
+      load(
+        {
+          ...valid(),
+          ECCLIUM_HTTP_ADDRESS: '0.0.0.0',
+          ECCLIUM_ALLOWED_HOSTS: 'mcp.example.org',
+        },
+        'http',
+      ),
     http_address_needs_allowed_hosts: () =>
       load({ ...valid(), ECCLIUM_HTTP_ADDRESS: '0.0.0.0' }, 'http'),
     http_state_dir_required: () =>
@@ -5918,16 +5983,223 @@ describe('loadConfig and the settings of the server over HTTP', () => {
     expect(setting(load(valid()), 'httpTokensFile')?.origin).toBe('unset');
   });
 
-  it('refuses the three variables for the runner', () => {
+  it('refuses the variables of the server over HTTP for the runner', () => {
     for (const [name, value] of [
       ['ECCLIUM_HTTP_ADDRESS', '127.0.0.1'],
       ['ECCLIUM_HTTP_PORT', '8765'],
       ['ECCLIUM_ALLOWED_HOSTS', 'mcp.example.org'],
+      ['ECCLIUM_TRUSTED_PROXIES', '10.0.0.0/8'],
+      ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '120'],
+      ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '10'],
     ] as const) {
       expect(
         problems(asRunner({ extra: { [name]: value } })),
         name,
       ).toContainEqual(['runner_stdio_only', name]);
     }
+  });
+
+  // The rate limit (ADR 0073): the trusted proxies and the two limits,
+  // checked on every start and used only over HTTP.
+  it('takes the trusted proxies and the limits, over http and over stdio', () => {
+    for (const transport of ['stdio', 'http'] as const) {
+      const result = load(
+        {
+          ...valid(),
+          ECCLIUM_TRUSTED_PROXIES:
+            ' 10.0.0.0/8, fd00::/8,10.0.0.0/8, 192.0.2.10',
+          ECCLIUM_HTTP_REQUESTS_PER_MINUTE: '600',
+          ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE: '5',
+        },
+        transport,
+      );
+      expect(problems(result), transport).toEqual([]);
+      if (!result.ok) return;
+      expect(result.config.trustedProxies.map((range) => range.prefix)).toEqual(
+        [8, 8, 32],
+      );
+      expect(Object.isFrozen(result.config.trustedProxies)).toBe(true);
+      expect(result.config.httpRequestsPerMinute).toBe(600);
+      expect(result.config.httpFailedSignInsPerMinute).toBe(5);
+      expect(setting(result, 'trustedProxies')).toMatchObject({
+        origin: 'environment',
+        shown: {
+          kind: 'ranges',
+          values: ['10.0.0.0/8', 'fd00::/8', '192.0.2.10/32'],
+        },
+      });
+      expect(setting(result, 'httpRequestsPerMinute')).toMatchObject({
+        origin: 'environment',
+        shown: { kind: 'integer', value: 600 },
+      });
+    }
+  });
+
+  it('refuses wrong proxies and limits without repeating them, also over stdio', () => {
+    const overStdio = load({
+      ...valid(),
+      ECCLIUM_TRUSTED_PROXIES: '0.0.0.0/0',
+      ECCLIUM_HTTP_REQUESTS_PER_MINUTE: '0',
+      ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE: '1001',
+    });
+    expect(problems(overStdio)).toEqual([
+      ['trusted_proxies_invalid', 'ECCLIUM_TRUSTED_PROXIES'],
+      ['invalid_integer', 'ECCLIUM_HTTP_REQUESTS_PER_MINUTE'],
+      ['invalid_integer', 'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE'],
+    ]);
+    const result = load(
+      {
+        ...valid(),
+        ECCLIUM_TRUSTED_PROXIES: '10.0.0.0/8, 192.0.2.77/24',
+        ECCLIUM_HTTP_REQUESTS_PER_MINUTE: '10001',
+        ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE: '0',
+      },
+      'http',
+    );
+    expect(problems(result)).toEqual([
+      ['trusted_proxies_invalid', 'ECCLIUM_TRUSTED_PROXIES'],
+      ['invalid_integer', 'ECCLIUM_HTTP_REQUESTS_PER_MINUTE'],
+      ['invalid_integer', 'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE'],
+    ]);
+    for (const key of [
+      'trustedProxies',
+      'httpRequestsPerMinute',
+      'httpFailedSignInsPerMinute',
+    ] as const) {
+      expect(setting(result, key)?.origin, key).toBe('invalid');
+    }
+    const text = JSON.stringify(result.report);
+    expect(text).not.toContain('192.0.2.77');
+    expect(text).not.toContain('10001');
+  });
+
+  it('warns over http beyond loopback without trusted proxies, and only then', () => {
+    const beyond = {
+      ...valid(),
+      ECCLIUM_HTTP_ADDRESS: '0.0.0.0',
+      ECCLIUM_ALLOWED_HOSTS: 'mcp.example.org',
+    };
+    const warned = load(beyond, 'http');
+    expect(warned.ok).toBe(true);
+    expect(warned.report.warnings).toContain('http_no_trusted_proxies');
+    // Counter-checks: with a list, on loopback and over stdio no warning.
+    for (const result of [
+      load({ ...beyond, ECCLIUM_TRUSTED_PROXIES: '10.0.0.0/8' }, 'http'),
+      load(valid(), 'http'),
+      load({ ...valid(), ECCLIUM_HTTP_ADDRESS: '::1' }, 'http'),
+      load(beyond),
+    ]) {
+      expect(result.report.warnings).not.toContain('http_no_trusted_proxies');
+    }
+  });
+});
+
+// A variable under its former name (ADR 0055): the table of the core is
+// empty, so these tests hand the loader one row of their own.
+describe('loadConfig and renamed variables', () => {
+  it('takes the value of the former name for the current one, with a warning and the former name in the report', () => {
+    const result = withRenamed({ ...valid(), ECCLIUM_LOGLEVEL: 'debug' });
+    expect(problems(result)).toEqual([]);
+    if (!result.ok) return;
+    expect(result.config.logLevel).toBe('debug');
+    expect(result.report.warnings).toContain('variable_renamed');
+    expect(setting(result, 'logLevel')).toMatchObject({
+      variable: 'ECCLIUM_LOG_LEVEL',
+      origin: 'environment',
+      renamedFrom: 'ECCLIUM_LOGLEVEL',
+    });
+    // Only the renamed setting names a former name.
+    expect(
+      result.report.settings.filter((entry) => entry.renamedFrom !== undefined),
+    ).toHaveLength(1);
+  });
+
+  it('counts a former name outside the table as an unknown variable', () => {
+    // Counter-check: the table of the core, which is empty.
+    const result = load({ ...valid(), ECCLIUM_LOGLEVEL: 'debug' });
+    expect(problems(result)).toEqual([
+      ['unknown_variable', 'ECCLIUM_LOGLEVEL'],
+    ]);
+    expect(result.report.warnings).not.toContain('variable_renamed');
+  });
+
+  it('refuses the former and the current name set together', () => {
+    const result = withRenamed({
+      ...valid(),
+      ECCLIUM_LOGLEVEL: 'debug',
+      ECCLIUM_LOG_LEVEL: 'info',
+    });
+    expect(result.ok).toBe(false);
+    expect(problems(result)).toEqual([
+      ['renamed_variable_conflict', 'ECCLIUM_LOG_LEVEL'],
+    ]);
+    expect(result.report.warnings).not.toContain('variable_renamed');
+  });
+
+  it('refuses two former names of one variable set together', () => {
+    const table = [
+      ...renamedTable,
+      { old: 'ECCLIUM_LOGGING', current: 'ECCLIUM_LOG_LEVEL', until: '0.1' },
+    ];
+    const both = withRenamed(
+      { ...valid(), ECCLIUM_LOGLEVEL: 'debug', ECCLIUM_LOGGING: 'warn' },
+      'stdio',
+      table,
+    );
+    expect(both.ok).toBe(false);
+    expect(problems(both)).toEqual([
+      ['renamed_variable_conflict', 'ECCLIUM_LOG_LEVEL'],
+    ]);
+    // Counter-check: one of the two alone is taken.
+    const one = withRenamed(
+      { ...valid(), ECCLIUM_LOGGING: 'warn' },
+      'stdio',
+      table,
+    );
+    expect(one.ok && one.config.logLevel).toBe('warn');
+  });
+
+  it('wants the former name in capitals, like any other', () => {
+    expect(
+      problems(withRenamed({ ...valid(), ecclium_loglevel: 'debug' })),
+    ).toEqual([['miscased_variable', 'ECCLIUM_LOGLEVEL']]);
+  });
+
+  it('checks the value under the rules of the current name', () => {
+    const result = withRenamed({ ...valid(), ECCLIUM_LOGLEVEL: 'loud' });
+    expect(problems(result)).toEqual([['invalid_choice', 'ECCLIUM_LOG_LEVEL']]);
+    const table = [
+      {
+        old: 'ECCLIUM_SUBJECT',
+        current: 'ECCLIUM_STDIO_SUBJECT',
+        until: '0.1',
+      },
+    ];
+    expect(
+      problems(
+        withRenamed(
+          { ...valid(), ECCLIUM_SUBJECT: 'local-stdio' },
+          'http',
+          table,
+        ),
+      ),
+    ).toEqual([['stdio_only', 'ECCLIUM_STDIO_SUBJECT']]);
+  });
+
+  it.each([
+    ['no array', {}],
+    ['a row that is no object', ['ECCLIUM_X']],
+    ['a row without a current name', [{ old: 'ECCLIUM_X', until: '0.1' }]],
+    [
+      'a former name without the prefix',
+      [{ old: 'LOGLEVEL', current: 'ECCLIUM_LOG_LEVEL', until: '0.1' }],
+    ],
+    [
+      'an unknown current name',
+      [{ old: 'ECCLIUM_X', current: 'ECCLIUM_Y', until: '0.1' }],
+    ],
+    ['no version', [{ old: 'ECCLIUM_X', current: 'ECCLIUM_LOG_LEVEL' }]],
+  ])('refuses a table with %s', (_name, table) => {
+    expect(() => withRenamed(valid(), 'stdio', table)).toThrow(TypeError);
   });
 });

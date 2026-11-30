@@ -7,6 +7,7 @@ import {
   createBearerToken,
   createToolCatalog,
   hashBearerToken,
+  parseTrustedProxies,
   serializeBearerTokens,
   type SignInRefusal,
   signInRefusals,
@@ -37,6 +38,7 @@ import { maxHttpBodyDepth, nestsTooDeep } from './body.js';
 import {
   type AllowedHost,
   createHttpApp,
+  createHttpRateLimits,
   type HttpApp,
   type HttpAppOptions,
   type HttpConnection,
@@ -188,6 +190,13 @@ const setup = (overrides: Partial<HttpAppOptions> = {}) => {
     readOnly: true,
     logger: recordingLogger(events),
     version: '0.0.0',
+    // Limits no test of the place reaches by chance; the tests of the
+    // rate limit hand their own (ADR 0073).
+    rateLimits: createHttpRateLimits({
+      requestsPerMinute: 10_000,
+      failedSignInsPerMinute: 1_000,
+      clock: { now: () => 0 },
+    }),
     ...overrides,
   });
   open.push(app);
@@ -1325,5 +1334,377 @@ describe('a stream of one message', () => {
       headers: { 'content-type': 'application/json' },
     });
     expect(await asJsonWhenSingle(plain)).toBe(plain);
+  });
+});
+
+// The rate limit (ADR 0073): failed sign-ins per address of a client,
+// requests per principal, 429 with Retry-After before the body is read,
+// and a valid token that passes also from an address over its limit.
+describe('the rate limit of the server over HTTP', () => {
+  // The app with its own counters and a clock the test moves.
+  const limited = (
+    {
+      requests = 120,
+      failures = 10,
+      maxKeys,
+    }: {
+      readonly requests?: number;
+      readonly failures?: number;
+      readonly maxKeys?: number;
+    } = {},
+    more: Partial<HttpAppOptions> = {},
+  ) => {
+    const time = { now: 0 };
+    const built = setup({
+      rateLimits: createHttpRateLimits({
+        requestsPerMinute: requests,
+        failedSignInsPerMinute: failures,
+        clock: { now: () => time.now },
+        ...(maxKeys === undefined ? {} : { maxKeys }),
+      }),
+      ...more,
+    });
+    return { ...built, time };
+  };
+
+  // A list of tools of the 2026 era from an address of a client, with a
+  // body that records whether anyone read it.
+  const from = async (
+    app: HttpApp,
+    remoteAddress: string | undefined,
+    headers: Readonly<Record<string, string>> = {},
+  ): Promise<{ readonly response: Response; readonly read: boolean }> => {
+    const seen = { read: false };
+    const text = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/list',
+      params: { _meta: envelope },
+    });
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => {
+          seen.read = true;
+          controller.enqueue(new TextEncoder().encode(text));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const response = await app.fetch(
+      new Request(`${origin}${mcpPath}`, {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:8787',
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          authorization: `Bearer ${tokenA}`,
+          'mcp-protocol-version': '2026-07-28',
+          'mcp-method': 'tools/list',
+          ...headers,
+        },
+        body,
+        duplex: 'half',
+      }),
+      remoteAddress === undefined
+        ? connection
+        : { ...connection, remoteAddress },
+    );
+    return { response, read: seen.read };
+  };
+  const wrong = { authorization: 'Bearer wrong' };
+  const statuses = async (
+    app: HttpApp,
+    remoteAddress: string | undefined,
+    times: number,
+    headers: Readonly<Record<string, string>> = wrong,
+  ): Promise<number[]> => {
+    const seen: number[] = [];
+    for (let count = 0; count < times; count += 1) {
+      seen.push((await from(app, remoteAddress, headers)).response.status);
+    }
+    return seen;
+  };
+
+  it('answers the eleventh failed sign-in of an address with 429 and Retry-After, before the body', async () => {
+    const { app, events, time } = limited();
+    expect(await statuses(app, '192.0.2.1', 10)).toEqual(
+      new Array<number>(10).fill(401),
+    );
+    time.now = 500;
+    const { response, read } = await from(app, '192.0.2.1', wrong);
+    expect(response.status).toBe(429);
+    expect(read).toBe(false);
+    expect(response.headers.get('retry-after')).toBe('60');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('www-authenticate')).toBeNull();
+    expect(await json(response)).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: {
+        code: -32000,
+        message:
+          'Too many failed sign-ins came from this address. Wait the seconds in Retry-After before the next one.',
+      },
+    });
+    // One line when the address goes over, none for each refusal beyond.
+    expect(await statuses(app, '192.0.2.1', 3)).toEqual([429, 429, 429]);
+    expect(events.map((event) => event.event)).toEqual([
+      ...new Array<string>(10).fill('http_auth_refused'),
+      'http_sign_ins_limited',
+    ]);
+    expect(JSON.stringify(events)).not.toContain('192.0.2');
+    // A new window a minute after the first failure.
+    time.now = 60_000;
+    expect(await statuses(app, '192.0.2.1', 1)).toEqual([401]);
+  });
+
+  it('lets a valid token through from an address over its limit', async () => {
+    const { app, calls } = limited({ failures: 1 });
+    expect(await statuses(app, '192.0.2.1', 2)).toEqual([401, 429]);
+    const valid = await from(app, '192.0.2.1');
+    expect(valid.response.status).toBe(200);
+    // Counter-check of the unread body in the other tests: a request that
+    // passes is read.
+    expect(valid.read).toBe(true);
+    expect(at(await json(valid.response), 'result', 'tools')).toBeDefined();
+    expect(calls).toEqual([]);
+    // Counter-check: the address stays over its limit for wrong tokens.
+    expect(await statuses(app, '192.0.2.1', 1)).toEqual([429]);
+  });
+
+  it('counts no request without a token, with another scheme or refused for a fault of the server', async () => {
+    const byHeader: Readonly<Record<string, SignInRefusal>> = {
+      'Bearer file': 'tokens_file',
+      'Bearer fault': 'failed',
+      'Basic x': 'scheme',
+    };
+    const { app, events } = limited(
+      { failures: 1 },
+      {
+        authenticate: (request) => {
+          const header = request.headers.get('authorization');
+          return Promise.resolve(
+            refusedFor(
+              header === null || header === ''
+                ? 'missing'
+                : (byHeader[header] ?? 'unknown'),
+            ),
+          );
+        },
+      },
+    );
+    for (const authorization of Object.keys(byHeader)) {
+      expect(
+        await statuses(app, '192.0.2.1', 3, { authorization }),
+        authorization,
+      ).toEqual([401, 401, 401]);
+    }
+    expect(await statuses(app, '192.0.2.1', 3, { authorization: '' })).toEqual([
+      401, 401, 401,
+    ]);
+    // Counter-check: a token the server could check counts at once.
+    expect(await statuses(app, '192.0.2.1', 2)).toEqual([401, 429]);
+    // And the faults of the server stay 401 from an address over its limit.
+    expect(
+      await statuses(app, '192.0.2.1', 1, { authorization: 'Bearer file' }),
+    ).toEqual([401]);
+    expect(events.at(-1)).toEqual({
+      level: 'warn',
+      event: 'http_auth_refused',
+      fields: { reason: 'tokens_file' },
+    });
+  });
+
+  it('counts each address for itself, an IPv6 address by its /64 and IPv4 in IPv6 as IPv4', async () => {
+    const { app } = limited({ failures: 1 });
+    expect(await statuses(app, '192.0.2.1', 1)).toEqual([401]);
+    expect(await statuses(app, '192.0.2.2', 1)).toEqual([401]);
+    expect(await statuses(app, '192.0.2.1', 1)).toEqual([429]);
+    expect(await statuses(app, '::ffff:192.0.2.2', 1)).toEqual([429]);
+    expect(await statuses(app, '2001:db8:1:2::1', 1)).toEqual([401]);
+    expect(await statuses(app, '2001:db8:1:2::2', 1)).toEqual([429]);
+    expect(await statuses(app, '2001:db8:1:3::1', 1)).toEqual([401]);
+  });
+
+  it('counts requests whose connection gave no address under one key', async () => {
+    const { app } = limited({ failures: 1 });
+    expect(await statuses(app, undefined, 2)).toEqual([401, 429]);
+    expect(await statuses(app, '192.0.2.1', 1)).toEqual([401]);
+  });
+
+  it('believes X-Forwarded-For only from a trusted proxy', async () => {
+    const parsed = parseTrustedProxies('192.0.2.0/28');
+    if (!parsed.ok) throw new Error('no ranges');
+    const { app } = limited({ failures: 1 }, { trustedProxies: parsed.ranges });
+    const via = (client: string): Readonly<Record<string, string>> => ({
+      ...wrong,
+      'x-forwarded-for': client,
+    });
+    // From the trusted proxy, each client counts for itself.
+    expect(await statuses(app, '192.0.2.2', 1, via('198.51.100.7'))).toEqual([
+      401,
+    ]);
+    expect(await statuses(app, '192.0.2.2', 1, via('198.51.100.8'))).toEqual([
+      401,
+    ]);
+    expect(
+      await statuses(app, '192.0.2.3', 1, via('203.0.113.1, 198.51.100.7')),
+    ).toEqual([429]);
+    // From any other socket the header counts for nothing.
+    expect(await statuses(app, '192.0.2.99', 1, via('198.51.100.20'))).toEqual([
+      401,
+    ]);
+    expect(await statuses(app, '192.0.2.99', 1, via('198.51.100.21'))).toEqual([
+      429,
+    ]);
+  });
+
+  it('refuses the request over the limit of a principal with 429, before the body', async () => {
+    const { app, events, time } = limited({ requests: 2 });
+    expect((await from(app, '192.0.2.1')).response.status).toBe(200);
+    expect((await from(app, '192.0.2.2')).response.status).toBe(200);
+    time.now = 30_000;
+    const over = await from(app, '192.0.2.1');
+    expect(over.response.status).toBe(429);
+    expect(over.read).toBe(false);
+    expect(over.response.headers.get('retry-after')).toBe('30');
+    expect(at(await json(over.response), 'error', 'message')).toBe(
+      'This sign-in sent too many requests. Wait the seconds in Retry-After before the next one.',
+    );
+    expect((await from(app, '192.0.2.1')).response.status).toBe(429);
+    expect(events.map((event) => event.event)).toEqual([
+      'http_requests_limited',
+    ]);
+    // Another principal counts for itself.
+    expect(
+      (await from(app, '192.0.2.1', { authorization: `Bearer ${tokenB}` }))
+        .response.status,
+    ).toBe(200);
+    time.now = 60_000;
+    expect((await from(app, '192.0.2.1')).response.status).toBe(200);
+  });
+
+  it('counts every request of a principal, also one the handler refuses', async () => {
+    const { app } = limited({ requests: 1 });
+    const get = await send(app, undefined, { method: 'GET' });
+    expect(get.status).toBe(405);
+    expect((await from(app, '192.0.2.1')).response.status).toBe(429);
+  });
+
+  it('writes one line per window of a shared counter', async () => {
+    const { app, events, time } = limited({ failures: 5, maxKeys: 1 });
+    const count = (event: string): number =>
+      events.filter((entry) => entry.event === event).length;
+    await statuses(app, '192.0.2.1', 1);
+    await statuses(app, '192.0.2.2', 1);
+    await statuses(app, '192.0.2.3', 1);
+    expect(count('http_sign_in_addresses_full')).toBe(1);
+    await from(app, '192.0.2.1');
+    await from(app, '192.0.2.1', { authorization: `Bearer ${tokenB}` });
+    await from(app, '192.0.2.1', { authorization: `Bearer ${tokenB}` });
+    expect(count('http_principals_full')).toBe(1);
+    // In the next window the shared counter opens and tells again.
+    time.now = 60_000;
+    await statuses(app, '192.0.2.4', 1);
+    await statuses(app, '192.0.2.5', 1);
+    expect(count('http_sign_in_addresses_full')).toBe(2);
+    expect(JSON.stringify(events)).not.toContain('person-id');
+  });
+
+  it('reads neither Forwarded nor X-Real-IP, also from a trusted proxy', async () => {
+    const parsed = parseTrustedProxies('192.0.2.0/28');
+    if (!parsed.ok) throw new Error('no ranges');
+    const { app } = limited({ failures: 1 }, { trustedProxies: parsed.ranges });
+    const statusFrom = async (client: string): Promise<number> =>
+      (
+        await from(app, '192.0.2.2', {
+          ...wrong,
+          forwarded: `for=${client}`,
+          'x-real-ip': client,
+        })
+      ).response.status;
+    expect(await statusFrom('198.51.100.7')).toBe(401);
+    expect(await statusFrom('198.51.100.8')).toBe(429);
+  });
+
+  it('counts the requests of one subject together, whatever its token', async () => {
+    const { app } = limited(
+      { requests: 1 },
+      {
+        authenticate: (request) =>
+          Promise.resolve(
+            request.headers.get('authorization') === 'Bearer wrong'
+              ? refusedFor('unknown')
+              : signedIn(identityA),
+          ),
+      },
+    );
+    expect(
+      (await from(app, '192.0.2.1', { authorization: 'Bearer one' })).response
+        .status,
+    ).toBe(200);
+    expect(
+      (await from(app, '192.0.2.1', { authorization: 'Bearer two' })).response
+        .status,
+    ).toBe(429);
+  });
+
+  it('counts no failed sign-in for a principal over its limit', async () => {
+    const { app } = limited({ requests: 1, failures: 1 });
+    expect((await from(app, '192.0.2.1')).response.status).toBe(200);
+    expect((await from(app, '192.0.2.1')).response.status).toBe(429);
+    expect((await from(app, '192.0.2.1')).response.status).toBe(429);
+    // The address has no failed sign-in yet: the first wrong token is 401.
+    expect(await statuses(app, '192.0.2.1', 2)).toEqual([401, 429]);
+  });
+
+  it('keeps its own copy of the trusted proxies', async () => {
+    const parsed = parseTrustedProxies('192.0.2.0/28');
+    if (!parsed.ok) throw new Error('no ranges');
+    const given = [...parsed.ranges];
+    const { app } = limited({ failures: 1 }, { trustedProxies: given });
+    given.length = 0;
+    const via = (client: string): Readonly<Record<string, string>> => ({
+      ...wrong,
+      'x-forwarded-for': client,
+    });
+    expect(await statuses(app, '192.0.2.2', 1, via('198.51.100.7'))).toEqual([
+      401,
+    ]);
+    expect(await statuses(app, '192.0.2.2', 1, via('198.51.100.8'))).toEqual([
+      401,
+    ]);
+  });
+
+  it('cannot be built without its counters or with ranges of another form', () => {
+    const options = {
+      catalog,
+      authenticate: () => Promise.resolve(refusedFor('missing')),
+    };
+    for (const rateLimits of [undefined, {}, { countRequest: () => 0 }]) {
+      expect(() =>
+        createHttpApp({ ...options, rateLimits } as unknown as HttpAppOptions),
+      ).toThrow('The server over HTTP needs the counters of its rate limit.');
+    }
+    const rateLimits = createHttpRateLimits({
+      requestsPerMinute: 1,
+      failedSignInsPerMinute: 1,
+      clock: { now: () => 0 },
+    });
+    for (const trustedProxies of [
+      'proxy',
+      [{ address: { version: 4, bytes: [0, 0, 0, 0] }, prefix: 0 }],
+    ]) {
+      expect(() =>
+        createHttpApp({
+          ...options,
+          rateLimits,
+          trustedProxies,
+        } as unknown as HttpAppOptions),
+      ).toThrow(
+        'The trusted proxies must be ranges read with parseTrustedProxies.',
+      );
+    }
   });
 });

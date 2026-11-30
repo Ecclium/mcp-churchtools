@@ -360,6 +360,14 @@ export const logEvents = Object.freeze({
   // A refused sign-in names its reason from the fixed list, never a value
   // of the request (ADR 0074).
   http_auth_refused: entry('warn', 'reason'),
+  // The rate limit (ADR 0073): once per key and window of a minute, when
+  // a principal or an address goes over its limit, and once per window
+  // when the shared counter takes new keys. No address and no name of a
+  // token.
+  http_requests_limited: entry('warn'),
+  http_sign_ins_limited: entry('warn'),
+  http_sign_in_addresses_full: entry('warn'),
+  http_principals_full: entry('warn'),
   // A write tool called with a sign-in that may only read: 403 after the
   // handler, whose call the audit holds (ADR 0074).
   http_scope_refused: entry('warn'),

@@ -28,9 +28,11 @@ import type {
 } from '@ecclium/mcp-churchtools-plugin-api';
 import {
   type HttpListener,
+  type HttpRateLimits,
   listenHttp,
   maxHttpBodyBytes,
   maxHttpHeaderBytes,
+  type RateCount,
 } from '@ecclium/mcp-churchtools-server/http';
 import {
   createChurchToolsDouble,
@@ -142,6 +144,22 @@ const pipeline: ToolPipeline = {
 };
 
 let server: HttpListener;
+// The keys the rate limit counts, so that a test sees which address of a
+// client the bridge handed the application (ADR 0073). It never limits.
+const countedAddresses: string[] = [];
+const notLimited: RateCount = Object.freeze({
+  limited: false,
+  retryAfterSeconds: 1,
+  firstOver: false,
+  sharedOpened: false,
+});
+const recordingLimits: HttpRateLimits = Object.freeze({
+  countRequest: () => notLimited,
+  countFailedSignIn: (address: string) => {
+    countedAddresses.push(address);
+    return notLimited;
+  },
+});
 const stderr = vi.spyOn(process.stderr, 'write');
 const consoleCalls = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
   (level) => vi.spyOn(console, level),
@@ -170,6 +188,7 @@ beforeAll(async () => {
     readOnly: true,
     logger,
     version: '0.0.0',
+    rateLimits: recordingLimits,
     port: 0,
     limits: {
       headersMs: 300,
@@ -384,6 +403,7 @@ describe('the server over HTTP on 127.0.0.1', () => {
   });
 
   it('answers 401 without a sign-in before the body has arrived', async () => {
+    countedAddresses.length = 0;
     const client = await open();
     client.write(
       `POST /mcp HTTP/1.1\r\nHost: ${host()}\r\nContent-Type: application/json\r\nContent-Length: 500000\r\n\r\n{`,
@@ -392,10 +412,26 @@ describe('the server over HTTP on 127.0.0.1', () => {
     client.end();
     expect(answer?.status).toBe(401);
     // The challenge of the sign-in passes the bridge (ADR 0074).
+    // Without a token nothing counts against the address.
+    expect(countedAddresses).toEqual([]);
     expect(answer?.headers).toContainEqual([
       'www-authenticate',
       'Bearer realm="ecclium"',
     ]);
+  });
+
+  it('hands the application the address of the client of the socket', async () => {
+    countedAddresses.length = 0;
+    const client = await open();
+    client.write(
+      `POST /mcp HTTP/1.1\r\nHost: ${host()}\r\nAuthorization: Bearer not-a-token\r\nX-Forwarded-For: 198.51.100.7\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}`,
+    );
+    const answer = await client.answer();
+    client.end();
+    expect(answer?.status).toBe(401);
+    // The failed sign-in counts against the address of the socket; the
+    // header counts for nothing without a trusted proxy.
+    expect(countedAddresses).toEqual(['127.0.0.1']);
   });
 
   it('answers OPTIONS without a header for CORS, with and without a sign-in', async () => {

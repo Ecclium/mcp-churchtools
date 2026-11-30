@@ -74,6 +74,7 @@ import type {
   TenantId,
 } from '@ecclium/mcp-churchtools-plugin-api';
 import {
+  createHttpRateLimits,
   HttpBindError,
   type HttpBindReason,
   type HttpListener,
@@ -631,6 +632,15 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
       ...(config.allowedHosts === undefined
         ? {}
         : { allowedHosts: config.allowedHosts }),
+      // The counters of the rate limit, once per process, with the clock
+      // of the start, and the proxies whose X-Forwarded-For counts (ADR
+      // 0073). A restart resets them.
+      rateLimits: createHttpRateLimits({
+        requestsPerMinute: config.httpRequestsPerMinute,
+        failedSignInsPerMinute: config.httpFailedSignInsPerMinute,
+        clock,
+      }),
+      trustedProxies: config.trustedProxies,
     });
   } catch (error) {
     const bind = bindOf(error);

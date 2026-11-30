@@ -58,6 +58,11 @@ import {
 } from './state-dir.js';
 import { readTokenFile, type TokenFileSystem } from './token-file.js';
 import {
+  formatIpAddress,
+  type IpRange,
+  parseTrustedProxies,
+} from './trusted-proxies.js';
+import {
   debugVariableName,
   defaultHttpWriteConfirmation,
   environmentProxyOption,
@@ -66,6 +71,8 @@ import {
   nodeOptionsVariableName,
   type PlainVariableName,
   readAllowLanList,
+  type RenamedVariable,
+  renamedVariables,
   readToolsetList,
   recommendedRetentionMonths,
   reservedStdioSubjects,
@@ -292,6 +299,23 @@ export interface EccliumConfig {
    * (ADR 0073).
    */
   readonly allowedHosts: readonly AllowedHost[] | undefined;
+  /**
+   * The ranges of the proxies whose `X-Forwarded-For` the rate limit of the
+   * server over HTTP reads, in the order given without repeats, empty when
+   * the variable is not set: then only the address of the socket counts
+   * (ADR 0073).
+   */
+  readonly trustedProxies: readonly IpRange[];
+  /**
+   * The requests per minute and principal of the server over HTTP, 1 to
+   * 10'000, 120 by default (ADR 0073).
+   */
+  readonly httpRequestsPerMinute: number;
+  /**
+   * The failed sign-ins per minute and address of a client of the server
+   * over HTTP, 1 to 1'000, 10 by default (ADR 0073).
+   */
+  readonly httpFailedSignInsPerMinute: number;
   readonly stdioSubject: string;
   readonly logLevel: LogLevel;
 }
@@ -329,6 +353,9 @@ export type SettingKey =
   | 'httpAddress'
   | 'httpPort'
   | 'allowedHosts'
+  | 'trustedProxies'
+  | 'httpRequestsPerMinute'
+  | 'httpFailedSignInsPerMinute'
   | 'stdioSubject'
   | 'logLevel';
 
@@ -368,6 +395,11 @@ export type ShownValue =
         readonly port: string;
       }[];
     }
+  /**
+   * The ranges of the trusted proxies, each as `address/prefix` in the
+   * canonical form of the grammar.
+   */
+  | { readonly kind: 'ranges'; readonly values: readonly string[] }
   | { readonly kind: 'hidden' }
   | { readonly kind: 'none' };
 
@@ -383,6 +415,11 @@ export interface SettingReport {
    */
   readonly origin: ValueOrigin | 'unset' | 'missing' | 'invalid';
   readonly shown: ShownValue;
+  /**
+   * The former name under which the value was set, when the variable was
+   * renamed and the old name still holds (ADR 0055).
+   */
+  readonly renamedFrom?: string;
 }
 
 /** One problem in the report. */
@@ -455,6 +492,11 @@ export interface ConfigSources {
    * tests.
    */
   readonly stateDirFiles?: StateDirFileSystem;
+  /**
+   * The table of renamed variables, only for tests; the one of the core,
+   * {@link renamedVariables}, when absent.
+   */
+  readonly renamedVariables?: readonly RenamedVariable[];
 }
 
 /** The most problems a report lists. */
@@ -616,6 +658,7 @@ const unknownRank = replacedRank + 1;
 /** What a name with the prefix is: a known variable or a problem. */
 type SortedName =
   | { readonly kind: 'known'; readonly name: VariableName }
+  | { readonly kind: 'renamed'; readonly row: RenamedVariable }
   | {
       readonly kind: 'problem';
       readonly code: ConfigProblemCode;
@@ -626,7 +669,10 @@ type SortedName =
 // Names are sorted out before any value is looked at, so a name that is
 // wrong never has its value checked. Shared by both loaders, so that the
 // commands for the audit refuse the same names as the start.
-const sortName = (key: string): SortedName => {
+const sortName = (
+  key: string,
+  renamed: readonly RenamedVariable[] = renamedVariables,
+): SortedName => {
   const upper = asciiUpper(key);
   const known = (variableNames as readonly string[]).indexOf(upper);
   const problem = (
@@ -648,10 +694,78 @@ const sortName = (key: string): SortedName => {
     return problem('miscased_variable', known, upper);
   }
   if (known >= 0) return { kind: 'known', name: upper as VariableName };
+  // A former name counts for the current one while it holds (ADR 0055),
+  // in the same spelling rules as a known name.
+  const row = renamed.find((entry) => entry.old === upper);
+  if (row !== undefined) {
+    return key === upper
+      ? { kind: 'renamed', row }
+      : problem('miscased_variable', variableNames.indexOf(row.current), upper);
+  }
   return reportableNamePattern.test(key)
     ? problem('unknown_variable', unknownRank, key)
     : problem('unknown_variable', unknownRank + 1);
 };
+
+/**
+ * A value set under a former name, by the current name, and whether a
+ * second former name of the same variable was set as well.
+ */
+type FromOld = Map<
+  VariableName,
+  { readonly old: string; readonly value: string; readonly twice: boolean }
+>;
+
+// Notes a value under a former name. Two former names of one variable
+// count as a conflict, like a former and the current name.
+const noteOld = (
+  fromOld: FromOld,
+  row: RenamedVariable,
+  value: string,
+): void => {
+  fromOld.set(row.current, {
+    old: row.old,
+    value,
+    twice: fromOld.has(row.current),
+  });
+};
+
+// The variables set under a former name (ADR 0055): each counts for its
+// current name, unless that or a second former name is set as well, which
+// is a problem, so that no value wins silently. Gives the former name of
+// each one taken.
+const takeRenamed = (
+  given: Map<VariableName, string>,
+  fromOld: FromOld,
+  conflict: (name: VariableName) => void,
+): ReadonlyMap<VariableName, string> => {
+  const taken = new Map<VariableName, string>();
+  for (const [current, { old, value, twice }] of fromOld) {
+    if (twice || given.has(current)) {
+      conflict(current);
+      continue;
+    }
+    given.set(current, value);
+    taken.set(current, old);
+  }
+  return taken;
+};
+
+// Whether a value is a table of renamed variables a test may hand the
+// loader: each row a former name in the form of a reported name, a
+// current name and a version.
+const isRenamedTable = (value: unknown): value is readonly RenamedVariable[] =>
+  Array.isArray(value) &&
+  value.every((row: unknown) => {
+    if (!isRecord(row)) return false;
+    const { old, current, until } = row as Readonly<Record<string, unknown>>;
+    return (
+      typeof old === 'string' &&
+      reportableNamePattern.test(old) &&
+      (variableNames as readonly unknown[]).includes(current) &&
+      typeof until === 'string'
+    );
+  });
 
 // The toolsets with tools that give results only with their line in the
 // audit file, because they hold special data or name persons: persons, and
@@ -722,7 +836,9 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   const execArgv = ownData(sources, 'execArgv');
   const tokenFiles = ownData(sources, 'tokenFiles');
   const stateDirFiles = ownData(sources, 'stateDirFiles');
+  const renamedTable = ownData(sources, 'renamedVariables') ?? renamedVariables;
   if (!isRecord(environment)) throw new TypeError(invalidSources);
+  if (!isRenamedTable(renamedTable)) throw new TypeError(invalidSources);
   if (tokenFiles !== undefined && !isRecord(tokenFiles)) {
     throw new TypeError(invalidSources);
   }
@@ -761,6 +877,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   // The snapshot. Only names with the prefix and the variables of Node.js
   // listed above are read at all; the values of others are never touched.
   const given = new Map<VariableName, string>();
+  const fromOld: FromOld = new Map();
   const inNodeOptions = new Set<string>();
   // The variables of debug output of the library for YAML that are set,
   // each in capitals, for the file of the policy below.
@@ -811,8 +928,9 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       if (isSet(value)) trustStoreExtended = true;
       continue;
     }
-    const sorted = sortName(key);
+    const sorted = sortName(key, renamedTable);
     if (sorted.kind === 'known') given.set(sorted.name, value);
+    else if (sorted.kind === 'renamed') noteOld(fromOld, sorted.row, value);
     else add(sorted.code, sorted.rank, sorted.variable);
   }
 
@@ -870,13 +988,28 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
 
   const warnings = new Set<ConfigWarningCode>();
   const settings: SettingReport[] = [];
+  // A variable under a former name counts for its current one, with a
+  // warning and the former name beside its setting (ADR 0055).
+  const renamedFrom = takeRenamed(given, fromOld, (name) => {
+    report('renamed_variable_conflict', name);
+  });
+  if (renamedFrom.size > 0) warnings.add('variable_renamed');
   const setting = (
     key: SettingKey,
     variable: VariableName,
     origin: SettingReport['origin'],
     shown: ShownValue,
   ): void => {
-    settings.push(record({ key, variable, origin, shown }));
+    const old = renamedFrom.get(variable);
+    settings.push(
+      record({
+        key,
+        variable,
+        origin,
+        shown,
+        ...(old === undefined ? {} : { renamedFrom: old }),
+      }),
+    );
   };
 
   // A boolean or a choice. The value kept is the entry of the table, not
@@ -2257,6 +2390,98 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     report('http_address_needs_allowed_hosts', addressName);
   }
 
+  // The rate limit of the server over HTTP (ADR 0073): the proxies whose
+  // X-Forwarded-For counts and the two limits. Every start checks their
+  // form, only the start over HTTP uses them, and the runner refuses them
+  // through their rows. A refused list names the place of its entry in no
+  // report, only that the list is wrong.
+  const proxiesName = 'ECCLIUM_TRUSTED_PROXIES';
+  const proxiesRead = read(row(proxiesName));
+  let trustedProxies: readonly IpRange[] = Object.freeze([]);
+  let proxiesValid = proxiesRead.state !== 'invalid';
+  if (proxiesRead.state === 'unset') {
+    setting('trustedProxies', proxiesName, 'unset', shownNone);
+  } else if (proxiesRead.state === 'invalid') {
+    setting('trustedProxies', proxiesName, 'invalid', shownNone);
+  } else {
+    const parsed = fitsVariable(proxiesName, proxiesRead.value)
+      ? parseTrustedProxies(proxiesRead.value)
+      : undefined;
+    if (parsed?.ok === true) {
+      trustedProxies = parsed.ranges;
+      setting(
+        'trustedProxies',
+        proxiesName,
+        'environment',
+        record({
+          kind: 'ranges',
+          values: Object.freeze(
+            parsed.ranges.map(
+              (range) =>
+                `${formatIpAddress(range.address)}/${String(range.prefix)}`,
+            ),
+          ),
+        }),
+      );
+    } else {
+      proxiesValid = false;
+      report('trusted_proxies_invalid', proxiesName);
+      setting('trustedProxies', proxiesName, 'invalid', shownNone);
+    }
+  }
+  // Behind a reverse proxy without this list, every client counts as the
+  // address of the proxy. A server beyond loopback is usually behind one,
+  // so the start says so, without stopping: a server reached directly
+  // needs no list.
+  if (
+    transport === 'http' &&
+    httpAddress !== undefined &&
+    !loopbackBindAddresses.includes(httpAddress.value) &&
+    proxiesRead.state === 'unset'
+  ) {
+    warnings.add('http_no_trusted_proxies');
+  }
+
+  // The limits: digits only, checked sign by sign, no value turns them
+  // off. The value kept is the number.
+  const limitOf = (
+    name:
+      | 'ECCLIUM_HTTP_REQUESTS_PER_MINUTE'
+      | 'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
+    key: 'httpRequestsPerMinute' | 'httpFailedSignInsPerMinute',
+  ): { readonly value: number; readonly origin: ValueOrigin } | undefined => {
+    const variable = row(name);
+    const limitRead = read(variable);
+    let limit:
+      { readonly value: number; readonly origin: ValueOrigin } | undefined;
+    if (limitRead.state === 'unset') {
+      limit = { value: Number(variable.defaultValue), origin: 'default' };
+    } else if (limitRead.state === 'set') {
+      if (fitsVariable(name, limitRead.value)) {
+        limit = { value: Number(limitRead.value), origin: 'environment' };
+      } else {
+        report('invalid_integer', name);
+      }
+    }
+    setting(
+      key,
+      name,
+      limit === undefined ? 'invalid' : limit.origin,
+      limit === undefined
+        ? shownNone
+        : record({ kind: 'integer', value: limit.value }),
+    );
+    return limit;
+  };
+  const httpRequests = limitOf(
+    'ECCLIUM_HTTP_REQUESTS_PER_MINUTE',
+    'httpRequestsPerMinute',
+  );
+  const httpFailedSignIns = limitOf(
+    'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
+    'httpFailedSignInsPerMinute',
+  );
+
   // The subject must fit the pattern, and the placeholder of the audit is
   // refused although it fits.
   const subjectName = 'ECCLIUM_STDIO_SUBJECT';
@@ -2334,6 +2559,9 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     httpAddress === undefined ||
     httpPort === undefined ||
     !hostsValid ||
+    !proxiesValid ||
+    httpRequests === undefined ||
+    httpFailedSignIns === undefined ||
     subject === undefined ||
     logLevel === undefined
   ) {
@@ -2376,6 +2604,9 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       httpAddress: httpAddress.value,
       httpPort: httpPort.value,
       allowedHosts,
+      trustedProxies,
+      httpRequestsPerMinute: httpRequests.value,
+      httpFailedSignInsPerMinute: httpFailedSignIns.value,
       stdioSubject: subject.value,
       logLevel: logLevel.value as LogLevel,
     }),
@@ -2411,6 +2642,11 @@ export interface AuditConfigSources {
   readonly environment: Readonly<Record<string, string | undefined>>;
   /** The file functions for the folder of state, only for tests. */
   readonly stateDirFiles?: StateDirFileSystem;
+  /**
+   * The table of renamed variables, only for tests; the one of the core
+   * when absent.
+   */
+  readonly renamedVariables?: readonly RenamedVariable[];
 }
 
 /**
@@ -2440,10 +2676,12 @@ export function loadAuditConfig(
   if (!isRecord(sources)) throw new TypeError(invalidSources);
   const environment = ownData(sources, 'environment');
   const stateDirFiles = ownData(sources, 'stateDirFiles');
+  const renamedTable = ownData(sources, 'renamedVariables') ?? renamedVariables;
   if (!isRecord(environment)) throw new TypeError(invalidSources);
   if (stateDirFiles !== undefined && !isRecord(stateDirFiles)) {
     throw new TypeError(invalidSources);
   }
+  if (!isRenamedTable(renamedTable)) throw new TypeError(invalidSources);
 
   const ranked: Ranked[] = [];
   const add = (
@@ -2462,6 +2700,7 @@ export function loadAuditConfig(
   };
 
   const given = new Map<VariableName, string>();
+  const fromOld: FromOld = new Map();
   for (const key of Object.keys(environment)) {
     if (asciiUpper(key.slice(0, variablePrefix.length)) !== variablePrefix) {
       continue;
@@ -2469,10 +2708,14 @@ export function loadAuditConfig(
     const value = ownData(environment, key);
     if (value === undefined) continue;
     if (typeof value !== 'string') throw new TypeError(invalidSources);
-    const sorted = sortName(key);
+    const sorted = sortName(key, renamedTable);
     if (sorted.kind === 'known') given.set(sorted.name, value);
+    else if (sorted.kind === 'renamed') noteOld(fromOld, sorted.row, value);
     else add(sorted.code, sorted.rank, sorted.variable);
   }
+  takeRenamed(given, fromOld, (name) => {
+    report('renamed_variable_conflict', name);
+  });
 
   const read = (variable: Variable): Read => {
     const value = given.get(variable.name);
@@ -2570,6 +2813,11 @@ export interface TokenCommandConfigSources {
   readonly environment: Readonly<Record<string, string | undefined>>;
   /** The file functions for the folder of state, only for tests. */
   readonly stateDirFiles?: StateDirFileSystem;
+  /**
+   * The table of renamed variables, only for tests; the one of the core
+   * when absent.
+   */
+  readonly renamedVariables?: readonly RenamedVariable[];
 }
 
 /**
@@ -2599,10 +2847,12 @@ export function loadTokenCommandConfig(
   if (!isRecord(sources)) throw new TypeError(invalidSources);
   const environment = ownData(sources, 'environment');
   const stateDirFiles = ownData(sources, 'stateDirFiles');
+  const renamedTable = ownData(sources, 'renamedVariables') ?? renamedVariables;
   if (!isRecord(environment)) throw new TypeError(invalidSources);
   if (stateDirFiles !== undefined && !isRecord(stateDirFiles)) {
     throw new TypeError(invalidSources);
   }
+  if (!isRenamedTable(renamedTable)) throw new TypeError(invalidSources);
 
   const ranked: Ranked[] = [];
   const add = (
@@ -2621,6 +2871,7 @@ export function loadTokenCommandConfig(
   };
 
   const given = new Map<VariableName, string>();
+  const fromOld: FromOld = new Map();
   for (const key of Object.keys(environment)) {
     if (asciiUpper(key.slice(0, variablePrefix.length)) !== variablePrefix) {
       continue;
@@ -2628,10 +2879,14 @@ export function loadTokenCommandConfig(
     const value = ownData(environment, key);
     if (value === undefined) continue;
     if (typeof value !== 'string') throw new TypeError(invalidSources);
-    const sorted = sortName(key);
+    const sorted = sortName(key, renamedTable);
     if (sorted.kind === 'known') given.set(sorted.name, value);
+    else if (sorted.kind === 'renamed') noteOld(fromOld, sorted.row, value);
     else add(sorted.code, sorted.rank, sorted.variable);
   }
+  takeRenamed(given, fromOld, (name) => {
+    report('renamed_variable_conflict', name);
+  });
 
   // The folder of state is optional: with it `list` names the last use of
   // each token, which the server keeps there (ADR 0074).

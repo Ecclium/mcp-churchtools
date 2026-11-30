@@ -343,6 +343,14 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'Eine Anfrage über HTTP kam mit einem `Origin`, den der Server nicht annimmt. Sie erhielt 403, bevor die Anmeldung geprüft wurde.',
     http_auth_refused:
       'Eine Anfrage über HTTP kam ohne gültige Anmeldung. Sie erhielt 401, bevor ihr Körper gelesen wurde. `reason` nennt den Grund: ohne Kopfzeile `Authorization` (`missing`), mit einem anderen Verfahren als `Bearer` (`scheme`), ein Token in falscher Form (`form`) oder mit falscher Prüfsumme (`checksum`), unbekannt oder widerrufen (`unknown`), abgelaufen (`expired`), noch nicht gültig (`not_yet_valid`), die Datei der Tokens fehlt, ist nicht lesbar oder ungültig (`tokens_file`, `ecclium token list` nennt das Problem), oder die Prüfung selbst scheiterte (`failed`). Der Client erhält bei jedem Grund dieselbe Antwort.',
+    http_requests_limited:
+      'Ein Token schickte in einem Fenster von 60 Sekunden mehr Anfragen über HTTP, als `ECCLIUM_HTTP_REQUESTS_PER_MINUTE` erlaubt, voreingestellt 120. Die Anfrage und jede weitere bis zum Ende des Fensters erhielt 429 mit `Retry-After`, bevor ihr Körper gelesen wurde. Die Zeile steht einmal je Token und Fenster und nennt das Token nicht.',
+    http_sign_ins_limited:
+      'Von einer Adresse kamen in einem Fenster von 60 Sekunden mehr gescheiterte Anmeldungen, als `ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE` erlaubt, voreingestellt 10. Jeder weitere Fehlversuch bis zum Ende des Fensters erhielt 429 mit `Retry-After` statt 401 und schreibt keine Zeile `http_auth_refused`; ein gültiges Token geht weiter durch. Als Adresse zählt die der Verbindung, hinter einem Proxy aus `ECCLIUM_TRUSTED_PROXIES` die aus `X-Forwarded-For`, bei IPv6 das ganze `/64`. Die Zeile steht einmal je Adresse und Fenster und nennt die Adresse nicht.',
+    http_sign_in_addresses_full:
+      "Gescheiterte Anmeldungen kamen in einer Minute von mehr als 10'000 Adressen. Jede weitere Adresse zählt bis zum Ende des Fensters in einem gemeinsamen Zähler mit derselben Grenze, damit viele Adressen den Speicher nicht füllen. Die Zeile steht einmal je Fenster des gemeinsamen Zählers.",
+    http_principals_full:
+      "In einer Minute schickten mehr als 10'000 angemeldete Prinzipale Anfragen über HTTP. Jeder weitere zählt bis zum Ende des Fensters in einem gemeinsamen Zähler. Die Zeile steht einmal je Fenster des gemeinsamen Zählers.",
     http_last_use_failed:
       'Der Server konnte den Tag der letzten Verwendung eines Bearer-Tokens nicht im Zustandsordner festhalten, etwa weil der Ordner `quota` fehlt, eine Sperre nicht frei wurde, der Store nicht in fünf Sekunden antwortete oder die Datei `<Mandant>.last-use.json` nicht die Form hat, die Ecclium schreibt. Die Anmeldung gilt trotzdem. Bis die Datei wieder gilt oder entfernt ist, schreibt jede Anmeldung mit einem Token diese Zeile. Die Zeile nennt das Token nicht.',
     http_scope_refused:

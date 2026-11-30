@@ -32,6 +32,10 @@ import {
   maxKillSwitchDirLength,
   maxStateDirLength,
 } from './state-dir.js';
+import {
+  maxTrustedProxiesLength,
+  parseTrustedProxies,
+} from './trusted-proxies.js';
 
 /** The prefix of every variable. The loader recognises it in any case. */
 export const variablePrefix = 'ECCLIUM_';
@@ -70,6 +74,9 @@ export const variableNames = Object.freeze([
   'ECCLIUM_HTTP_ADDRESS',
   'ECCLIUM_HTTP_PORT',
   'ECCLIUM_ALLOWED_HOSTS',
+  'ECCLIUM_TRUSTED_PROXIES',
+  'ECCLIUM_HTTP_REQUESTS_PER_MINUTE',
+  'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
   'ECCLIUM_STDIO_SUBJECT',
   'ECCLIUM_LOG_LEVEL',
 ] as const);
@@ -103,6 +110,78 @@ export const plainVariableNames: readonly PlainVariableName[] = Object.freeze(
  * search tools without a word.
  */
 export const searchToolsVariableName = 'ECCLIUM_SEARCH_TOOLS';
+
+/**
+ * A variable under a former name (ADR 0055): the loader takes the value of
+ * the old name for the current one, with a warning, until the old name has
+ * held for one minor version. Changelog and the reference of the
+ * configuration name each renaming.
+ */
+export interface RenamedVariable {
+  /** The former name, in capitals, with the prefix. */
+  readonly old: string;
+  /** The name the variable has now. */
+  readonly current: VariableName;
+  /**
+   * The last minor version in which the old name holds, as
+   * `major.minor`, such as `0.3`.
+   */
+  readonly until: string;
+}
+
+/**
+ * The renamed variables, frozen. No variable has been renamed so far; a
+ * test fails once the version of the package lies past a row, so that a
+ * row does not stay longer than its minor version.
+ */
+export const renamedVariables: readonly RenamedVariable[] = Object.freeze(
+  [] as RenamedVariable[],
+);
+
+// Major and minor of a version such as `0.3.1` or `0.3`, digits only.
+const majorMinorOf = (
+  version: string,
+): readonly [number, number] | undefined => {
+  if (typeof version !== 'string') return undefined;
+  const [major, minor] = version.split(/[.+-]/, 2);
+  const isNumber = (part: string | undefined): part is string => {
+    if (part === undefined || part.length < 1 || part.length > 6) {
+      return false;
+    }
+    for (let index = 0; index < part.length; index += 1) {
+      const code = part.charCodeAt(index);
+      if (code < 0x30 || code > 0x39) return false;
+    }
+    return true;
+  };
+  return isNumber(major) && isNumber(minor)
+    ? [Number(major), Number(minor)]
+    : undefined;
+};
+
+/**
+ * Tells whether the old name of a renamed variable still holds in a
+ * version of the package: until its minor version, and no longer after.
+ *
+ * @param row - A row of {@link renamedVariables}.
+ * @param version - The version of the package, such as `0.3.1`.
+ * @returns Whether the old name holds; false for a version or a row that
+ *   cannot be read.
+ * @example
+ * ```ts
+ * renamedVariableHolds({ old: 'ECCLIUM_X', current: 'ECCLIUM_LOG_LEVEL', until: '0.3' }, '0.3.4'); // true
+ * renamedVariableHolds({ old: 'ECCLIUM_X', current: 'ECCLIUM_LOG_LEVEL', until: '0.3' }, '0.4.0'); // false
+ * ```
+ */
+export function renamedVariableHolds(
+  row: RenamedVariable,
+  version: string,
+): boolean {
+  const given = majorMinorOf(version);
+  const until = majorMinorOf(row.until);
+  if (given === undefined || until === undefined) return false;
+  return given[0] < until[0] || (given[0] === until[0] && given[1] <= until[1]);
+}
 
 /**
  * Variables without the prefix with which a shell, Node.js or undici
@@ -244,7 +323,8 @@ export type VariableKind =
   | 'subject'
   | 'zone'
   | 'address'
-  | 'hosts';
+  | 'hosts'
+  | 'ranges';
 
 /** The range of the requests per minute to ChurchTools (ADR 0057). */
 export const requestsPerMinuteRange = Object.freeze({ min: 1, max: 500 });
@@ -319,6 +399,87 @@ export function isHttpPort(value: string): boolean {
     number = number * 10 + (code - 0x30);
   }
   return number >= httpPortRange.min && number <= httpPortRange.max;
+}
+
+/**
+ * The range of the requests per minute and principal of the server over
+ * HTTP (ADR 0073). There is no value that turns the limit off.
+ */
+export const httpRequestsPerMinuteRange = Object.freeze({
+  min: 1,
+  max: 10_000,
+});
+
+/** The requests per minute and principal when the variable is not set. */
+export const defaultHttpRequestsPerMinute = 120;
+
+/**
+ * The range of the failed sign-ins per minute and address of the server
+ * over HTTP (ADR 0073). There is no value that turns the limit off.
+ */
+export const failedSignInsPerMinuteRange = Object.freeze({
+  min: 1,
+  max: 1_000,
+});
+
+/** The failed sign-ins per minute and address when the variable is not set. */
+export const defaultFailedSignInsPerMinute = 10;
+
+// A whole number in a range: digits only, no leading zero, at most as
+// many digits as the highest value. Checked sign by sign, like the port.
+const isWholeNumberIn = (
+  value: string,
+  range: { readonly min: number; readonly max: number },
+): boolean => {
+  if (
+    typeof value !== 'string' ||
+    value.length < 1 ||
+    value.length > String(range.max).length
+  ) {
+    return false;
+  }
+  let number = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x30 || code > 0x39) return false;
+    if (index === 0 && code === 0x30) return false;
+    number = number * 10 + (code - 0x30);
+  }
+  return number >= range.min && number <= range.max;
+};
+
+/**
+ * Tells whether a value is a whole number of requests per minute and
+ * principal of the server over HTTP, within
+ * {@link httpRequestsPerMinuteRange}.
+ *
+ * @param value - The value as given.
+ * @returns Whether it fits.
+ * @example
+ * ```ts
+ * isHttpRequestsPerMinute('120'); // true
+ * isHttpRequestsPerMinute('0'); // false
+ * ```
+ */
+export function isHttpRequestsPerMinute(value: string): boolean {
+  return isWholeNumberIn(value, httpRequestsPerMinuteRange);
+}
+
+/**
+ * Tells whether a value is a whole number of failed sign-ins per minute
+ * and address of the server over HTTP, within
+ * {@link failedSignInsPerMinuteRange}.
+ *
+ * @param value - The value as given.
+ * @returns Whether it fits.
+ * @example
+ * ```ts
+ * isFailedSignInsPerMinute('10'); // true
+ * isFailedSignInsPerMinute('010'); // false
+ * ```
+ */
+export function isFailedSignInsPerMinute(value: string): boolean {
+  return isWholeNumberIn(value, failedSignInsPerMinuteRange);
 }
 
 /**
@@ -952,6 +1113,41 @@ export const variables: readonly Variable[] = Object.freeze([
     stdioOnly: false,
     runner: false,
   }),
+  // The rate limit of the server over HTTP (ADR 0073): the proxies whose
+  // X-Forwarded-For counts, none by default, and the limits per principal
+  // and per address of a client. Like the address and the port, a start
+  // over stdio checks their form alone, and the runner never serves over
+  // HTTP.
+  row({
+    name: 'ECCLIUM_TRUSTED_PROXIES',
+    kind: 'ranges',
+    maxLength: maxTrustedProxiesLength,
+    choices: [],
+    defaultValue: undefined,
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
+    name: 'ECCLIUM_HTTP_REQUESTS_PER_MINUTE',
+    kind: 'integer',
+    maxLength: String(httpRequestsPerMinuteRange.max).length,
+    choices: [],
+    defaultValue: String(defaultHttpRequestsPerMinute),
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
+    name: 'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
+    kind: 'integer',
+    maxLength: String(failedSignInsPerMinuteRange.max).length,
+    choices: [],
+    defaultValue: String(defaultFailedSignInsPerMinute),
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
   row({
     name: 'ECCLIUM_STDIO_SUBJECT',
     kind: 'subject',
@@ -1125,6 +1321,18 @@ export const variableSchemas: Readonly<
     .string()
     .max(maxAllowedHostsLength)
     .refine((value) => parseAllowedHosts(value).ok),
+  ECCLIUM_TRUSTED_PROXIES: z
+    .string()
+    .max(maxTrustedProxiesLength)
+    .refine((value) => parseTrustedProxies(value).ok),
+  ECCLIUM_HTTP_REQUESTS_PER_MINUTE: z
+    .string()
+    .max(String(httpRequestsPerMinuteRange.max).length)
+    .refine((value) => isHttpRequestsPerMinute(value)),
+  ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE: z
+    .string()
+    .max(String(failedSignInsPerMinuteRange.max).length)
+    .refine((value) => isFailedSignInsPerMinute(value)),
   ECCLIUM_STDIO_SUBJECT: z.string().max(32).regex(stdioSubjectPattern),
   ECCLIUM_LOG_LEVEL: choiceOf('ECCLIUM_LOG_LEVEL'),
 });
@@ -1177,6 +1385,11 @@ export const environmentSchema = z.strictObject({
   ECCLIUM_HTTP_ADDRESS: variableSchemas.ECCLIUM_HTTP_ADDRESS.optional(),
   ECCLIUM_HTTP_PORT: variableSchemas.ECCLIUM_HTTP_PORT.optional(),
   ECCLIUM_ALLOWED_HOSTS: variableSchemas.ECCLIUM_ALLOWED_HOSTS.optional(),
+  ECCLIUM_TRUSTED_PROXIES: variableSchemas.ECCLIUM_TRUSTED_PROXIES.optional(),
+  ECCLIUM_HTTP_REQUESTS_PER_MINUTE:
+    variableSchemas.ECCLIUM_HTTP_REQUESTS_PER_MINUTE.optional(),
+  ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE:
+    variableSchemas.ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE.optional(),
   ECCLIUM_STDIO_SUBJECT: variableSchemas.ECCLIUM_STDIO_SUBJECT.optional(),
   ECCLIUM_LOG_LEVEL: variableSchemas.ECCLIUM_LOG_LEVEL.optional(),
 });

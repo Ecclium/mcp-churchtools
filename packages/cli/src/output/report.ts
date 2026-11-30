@@ -84,6 +84,9 @@ const labels: Readonly<Record<SettingKey, string>> = Object.freeze({
   httpAddress: 'Adresse über HTTP',
   httpPort: 'Port über HTTP',
   allowedHosts: 'Erlaubte Hosts',
+  trustedProxies: 'Vertraute Proxys',
+  httpRequestsPerMinute: 'Anfragen je Token',
+  httpFailedSignInsPerMinute: 'Fehlversuche je IP',
   stdioSubject: 'Subjekt über stdio',
   logLevel: 'Stufe des Logs',
 });
@@ -117,6 +120,12 @@ const loopbackHostNames: readonly string[] = Object.freeze([
   'localhost',
   '127.0.0.1',
   '[::1]',
+]);
+// The ranges of loopback, as the report of the loader writes them.
+const loopbackRanges: readonly string[] = Object.freeze([
+  '127.0.0.0/8',
+  '127.0.0.1/32',
+  '::1/128',
 ]);
 
 type Hidden =
@@ -203,6 +212,8 @@ const valueOf = (setting: SettingReport, showValues: boolean): Value => {
         return { text: 'keine Datei' };
       case 'allowedHosts':
         return { text: 'nur Loopback' };
+      case 'trustedProxies':
+        return { text: 'keine, nur die Adresse der Verbindung' };
       default:
         throw new TypeError(inconsistent);
     }
@@ -314,6 +325,22 @@ const valueOf = (setting: SettingReport, showValues: boolean): Value => {
         ? { text }
         : { text, hides: 'host' };
     }
+    case 'ranges': {
+      // A range can name the network of an installation; its prefix names
+      // nothing, and loopback names no machine (ADR 0073).
+      const visible = (range: string): boolean =>
+        showValues || loopbackRanges.includes(range);
+      const text = shown.values
+        .map((range) =>
+          quote(
+            visible(range)
+              ? range
+              : `${masked}${range.slice(range.lastIndexOf('/'))}`,
+          ),
+        )
+        .join(', ');
+      return shown.values.every(visible) ? { text } : { text, hides: 'host' };
+    }
     case 'hidden':
       return { text: 'verborgen' };
     case 'none':
@@ -327,7 +354,10 @@ const originOf = (setting: SettingReport): string => {
     case 'default':
       return 'Voreinstellung';
     case 'environment':
-      return `aus ${variable}`;
+      // A value under a former name names both (ADR 0055).
+      return setting.renamedFrom === undefined
+        ? `aus ${variable}`
+        : `aus ${quote(setting.renamedFrom)}, alter Name von ${variable}`;
     case 'file':
       return `aus der Datei in ${variable}, Eigentümer und Dateirechte geprüft`;
     case 'unset':

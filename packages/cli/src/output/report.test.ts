@@ -193,6 +193,12 @@ describe('renderConfigReport', () => {
         'Erlaubte Hosts',
         'nur Loopback (‹ECCLIUM_ALLOWED_HOSTS› ist nicht gesetzt)',
       ),
+      row(
+        'Vertraute Proxys',
+        'keine, nur die Adresse der Verbindung (‹ECCLIUM_TRUSTED_PROXIES› ist nicht gesetzt)',
+      ),
+      row('Anfragen je Token', '120 (Voreinstellung)'),
+      row('Fehlversuche je IP', '10 (Voreinstellung)'),
       row('Subjekt über stdio', '‹local-stdio› (Voreinstellung)'),
       row('Stufe des Logs', '‹info› (Voreinstellung)'),
       hostNote,
@@ -1254,6 +1260,77 @@ describe('the settings of the server over HTTP in the report', () => {
       row(
         'Erlaubte Hosts',
         '‹mcp.example.org:8443›, ‹localhost:8443›, ‹[::1]› (aus ‹ECCLIUM_ALLOWED_HOSTS›)',
+      ),
+    );
+  });
+
+  it('names the former name of a renamed variable beside its setting', () => {
+    const result = loadConfig({
+      environment: { ...minimal(), ECCLIUM_LOGLEVEL: 'debug' },
+      transport: 'stdio',
+      tokenFiles: goodFile().files,
+      stateDirFiles: folder(),
+      renamedVariables: [
+        { old: 'ECCLIUM_LOGLEVEL', current: 'ECCLIUM_LOG_LEVEL', until: '0.1' },
+      ],
+    });
+    const lines = renderConfigReport(result.report, {
+      valid: result.ok,
+      showValues: false,
+    });
+    expect(lines).toContain(
+      row(
+        'Stufe des Logs',
+        '‹debug› (aus ‹ECCLIUM_LOGLEVEL›, alter Name von ‹ECCLIUM_LOG_LEVEL›)',
+      ),
+    );
+    // Counter-check: a variable under its current name names nothing more.
+    expect(render({ ...minimal(), ECCLIUM_LOG_LEVEL: 'debug' })).toContain(
+      row('Stufe des Logs', '‹debug› (aus ‹ECCLIUM_LOG_LEVEL›)'),
+    );
+  });
+
+  it('masks the ranges of trusted proxies but their prefix and loopback, and shows them on request', () => {
+    const environment = {
+      ...minimal(),
+      ECCLIUM_TRUSTED_PROXIES: '10.0.0.0/8, 127.0.0.1, fd00::/8',
+      ECCLIUM_HTTP_REQUESTS_PER_MINUTE: '600',
+      ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE: '5',
+    };
+    const masked = render(environment);
+    expect(masked).toContain(
+      row(
+        'Vertraute Proxys',
+        '‹[verborgen]/8›, ‹127.0.0.1/32›, ‹[verborgen]/8› (aus ‹ECCLIUM_TRUSTED_PROXIES›)',
+      ),
+    );
+    expect(masked.join('\n')).not.toContain('10.0.0.0');
+    expect(masked.join('\n')).not.toContain('fd00');
+    expect(masked).toContain(hostNote);
+    expect(masked).toContain(
+      row('Anfragen je Token', '600 (aus ‹ECCLIUM_HTTP_REQUESTS_PER_MINUTE›)'),
+    );
+    expect(masked).toContain(
+      row(
+        'Fehlversuche je IP',
+        '5 (aus ‹ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE›)',
+      ),
+    );
+    expect(render(environment, true)).toContain(
+      row(
+        'Vertraute Proxys',
+        '‹10.0.0.0/8›, ‹127.0.0.1/32›, ‹fd00::/8› (aus ‹ECCLIUM_TRUSTED_PROXIES›)',
+      ),
+    );
+    // Ranges of loopback name no machine and stay visible.
+    const loopback = render({
+      ...minimal(),
+      ECCLIUM_TRUSTED_PROXIES: '127.0.0.0/8, ::1',
+    });
+    expect(loopback).toContain(
+      row(
+        'Vertraute Proxys',
+        '‹127.0.0.0/8›, ‹::1/128› (aus ‹ECCLIUM_TRUSTED_PROXIES›)',
       ),
     );
   });
