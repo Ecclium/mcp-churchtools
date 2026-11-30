@@ -593,6 +593,49 @@ describe('ecclium audit show', () => {
     );
   });
 
+  it('counts the failed sign-ins of a day in a row of their own, last of the day, in a chain verify finds whole (ADR 0074)', () => {
+    const failedSignIn = (fields: Record<string, unknown>): string =>
+      event({
+        type: 'auth',
+        actor: { kind: 'user', id: 'unauthenticated' },
+        mode: 'interactive',
+        tool: undefined,
+        outcome: 'denied',
+        errorCode: 'auth',
+        authReason: 'unknown',
+        objectRefs: [],
+        durationMs: 0,
+        ...fields,
+      });
+    const authName = fileName(4);
+    const authLines = chained(authName, [
+      failedSignIn({ ts: '2026-10-30T09:00:00.000Z' }),
+      event({ tool: 'ct_wiki_page_get' }),
+      failedSignIn({
+        ts: '2026-10-30T09:05:00.000Z',
+        actor: { kind: 'user', id: 'bearer:claude-code-office' },
+        authReason: 'expired',
+      }),
+    ]);
+    const { stateDir } = makeState({ [authName]: authLines });
+
+    expect(show(stateDir).stdout).toEqual([
+      'Aufrufe je Tag und Tool, Tage in UTC',
+      '30.10.2026',
+      '  ct_wiki_page_get: 1 Aufruf, 1 ausgeführt',
+      '  Abgewiesene Anmeldungen über HTTP: 2',
+      'Gelesen: 1 von 1 Datei, 3 Zeilen im Zeitraum.',
+      'Die Auswertung prüft die Ketten nicht. Das tut ‹ecclium audit verify›.',
+    ]);
+    const result = verify(stateDir, [
+      putLog([anchorLine(authName, authLines)]),
+    ]);
+    expect(result.code).toBe(exitCodes.ok);
+    expect(result.stdout.at(-1)).toBe(
+      'Ergebnis: Die Ketten der Audit-Dateien sind ganz und passen zu den Ankern aus dem Log.',
+    );
+  });
+
   it('names the row and the hit of a run in the texts of the summary', () => {
     expect(renderSummary(summary(), {})).toContain(
       "  Läufe von Routinen: 1'002 Aufrufe, 1'000 ausgeführt, 1 mit Fehler, 1 abgelehnt",

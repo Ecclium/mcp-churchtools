@@ -279,6 +279,7 @@ export {
   type WriteToolSpec,
 } from './write.js';
 export {
+  type AuditAuthReason,
   type AuditEventV1,
   type AuditOutcome,
   type AuditRunResult,

@@ -440,6 +440,7 @@ describe('the catalog of the audit events', () => {
       'approval',
       'run',
       'adoption',
+      'auth',
     ]);
     expect(Object.keys(objectDomainLabels).sort()).toEqual(
       [...objectDomains].sort(),

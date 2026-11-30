@@ -10,7 +10,8 @@
  * again, so that a damaged file never lifts a revoke.
  *
  * Nothing here logs, throws or returns the header, the token or a part of
- * either: a refusal is a reason of the list.
+ * either: a refusal is a reason of the list, and only a refusal for the
+ * days of a token found names its entry, never the token.
  *
  * @packageDocumentation
  */
@@ -24,7 +25,11 @@ import {
 } from '@ecclium/mcp-churchtools-plugin-api';
 
 import type { ConfigFileSystem } from '../config/text-file.js';
-import type { SignInRefusal, SignInResult } from '../identity/refusals.js';
+import type {
+  NamedSignInRefusal,
+  SignInRefusal,
+  SignInResult,
+} from '../identity/refusals.js';
 import { quotaTimeoutMs } from '../quota/budget.js';
 import { defaultTenantId, toTenantId } from '../tenant/tenant-id.js';
 import { readBearerTokensFile } from './file.js';
@@ -120,8 +125,14 @@ export type BearerSignIn = (
 // The scheme of RFC 6750, compared without regard to case (RFC 9110).
 const scheme = 'bearer';
 
-const refuse = (reason: SignInRefusal): SignInResult =>
-  Object.freeze({ __proto__: null, ok: false, reason });
+const refuse = (
+  reason: Exclude<SignInRefusal, NamedSignInRefusal>,
+): SignInResult => Object.freeze({ __proto__: null, ok: false, reason });
+
+// A refusal whose check found the entry of the token names it, so that the
+// audit can name the actor of the failed sign-in (ADR 0074).
+const refuseNamed = (reason: NamedSignInRefusal, name: string): SignInResult =>
+  Object.freeze({ __proto__: null, ok: false, reason, name });
 
 // What a header presents: nothing, another scheme, or the text after the
 // scheme and its spaces. Character by character, without a regular
@@ -202,7 +213,14 @@ export function createBearerSignIn(options: BearerSignInOptions): BearerSignIn {
     const read = readBearerTokensFile(tokensFile, fs);
     if (!read.ok) return { result: refuse('tokens_file') };
     const found = findBearerToken(read.entries, presented.text, today);
-    if (!found.ok) return { result: refuse(found.reason) };
+    if (!found.ok) {
+      return {
+        result:
+          found.reason === 'expired' || found.reason === 'not_yet_valid'
+            ? refuseNamed(found.reason, found.name)
+            : refuse(found.reason),
+      };
+    }
     return {
       today,
       result: Object.freeze({

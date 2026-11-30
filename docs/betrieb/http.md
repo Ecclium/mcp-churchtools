@@ -123,7 +123,6 @@ Die Grenzen der Richtlinie gelten je Akteur, also je Name eines Tokens: `maxPerD
 
 - Nur statische Bearer-Tokens. Den OAuth-Modus, mit dem sich claude.ai und ChatGPT anmelden, bringt ein späterer Schritt dieser Phase.
 - Ein Mandant, `default`, wie über stdio.
-- Fehlversuche stehen mit ihrem Grund im Log als `http_auth_refused`, noch nicht im Audit. Das kommt mit dem nächsten Schritt.
 - Keine Endpunkte `/healthz`, `/readyz` und `/metrics`.
 
 ## Tag der letzten Verwendung
@@ -133,3 +132,16 @@ Nach jeder gelungenen Anmeldung hält der Server den UTC-Tag fest, an dem das To
 ## Audit
 
 Jeder Aufruf eines Tools steht wie über stdio zuerst in der Audit-Datei unter `ECCLIUM_STATE_DIR/audit` und danach als Kopie auf stderr, mit dem Akteur `bearer:<Name>` des Tokens. Frist, Löschung, Kette und Anker gelten wie über stdio, ebenso `ecclium audit verify` und `ecclium audit show` (siehe «Audit-Datei» in [Betrieb über stdio](stdio.md)).
+
+### Fehlversuche im Audit
+
+Jede gescheiterte Anmeldung, die als Fehlversuch zählt (siehe «Rate-Limit und Reverse-Proxy»), steht als Zeile vom Typ `auth` in der Audit-Datei und als Kopie auf stderr ([ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md), [Audit-Ereignisse](../audit-events.md)):
+
+- Die Zeile nennt den Grund in `authReason`: `form`, `checksum`, `unknown` (auch widerrufen), `expired` oder `not_yet_valid`.
+- Akteur ist `bearer:<Name>`, wenn der Server den Eintrag des Tokens fand und nur dessen Tage nicht gelten, also bei einem abgelaufenen oder noch nicht gültigen Token. Sonst ist der Akteur `unauthenticated`.
+- Die Zeile nennt nie die Adresse des Clients und nie das Token oder einen Teil davon.
+- Eine Anfrage ohne Token, eine mit einem anderen Verfahren als `Bearer` und eine Abweisung, weil die Datei der Tokens fehlt, nicht lesbar oder ungültig ist oder die Prüfung selbst scheiterte, ergeben keine Zeile. Sie stehen nur im Log als `http_auth_refused`, mit ihrem Grund.
+- Ist eine Adresse über ihrer Grenze und erhält 429, schreibt der Server für sie keine Zeile mehr.
+- Im ganzen Prozess schreibt der Server höchstens 60 dieser Zeilen je Minute. Darüber schreibt er keine weitere bis zum Ende des Fensters, das mit der ersten Zeile begann, und einmal je Fenster die Logzeile `audit_auth_lines_limited`. So lassen Fehlversuche von vielen Adressen das Audit nicht ohne Grenze wachsen; die übrigen Fehlversuche stehen dann nur im Log.
+
+`ecclium audit show` zählt diese Zeilen je Tag in einer eigenen Zeile «Abgewiesene Anmeldungen über HTTP».

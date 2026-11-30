@@ -29,7 +29,19 @@ export {
   anchorEventOf,
   openAuditFile,
 } from './audit/file-writer.js';
-export { createAuditSink } from './audit/index.js';
+export { type AuditSink, createAuditSink } from './audit/index.js';
+// The lines of the type auth for the failed sign-ins over HTTP, which the
+// composition root builds once per process and hands to the place ingress
+// as a function, so that ingress never imports the audit (ADR 0073, ADR
+// 0074).
+export {
+  createSignInAudit,
+  maxAuthLinesPerMinute,
+  type SignInAudit,
+  type SignInAuditOptions,
+  type SignInAuditOutcome,
+  type SignInRefusalReport,
+} from './audit/sign-in-audit.js';
 export { systemClock } from './clock.js';
 // The check of the folder of the kill switches, for the start of the
 // runner with a draft (ADR 0029, ADR 0033).

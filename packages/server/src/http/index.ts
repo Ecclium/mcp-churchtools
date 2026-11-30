@@ -22,6 +22,7 @@ export {
   type HttpApp,
   type HttpAppOptions,
   type HttpConnection,
+  type HttpRefusedSignIn,
   mcpPath,
 } from './app.js';
 export { maxHttpBodyBytes, maxHttpBodyDepth } from './body.js';

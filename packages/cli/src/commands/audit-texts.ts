@@ -271,11 +271,13 @@ const outcomeWords = Object.freeze({
 const toolName = (tool: string | undefined): string => tool ?? 'ohne Tool';
 
 // An undo of `ecclium undo`, a decision about the queue, the end of a run
-// of a routine and an adoption of `ecclium marker adopt` call no tool and
-// are named as what they are, in rows of their own (ADR 0031, ADR 0032,
-// ADR 0033).
+// of a routine, an adoption of `ecclium marker adopt` and a failed sign-in
+// over HTTP call no tool and are named as what they are, in rows of their
+// own (ADR 0031, ADR 0032, ADR 0033, ADR 0074).
 const rowName = (row: AuditDayToolCounts): string => {
   switch (row.type) {
+    case 'auth':
+      return 'Abgewiesene Anmeldungen über HTTP';
     case 'run':
       return 'Läufe von Routinen';
     case 'undo':
@@ -292,6 +294,10 @@ const rowName = (row: AuditDayToolCounts): string => {
 };
 const hitName = (hit: AuditObjectHit): string => {
   switch (hit.type) {
+    // A failed sign-in names no object, so no ID finds it; the case keeps
+    // the names complete.
+    case 'auth':
+      return 'Abgewiesene Anmeldung';
     case 'run':
       return 'Lauf';
     case 'undo':
@@ -346,8 +352,9 @@ const footer = (summary: AuditSummary): string[] => {
 
 /**
  * The lines of `ecclium audit show` without `--object`: per UTC day and
- * tool the calls by outcome, and the undos and the decisions about the
- * queue of the day in rows of their own after them.
+ * tool the calls by outcome, and the undos, the decisions about the queue,
+ * the ends of runs, the adoptions and the failed sign-ins over HTTP of the
+ * day in rows of their own after them.
  *
  * @param summary - The summary of the audit files.
  * @param range - The range of days asked for.
@@ -379,8 +386,12 @@ export function renderSummary(
       row.withheld > 0
         ? `, davon ${formatNumber(row.withheld)} nach dem Lesen zurückgehalten`
         : '';
+    // A failed sign-in is no call and is always refused: its row gives
+    // only the count (ADR 0074).
     lines.push(
-      `  ${rowName(row)}: ${count(row.calls, 'Aufruf', 'Aufrufe')}, ${parts.join(', ')}${withheld}`,
+      row.type === 'auth'
+        ? `  ${rowName(row)}: ${formatNumber(row.calls)}`
+        : `  ${rowName(row)}: ${count(row.calls, 'Aufruf', 'Aufrufe')}, ${parts.join(', ')}${withheld}`,
     );
   }
   if (summary.rows.length === 0) {

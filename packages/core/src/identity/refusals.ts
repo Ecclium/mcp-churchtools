@@ -42,10 +42,40 @@ export const signInRefusals = Object.freeze([
 /** A reason to refuse a sign-in. */
 export type SignInRefusal = (typeof signInRefusals)[number];
 
-/** What a check of the sign-in gives for one request. */
+/**
+ * The reasons that count as a failed sign-in against the address of a
+ * client, each of which gives a line of the type `auth` in the audit
+ * (ADR 0073, ADR 0074).
+ */
+export type FailedSignInRefusal = Exclude<
+  SignInRefusal,
+  'missing' | 'scheme' | 'tokens_file' | 'failed'
+>;
+
+/**
+ * The reasons whose check found the entry of the token, so that the
+ * refusal can name it: its last day is over, or its first day lies ahead.
+ */
+export type NamedSignInRefusal = 'expired' | 'not_yet_valid';
+
+/**
+ * What a check of the sign-in gives for one request. Only a refusal whose
+ * check found the entry of the token may carry its name, which the audit
+ * makes the actor `bearer:<name>` of the failed sign-in (ADR 0074). The
+ * log never names it.
+ */
 export type SignInResult =
   | { readonly ok: true; readonly identity: Identity }
-  | { readonly ok: false; readonly reason: SignInRefusal };
+  | {
+      readonly ok: false;
+      readonly reason: Exclude<SignInRefusal, NamedSignInRefusal>;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: NamedSignInRefusal;
+      /** The name of the entry of the token, such as `claude-code-office`. */
+      readonly name?: string;
+    };
 
 /**
  * Tells whether a value is a reason of the list, compared exactly.
@@ -80,6 +110,26 @@ export function presentedCredential(reason: SignInRefusal): boolean {
 }
 
 /**
+ * Tells whether the check of a refusal found the entry of the token, so
+ * that the refusal can name it (ADR 0074): the token exists, but its last
+ * day is over or its first day lies ahead. Any other refusal knows no
+ * entry, also one of a revoked token, which has none any more.
+ *
+ * @param reason - A reason of the list.
+ * @returns Whether it can carry the name of the token.
+ * @example
+ * ```ts
+ * namesToken('expired'); // true
+ * namesToken('unknown'); // false
+ * ```
+ */
+export function namesToken(
+  reason: SignInRefusal,
+): reason is NamedSignInRefusal {
+  return reason === 'expired' || reason === 'not_yet_valid';
+}
+
+/**
  * Tells whether a refusal counts as a failed sign-in, against the address
  * of the client in the rate limit (ADR 0073): the request presented a
  * credential, and the server could check it. A request without one, or
@@ -95,7 +145,9 @@ export function presentedCredential(reason: SignInRefusal): boolean {
  * isFailedSignIn('tokens_file'); // false
  * ```
  */
-export function isFailedSignIn(reason: SignInRefusal): boolean {
+export function isFailedSignIn(
+  reason: SignInRefusal,
+): reason is FailedSignInRefusal {
   return (
     presentedCredential(reason) &&
     reason !== 'tokens_file' &&

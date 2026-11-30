@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import {
+  type AuditAuthReason,
   type AuditEventV1,
   type AuditRunResult,
   type AuditRunStep,
@@ -68,6 +69,7 @@ describe('AuditEventV1', () => {
       | 'objectRefs'
       | 'objectRefsOmitted'
       | 'errorCode'
+      | 'authReason'
       | 'contentViolations'
       | 'withheldAfterRead'
       | 'rightsDriftAccepted'
@@ -82,9 +84,15 @@ describe('AuditEventV1', () => {
     >();
   });
 
-  it('records a call of a tool, an undo, a decision about the queue (ADR 0031), the end of a run (ADR 0033) or an adoption (ADR 0032)', () => {
+  it('records a call of a tool, an undo, a decision about the queue (ADR 0031), the end of a run (ADR 0033), an adoption (ADR 0032) or a failed sign-in (ADR 0074)', () => {
     expectTypeOf<AuditType>().toEqualTypeOf<
-      'tool_call' | 'undo' | 'approval' | 'run' | 'adoption'
+      'tool_call' | 'undo' | 'approval' | 'run' | 'adoption' | 'auth'
+    >();
+    expectTypeOf<AuditEventV1['authReason']>().toEqualTypeOf<
+      AuditAuthReason | undefined
+    >();
+    expectTypeOf<AuditAuthReason>().toEqualTypeOf<
+      'form' | 'checksum' | 'unknown' | 'expired' | 'not_yet_valid'
     >();
     expectTypeOf<AuditEventV1['undoes']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<AuditEventV1['queueId']>().toEqualTypeOf<string | undefined>();

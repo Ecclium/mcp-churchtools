@@ -89,10 +89,23 @@ export interface BearerTokenEntry {
 export type BearerRefusal =
   'form' | 'checksum' | 'unknown' | 'expired' | 'not_yet_valid';
 
-/** The entry of a presented token, or why there is none. */
+/**
+ * The entry of a presented token, or why there is none. A token whose entry
+ * was found, but whose days do not hold, names its entry, so that the audit
+ * can name the actor of the failed sign-in (ADR 0074).
+ */
 export type BearerLookup =
   | { readonly ok: true; readonly entry: BearerTokenEntry }
-  | { readonly ok: false; readonly reason: BearerRefusal };
+  | {
+      readonly ok: false;
+      readonly reason: Exclude<BearerRefusal, 'expired' | 'not_yet_valid'>;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'expired' | 'not_yet_valid';
+      /** The name of the entry found, such as `claude-code-office`. */
+      readonly name: string;
+    };
 
 // Base62 in the order of ASCII, as most tokens of this form use it.
 const alphabet =
@@ -212,8 +225,9 @@ export function hashBearerToken(token: string): string {
  * @param entries - The entries of the file of the tokens, as read.
  * @param presented - What the client presented, of any type.
  * @param today - The current UTC day, `YYYY-MM-DD`.
- * @returns The entry, or the reason of the refusal. It never throws for a
- *   presented value, and never names it.
+ * @returns The entry, or the reason of the refusal, with the name of the
+ *   entry when only its days do not hold. It never throws for a presented
+ *   value, and never names it.
  * @throws {TypeError} When the day is no day of the calendar, so that a
  *   fault of the caller never lets an expired token pass.
  * @example
@@ -250,13 +264,19 @@ export function findBearerToken(
     return Object.freeze({ __proto__: null, ok: false, reason: 'unknown' });
   }
   if (today > found.expiresAt) {
-    return Object.freeze({ __proto__: null, ok: false, reason: 'expired' });
+    return Object.freeze({
+      __proto__: null,
+      ok: false,
+      reason: 'expired',
+      name: found.name,
+    });
   }
   if (today < found.createdAt) {
     return Object.freeze({
       __proto__: null,
       ok: false,
       reason: 'not_yet_valid',
+      name: found.name,
     });
   }
   return Object.freeze({ __proto__: null, ok: true, entry: found });

@@ -26,6 +26,7 @@ export const auditTypeMeanings: Readonly<Record<string, string>> =
     run: 'Das Ende eines Laufs einer Routine ([ADR 0033](adr/0033-runner-modell-ohne-werkzeuge.md)), nach seinen Lesungen und seinem Schreibvorgang, die je eine eigene Zeile vom Typ `tool_call` mit derselben `runId` haben. Sobald der Runner Läufe ausführt, ergibt jeder Lauf am Ende genau eine Zeile, mit `runResult` und ohne `tool`, `writeState` und `confirmation`. `runResult` sagt, wie der Lauf endete, `failed` genau dann, wenn die Zeile nicht `ok` sagt. Eine Ablehnung durch Richtlinie, Kill-Switch oder ContentPolicy sagt `denied`, mit den Gründen der ContentPolicy in `contentViolations`, jeder andere Fehler `error`. Akteur ist `runner:` mit der Kennung der Routine, der Modus `unattended`; ist die Kennung der Routine ungültig, tragen Mandant und Akteur ihre Platzhalter, `routineId` fehlt, und die Zeile sagt `failed` mit `error`. `ecclium audit show` zählt diese Zeilen je Tag in einer eigenen Zeile «Läufe von Routinen».',
     adoption:
       'Ein Lauf von `ecclium marker adopt`, der den Abschnitt eines Laufs einer Routine neu signiert, nachdem der Schlüssel der Prüfcodes verloren ging ([ADR 0032](adr/0032-richtlinie-und-pruefcode.md)). Jeder Lauf, der die Seite liest, ergibt genau eine Zeile, mit `runId` des Laufs, den der Betreiber nannte, mit `routineId` und ohne `tool`; die Seite steht in `objectRefs`. Ein Lauf, der vorher am Aufruf, an der Konfiguration oder am Audit scheitert, ergibt keine. Eine Vorschau ohne `--confirm` schreibt nichts und hat `writeState: planned`, eine Übernahme `writeState: verified` und `confirmation: operator`, und ihre `eventId` ist die Kennung, mit der `ecclium undo` sie zurücknimmt. `ecclium audit show` zählt diese Zeilen als Übernahmen in einer eigenen Zeile, `ecclium audit show --run` zeigt sie beim Lauf, und `ecclium policy init` leitet aus ihnen weder Ziele noch Grenzen ab.',
+    auth: 'Eine abgewiesene Anmeldung am Server über HTTP mit einem Token, das nicht gilt ([ADR 0074](adr/0074-bearer-tokens-und-oauth-pruefung.md)): falsche Form, falsche Prüfsumme, unbekannt oder widerrufen, abgelaufen oder noch nicht gültig, mit dem Grund in `authReason`, `outcome: denied`, `errorCode: auth`, Modus `interactive`, Art `user`, leerem `objectRefs`, `durationMs: 0` und ohne `tool`. Akteur ist `bearer:` mit dem Namen des Tokens, wenn der Server seinen Eintrag fand und nur dessen Tage nicht gelten, sonst `unauthenticated`. Eine Anfrage ohne Token, eine mit einem anderen Verfahren als `Bearer`, eine fehlende, nicht lesbare oder ungültige Datei der Tokens und ein Fehler bei der Prüfung ergeben keine Zeile; sie stehen nur im Log als `http_auth_refused`. Auch ein Fehlversuch über der Grenze je Adresse, den der Server mit 429 beantwortet, ergibt keine Zeile, und im ganzen Prozess schreibt der Server höchstens 60 dieser Zeilen je Minute ([ADR 0073](adr/0073-betrieb-ueber-http.md)). Die Zeile nennt nie eine Adresse und nie ein Token. `ecclium audit show` zählt diese Zeilen je Tag in einer eigenen Zeile «Abgewiesene Anmeldungen über HTTP».',
   });
 
 /**
@@ -50,12 +51,12 @@ export const auditFieldMeanings: Readonly<Record<string, string>> =
     actor: 'Wer gehandelt hat.',
     'actor.kind': 'Art des Akteurs: Dienst, Benutzer, Runner oder Betreiber.',
     'actor.id':
-      'Neutrale Bezeichnung des Akteurs, über stdio `stdio:` mit dem Subjekt aus `ECCLIUM_STDIO_SUBJECT`, nie der Name einer Person.',
+      'Neutrale Bezeichnung des Akteurs, über stdio `stdio:` mit dem Subjekt aus `ECCLIUM_STDIO_SUBJECT`, über HTTP `bearer:` mit dem Namen des Tokens, nie der Name einer Person. `unauthenticated` steht nur in einer Zeile vom Typ `auth`, für ein Token, dessen Eintrag der Server nicht fand.',
     mode: 'Wie der Aufruf lief: interaktiv, unbeaufsichtigt oder durch den Betreiber.',
     runId:
       'Kennung des Laufs einer Routine. In jeder Zeile vom Typ `run`; die Null-UUID steht dort für eine Kennung, die fehlte oder nicht passte, und nennt keinen Lauf. In jeder Zeile vom Typ `adoption` ebenso, für den Lauf, den der Betreiber nannte. Auch in den Zeilen der Lesungen und Schreibvorgänge eines Laufs und in einer Zeile vom Typ `undo`, die einen Schreibvorgang eines Laufs zurücknimmt.',
     routineId: 'Kennung der Routine eines Laufs.',
-    tool: 'Name des Tools, `ct_unknown` für ein Tool, das es nicht gibt. Nie in einer Zeile vom Typ `undo`, `approval`, `run` oder `adoption`, denn eine Rücknahme, ein Entscheid über die Freigabe-Warteschlange, das Ende eines Laufs und eine Übernahme rufen kein Tool auf.',
+    tool: 'Name des Tools, `ct_unknown` für ein Tool, das es nicht gibt. Nie in einer Zeile vom Typ `undo`, `approval`, `run`, `adoption` oder `auth`, denn eine Rücknahme, ein Entscheid über die Freigabe-Warteschlange, das Ende eines Laufs, eine Übernahme und eine abgewiesene Anmeldung rufen kein Tool auf.',
     outcome:
       'Ausgang des Aufrufs: `ok`, `error` bei einem Fehler oder `denied` bei einer Ablehnung.',
     confirmation: 'Wie ein Schreibvorgang bestätigt wurde.',
@@ -82,6 +83,8 @@ export const auditFieldMeanings: Readonly<Record<string, string>> =
     objectRefsOmitted:
       'Zahl der weiteren Kennungen, die der Aufruf über die 100 in `objectRefs` hinaus nannte.',
     errorCode: 'Fehlercode bei `error` und `denied`.',
+    authReason:
+      'Warum der Server eine Anmeldung über HTTP abgewiesen hat ([ADR 0074](adr/0074-bearer-tokens-und-oauth-pruefung.md)): `form`, wenn nach `Bearer` kein Token der richtigen Form stand, `checksum` bei falscher Prüfsumme, `unknown`, wenn kein Eintrag den Hash des Tokens hat, auch nach einem Widerruf, `expired` nach dem letzten Tag des Tokens und `not_yet_valid` vor seinem ersten Tag. In jeder Zeile vom Typ `auth` und in keiner anderen. Fehlt der Grund oder passt er nicht, steht `unknown`, und eine Logzeile meldet den Fehler.',
     withheldAfterRead:
       'Der Server hat das Ergebnis gelesen, aber zurückgehalten, weil seine Zeile nicht so in die Datei kam, wie sie war. Die Zeile sagt dann `denied` mit `policy_denied`.',
     rightsDriftAccepted:

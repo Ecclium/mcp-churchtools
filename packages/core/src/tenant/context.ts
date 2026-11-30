@@ -26,6 +26,7 @@ import {
   actorKinds,
   auditFieldSchemas,
   auditPlaceholders,
+  unauthenticatedActorId,
 } from '../audit/index.js';
 import { parseChurchToolsOrigin } from '../http/index.js';
 import {
@@ -95,7 +96,9 @@ const ownData = (object: object, key: string): unknown => {
     : undefined;
 };
 
-// The actor as the audit takes it, copied, and never its placeholder.
+// The actor as the audit takes it, copied, and never its placeholder nor
+// the actor of a failed sign-in whose token is not known (ADR 0074), so
+// that no call of a tool is recorded under either.
 const toActor = (value: unknown): Actor | undefined => {
   if (!isPlain(value)) return undefined;
   const kind = ownData(value, 'kind');
@@ -104,6 +107,7 @@ const toActor = (value: unknown): Actor | undefined => {
     !(actorKinds as readonly unknown[]).includes(kind) ||
     typeof id !== 'string' ||
     id === auditPlaceholders.actor.id ||
+    id === unauthenticatedActorId ||
     !auditFieldSchemas.actorId.safeParse(id).success
   ) {
     return undefined;
