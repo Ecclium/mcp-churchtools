@@ -61,7 +61,10 @@ export interface AuditDayToolCounts {
 export interface AuditObjectHit {
   /** The time of the line, in UTC. */
   readonly ts: string;
-  /** The type of the line: `tool_call`, `undo`, `approval` or `run`. */
+  /**
+   * The type of the line: `tool_call`, `undo`, `approval`, `run` or
+   * `adoption`; a line of the type `auth` names no ID and is never a hit.
+   */
   readonly type: AuditType;
   /** For a decision about the queue, which kind it is. */
   readonly decision?: QueueDecisionKind;

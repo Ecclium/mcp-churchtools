@@ -140,7 +140,7 @@ Jede gescheiterte Anmeldung, die als Fehlversuch zählt (siehe «Rate-Limit und 
 - Die Zeile nennt den Grund in `authReason`: `form`, `checksum`, `unknown` (auch widerrufen), `expired` oder `not_yet_valid`.
 - Akteur ist `bearer:<Name>`, wenn der Server den Eintrag des Tokens fand und nur dessen Tage nicht gelten, also bei einem abgelaufenen oder noch nicht gültigen Token. Sonst ist der Akteur `unauthenticated`.
 - Die Zeile nennt nie die Adresse des Clients und nie das Token oder einen Teil davon.
-- Keine Zeile schreiben eine Anfrage ohne Token, eine mit einem anderen Verfahren als `Bearer` und eine Abweisung, weil die Datei der Tokens fehlt, nicht lesbar oder ungültig ist oder die Prüfung selbst scheiterte. Diese stehen nur im Log als `http_auth_refused`, mit ihrem Grund.
+- Eine Anfrage ohne Token, eine mit einem anderen Verfahren als `Bearer` und eine Abweisung, weil die Datei der Tokens fehlt, nicht lesbar oder ungültig ist oder die Prüfung selbst scheiterte, ergeben keine Zeile. Sie stehen nur im Log als `http_auth_refused`, mit ihrem Grund.
 - Ist eine Adresse über ihrer Grenze und erhält 429, schreibt der Server für sie keine Zeile mehr.
 - Im ganzen Prozess schreibt der Server höchstens 60 dieser Zeilen je Minute. Darüber schreibt er keine weitere bis zum Ende des Fensters, das mit der ersten Zeile begann, und einmal je Fenster die Logzeile `audit_auth_lines_limited`. So lassen Fehlversuche von vielen Adressen das Audit nicht ohne Grenze wachsen; die übrigen Fehlversuche stehen dann nur im Log.
 
