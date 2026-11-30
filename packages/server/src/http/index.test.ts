@@ -144,6 +144,9 @@ const connection = Object.freeze({ localPort: 8787 });
 
 const setup = (overrides: Partial<HttpAppOptions> = {}) => {
   const events: Logged[] = [];
+  // The refused sign-ins the place hands to the composition root for the
+  // audit (ADR 0074).
+  const refused: unknown[] = [];
   const calls: {
     readonly name: string;
     readonly input: unknown;
@@ -197,10 +200,13 @@ const setup = (overrides: Partial<HttpAppOptions> = {}) => {
       failedSignInsPerMinute: 1_000,
       clock: { now: () => 0 },
     }),
+    recordSignInRefusal: (refusal) => {
+      refused.push(refusal);
+    },
     ...overrides,
   });
   open.push(app);
-  return { app, events, calls };
+  return { app, events, calls, refused };
 };
 
 const envelope = {
@@ -528,6 +534,173 @@ describe('the answer to a refused sign-in', () => {
         fields: { reason: 'failed' },
       },
     ]);
+  });
+});
+
+// The line of a failed sign-in in the audit (ADR 0074): the place hands
+// each refusal that counts against the address of a client, under its
+// limit, to the function of the composition root, and imports no audit.
+describe('a refused sign-in for the audit', () => {
+  const counted = new Set<SignInRefusal>([
+    'form',
+    'checksum',
+    'unknown',
+    'expired',
+    'not_yet_valid',
+  ]);
+  const named = new Set<SignInRefusal>(['expired', 'not_yet_valid']);
+
+  it.each(signInRefusals)(
+    'hands %s on exactly when it counts, with the name of a token found',
+    async (reason) => {
+      const { app, refused, events } = setup({
+        authenticate: () =>
+          Promise.resolve(
+            Object.freeze({
+              ok: false,
+              reason,
+              ...(named.has(reason) ? { name: 'claude-code-office' } : {}),
+            }) as SignInResult,
+          ),
+      });
+      const response = await modern(app, 'tools/list');
+      expect(response.status).toBe(401);
+      expect(refused).toEqual(
+        counted.has(reason)
+          ? [
+              named.has(reason)
+                ? { reason, name: 'claude-code-office' }
+                : { reason },
+            ]
+          : [],
+      );
+      // The log names the reason only, never the name of the token.
+      expect(events).toEqual([
+        { level: 'warn', event: 'http_auth_refused', fields: { reason } },
+      ]);
+    },
+  );
+
+  it('hands on no name of another form and none for a reason that found no entry', async () => {
+    for (const [given, handed] of [
+      [
+        { ok: false, reason: 'expired', name: 'claude-code-office' },
+        { reason: 'expired', name: 'claude-code-office' },
+      ],
+      [
+        { ok: false, reason: 'expired', name: 'Max.Mustermann' },
+        { reason: 'expired' },
+      ],
+      [
+        { ok: false, reason: 'not_yet_valid', name: 42 },
+        { reason: 'not_yet_valid' },
+      ],
+      [
+        { ok: false, reason: 'unknown', name: 'claude-code-office' },
+        { reason: 'unknown' },
+      ],
+    ] as const) {
+      const { app, refused } = setup({
+        authenticate: () => Promise.resolve(given as unknown as SignInResult),
+      });
+      expect((await modern(app, 'tools/list')).status).toBe(401);
+      expect(refused, JSON.stringify(given)).toEqual([handed]);
+    }
+  });
+
+  it('hands on nothing for a valid token, a request over its limit or the eleventh failed sign-in of an address', async () => {
+    const time = { now: 0 };
+    const { app, refused } = setup({
+      rateLimits: createHttpRateLimits({
+        requestsPerMinute: 1,
+        failedSignInsPerMinute: 10,
+        clock: { now: () => time.now },
+      }),
+    });
+    const wrong = (remoteAddress: string) =>
+      app.fetch(
+        new Request(`${origin}${mcpPath}`, {
+          method: 'POST',
+          headers: {
+            host: '127.0.0.1:8787',
+            'content-type': 'application/json',
+            authorization: 'Bearer wrong',
+          },
+          body: '{}',
+        }),
+        { ...connection, remoteAddress },
+      );
+    expect((await modern(app, 'tools/list')).status).toBe(200);
+    expect((await modern(app, 'tools/list')).status).toBe(429);
+    expect(refused).toEqual([]);
+    for (let count = 0; count < 10; count += 1) {
+      expect((await wrong('192.0.2.1')).status).toBe(401);
+    }
+    expect(refused).toHaveLength(10);
+    // Over the limit of the address: 429 and no further line (ADR 0073).
+    expect((await wrong('192.0.2.1')).status).toBe(429);
+    expect((await wrong('192.0.2.1')).status).toBe(429);
+    expect(refused).toHaveLength(10);
+    // Counter-check: another address still gives its lines.
+    expect((await wrong('192.0.2.2')).status).toBe(401);
+    expect(refused).toHaveLength(11);
+    expect(JSON.stringify(refused)).not.toContain('192.0.2');
+  });
+
+  it('answers the same when the function throws or rejects', async () => {
+    const answers = new Set<string>();
+    for (const recordSignInRefusal of [
+      () => undefined,
+      () => {
+        throw new Error('person-id-1');
+      },
+      () => Promise.reject(new Error('person-id-1')),
+    ]) {
+      const { app } = setup({
+        authenticate: () =>
+          Promise.resolve(
+            Object.freeze({
+              ok: false,
+              reason: 'expired',
+              name: 'claude-code-office',
+            }) as SignInResult,
+          ),
+        recordSignInRefusal,
+      });
+      const response = await modern(app, 'tools/list');
+      answers.add(
+        JSON.stringify([
+          response.status,
+          [...response.headers.entries()],
+          await response.text(),
+        ]),
+      );
+    }
+    expect(answers.size).toBe(1);
+    expect([...answers][0]).not.toContain('person-id-1');
+    expect([...answers][0]).not.toContain('claude-code-office');
+  });
+
+  it('cannot be built without the function', () => {
+    const options = {
+      catalog,
+      authenticate: () => Promise.resolve(refusedFor('missing')),
+      rateLimits: createHttpRateLimits({
+        requestsPerMinute: 1,
+        failedSignInsPerMinute: 1,
+        clock: { now: () => 0 },
+      }),
+    };
+    for (const recordSignInRefusal of [undefined, {}, 'audit']) {
+      expect(() =>
+        createHttpApp({
+          ...options,
+          recordSignInRefusal,
+        } as unknown as HttpAppOptions),
+      ).toThrow(
+        'The server over HTTP needs the function that records a refused sign-in.',
+      );
+    }
   });
 });
 

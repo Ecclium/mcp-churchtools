@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -34,6 +35,8 @@ import {
 } from '@ecclium/mcp-churchtools-testkit';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
+import { showAudit } from '../commands/audit-show.js';
+import { verifyAudit } from '../commands/audit-verify.js';
 import { exitCodes } from '../exit-codes.js';
 import { problemText, startText } from '../messages/index.js';
 import { createOutput } from '../output/index.js';
@@ -432,6 +435,127 @@ describe('ecclium serve-http', () => {
     );
     session.signal('SIGTERM');
     await expect(session.run).resolves.toBe(exitCodes.terminated);
+  });
+
+  it('writes each failed sign-in into the audit file, at most 60 a minute, without address or token, in a chain verify finds whole (ADR 0074)', async () => {
+    const expired = createBearerToken();
+    const session = setup({
+      tokens: serializeBearerTokens([
+        entry('reader', reader, ['read']),
+        {
+          ...entry('old-client', expired, ['read']),
+          createdAt: '2026-06-01',
+          expiresAt: '2026-11-26',
+        },
+      ]),
+      environment: {
+        ECCLIUM_TRUSTED_PROXIES: '127.0.0.0/8',
+        ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE: '1000',
+      },
+    });
+    const app = await session.bound;
+    const from = (token: string | undefined): Promise<Response> =>
+      app.fetch(
+        new Request(`http://127.0.0.1:8765${mcpPath}`, {
+          method: 'POST',
+          headers: {
+            host: '127.0.0.1:8765',
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            'mcp-protocol-version': '2025-11-25',
+            ...(token === undefined
+              ? {}
+              : { authorization: `Bearer ${token}` }),
+            'x-forwarded-for': '198.51.100.7',
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' }),
+        }),
+        { localPort: 8765, remoteAddress: '127.0.0.1' },
+      );
+    const stranger = createBearerToken();
+    expect((await from(stranger)).status).toBe(401);
+    expect((await from(expired)).status).toBe(401);
+    // No line for a request without a token, nor for a valid one.
+    expect((await from(undefined)).status).toBe(401);
+    expect((await from(reader)).status).toBe(200);
+    for (let count = 0; count < 60; count += 1) {
+      expect((await from(stranger)).status).toBe(401);
+    }
+    session.signal('SIGTERM');
+    await expect(session.run).resolves.toBe(exitCodes.terminated);
+
+    const folder = join(session.state, 'audit');
+    const [name] = readdirSync(folder);
+    const file = readFileSync(join(folder, name ?? ''), 'utf8');
+    const lines = file
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as Json);
+    const auth = lines.filter((line) => line['type'] === 'auth');
+    expect(auth).toHaveLength(60);
+    expect(auth.slice(0, 2)).toMatchObject([
+      {
+        type: 'auth',
+        tenantId: 'default',
+        actor: { kind: 'user', id: 'unauthenticated' },
+        mode: 'interactive',
+        outcome: 'denied',
+        errorCode: 'auth',
+        authReason: 'unknown',
+        objectRefs: [],
+        durationMs: 0,
+        seq: 1,
+      },
+      {
+        actor: { kind: 'user', id: 'bearer:old-client' },
+        authReason: 'expired',
+        seq: 2,
+      },
+    ]);
+    // Each line goes to stderr as well, as every line of the audit.
+    expect(
+      session.logLines().filter((line) => line['type'] === 'auth'),
+    ).toHaveLength(60);
+    expect(
+      session
+        .logLines()
+        .filter((line) => line['event'] === 'audit_auth_lines_limited'),
+    ).toHaveLength(1);
+    // Neither the address nor a token, in the file or on stderr.
+    for (const text of [file, session.text()]) {
+      expect(text).not.toContain('198.51.100');
+      for (const token of [stranger, expired, reader]) {
+        expect(text).not.toContain(token);
+        expect(text).not.toContain(token.slice(12, 40));
+      }
+    }
+
+    const log = privateFile(
+      join(privateDir('log'), 'stderr.log'),
+      session.text(),
+    );
+    const output = (into: string[]) => ({
+      stdout: (line: string) => into.push(line) > 0,
+      stderr: (line: string) => into.push(line) > 0,
+    });
+    const verified: string[] = [];
+    expect(
+      verifyAudit({
+        environment: { ECCLIUM_STATE_DIR: session.state },
+        logs: [log],
+        output: output(verified),
+        clock,
+      }),
+    ).toBe(exitCodes.ok);
+    expect(verified.at(-1)).toBe(
+      'Ergebnis: Die Ketten der Audit-Dateien sind ganz und passen zu den Ankern aus dem Log.',
+    );
+    const shown: string[] = [];
+    showAudit({
+      environment: { ECCLIUM_STATE_DIR: session.state },
+      output: output(shown),
+    });
+    expect(shown).toContain('  Abgewiesene Anmeldungen über HTTP: 60');
   });
 
   it('takes the address, the port and the allowed hosts of the configuration', async () => {

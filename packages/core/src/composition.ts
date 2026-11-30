@@ -29,7 +29,7 @@ export {
   anchorEventOf,
   openAuditFile,
 } from './audit/file-writer.js';
-export { createAuditSink } from './audit/index.js';
+export { type AuditSink, createAuditSink } from './audit/index.js';
 // The lines of the type auth for the failed sign-ins over HTTP, which the
 // composition root builds once per process and hands to the place ingress
 // as a function, so that ingress never imports the audit (ADR 0073, ADR

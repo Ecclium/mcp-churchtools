@@ -5,7 +5,8 @@
  * keys for pseudonyms in the level `strict` (ADR 0069), the day keys in
  * the folder of keys and the snapshots of writes over them and the folder
  * of state (ADR 0031), the audit sink
- * with the audit file, the store of the counters and the folder of the
+ * with the audit file, which it hands out for the lines of failed
+ * sign-ins over HTTP (ADR 0074), the store of the counters and the folder of the
  * kill switches in the folder of state (ADR 0028, ADR 0029, ADR 0063),
  * the policy (ADR 0032), and how writes are confirmed, with the stores of
  * plans and nonces of the questions before a write (ADR 0029) and the
@@ -25,6 +26,7 @@ import {
 } from '@ecclium/mcp-churchtools-core';
 import {
   type AuditFileWriter,
+  type AuditSink,
   createAuditSink,
   createDefaultTenantLogger,
   createFileApprovalQueue,
@@ -88,6 +90,12 @@ export interface ComposedPipeline {
   readonly pipeline: ToolPipeline;
   /** The transport, which the caller closes when it is done. */
   readonly transport: HttpTransport;
+  /**
+   * The audit sink the pipeline writes through, over the audit file if
+   * there is one. The server over HTTP writes its lines of failed sign-ins
+   * through it as well (ADR 0074).
+   */
+  readonly audit: AuditSink;
   /**
    * The day keys the pipeline got, over the folder of keys, or undefined
    * without one (ADR 0031). Without a folder of state the start over
@@ -235,14 +243,18 @@ export function composeToolPipeline(options: ComposeOptions): ComposedPipeline {
             pid: process.pid,
             host: hostname(),
           });
+    // The one audit sink of the process, which the pipeline writes its
+    // lines through and the server over HTTP its lines of failed sign-ins
+    // (ADR 0074), so that one sink counts every line and every failure.
+    const audit = createAuditSink({
+      writer,
+      clock,
+      isKnownTool: catalog.has,
+      ...(auditFile === undefined ? {} : { file: auditFile }),
+    });
     const pipeline = createToolPipeline({
       catalog,
-      audit: createAuditSink({
-        writer,
-        clock,
-        isKnownTool: catalog.has,
-        ...(auditFile === undefined ? {} : { file: auditFile }),
-      }),
+      audit,
       transport,
       origin: config.churchtoolsOrigin,
       requestsPerMinute: config.churchtoolsRequestsPerMinute,
@@ -290,6 +302,7 @@ export function composeToolPipeline(options: ComposeOptions): ComposedPipeline {
     return Object.freeze({
       pipeline,
       transport,
+      audit,
       dayKeys,
       snapshots,
       queue,

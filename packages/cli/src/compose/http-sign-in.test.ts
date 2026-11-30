@@ -14,6 +14,7 @@ import {
 } from '@ecclium/mcp-churchtools-core';
 import {
   createLogger,
+  createSignInAudit,
   createStderrWriter,
 } from '@ecclium/mcp-churchtools-core/composition';
 import {
@@ -139,6 +140,7 @@ const setup = (file = tokensFile) => {
     clock,
     lastUse: { store, logger },
   });
+  const signIns = createSignInAudit({ audit: composed.audit, clock, logger });
   const app = createHttpApp({
     catalog,
     pipeline: composed.pipeline,
@@ -154,6 +156,11 @@ const setup = (file = tokensFile) => {
       failedSignInsPerMinute: 1_000,
       clock,
     }),
+    // The lines of failed sign-ins through the sink of the pipeline, as
+    // ecclium serve-http builds them (ADR 0074).
+    recordSignInRefusal: (refusal) => {
+      signIns.record(refusal);
+    },
   });
   apps.push(app);
   const parsed = (): readonly Json[] =>
@@ -166,6 +173,7 @@ const setup = (file = tokensFile) => {
     app,
     store,
     audit: () => parsed().filter((line) => line['type'] === 'tool_call'),
+    signIns: () => parsed().filter((line) => line['type'] === 'auth'),
     events: () =>
       parsed()
         .filter((line) => line['type'] === undefined)
@@ -387,7 +395,7 @@ describe('the sign-in with a bearer token over HTTP, end to end', () => {
     };
     writeFileSync(own, serializeBearerTokens([entry]), { mode: 0o600 });
     chmodSync(own, 0o600);
-    const { app, logLines } = setup(own);
+    const { app, logLines, signIns } = setup(own);
     expect((await ask(app, token, 'tools/list')).status).toBe(200);
     writeFileSync(own, serializeBearerTokens([]));
     const revoked = await ask(app, token, 'tools/list');
@@ -406,12 +414,16 @@ describe('the sign-in with a bearer token over HTTP, end to end', () => {
         .filter((line) => line['event'] === 'http_auth_refused')
         .map((line) => line['reason']),
     ).toEqual(['unknown', 'tokens_file']);
+    // A revoked token is a failed sign-in in the audit, a broken file a
+    // fault of the server, which only the log holds (ADR 0074).
+    expect(signIns().map((line) => line['authReason'])).toEqual(['unknown']);
   });
 
   it('refuses a request without a token and one with an unknown token with 401, and the real logger keeps the reason', async () => {
-    const { app, logLines, audit } = setup();
+    const { app, logLines, audit, signIns, text } = setup();
     const missing = await ask(app, undefined, 'tools/list');
-    const unknown = await ask(app, createBearerToken(), 'tools/list');
+    const presented = createBearerToken();
+    const unknown = await ask(app, presented, 'tools/list');
     expect([missing.status, unknown.status]).toEqual([401, 401]);
     expect(missing.headers.get('www-authenticate')).toBe(
       'Bearer realm="ecclium"',
@@ -425,6 +437,64 @@ describe('the sign-in with a bearer token over HTTP, end to end', () => {
         .map((line) => line['reason']),
     ).toEqual(['missing', 'unknown']);
     expect(audit()).toEqual([]);
+    // Only the token the server could check is a failed sign-in in the
+    // audit, without the token (ADR 0074).
+    expect(signIns()).toEqual([
+      {
+        v: 1,
+        eventId: expect.any(String) as unknown,
+        ts: '2026-11-26T12:00:00.000Z',
+        type: 'auth',
+        tenantId: 'default',
+        actor: { kind: 'user', id: 'unauthenticated' },
+        mode: 'interactive',
+        outcome: 'denied',
+        objectRefs: [],
+        errorCode: 'auth',
+        authReason: 'unknown',
+        durationMs: 0,
+      },
+    ]);
+    expect(text()).not.toContain(presented);
+    expect(text()).not.toContain(presented.slice(12, 30));
+  });
+
+  it('names the token of an entry whose last day is over as the actor of its failed sign-in', async () => {
+    const own = join(folder, 'expired-tokens.yaml');
+    const token = createBearerToken();
+    writeFileSync(
+      own,
+      serializeBearerTokens([
+        {
+          name: 'old-client',
+          sha256: hashBearerToken(token),
+          scopes: ['read'],
+          createdAt: '2026-06-01',
+          expiresAt: '2026-11-25',
+        },
+      ]),
+      { mode: 0o600 },
+    );
+    chmodSync(own, 0o600);
+    const { app, signIns, logLines } = setup(own);
+    expect((await ask(app, token, 'tools/list')).status).toBe(401);
+    expect(signIns()).toMatchObject([
+      {
+        type: 'auth',
+        actor: { kind: 'user', id: 'bearer:old-client' },
+        authReason: 'expired',
+      },
+    ]);
+    // The log keeps the reason only, never the name.
+    expect(
+      logLines().filter((line) => line['event'] === 'http_auth_refused'),
+    ).toEqual([
+      expect.objectContaining({
+        event: 'http_auth_refused',
+        reason: 'expired',
+      }),
+    ]);
+    expect(JSON.stringify(logLines())).not.toContain('old-client');
   });
 
   it('notes the day each token signed in, and nothing for a token it refused', async () => {

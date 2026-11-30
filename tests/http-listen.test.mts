@@ -189,6 +189,9 @@ beforeAll(async () => {
     logger,
     version: '0.0.0',
     rateLimits: recordingLimits,
+    // The lines of failed sign-ins have tests of their own in the place
+    // and at the command line (ADR 0074).
+    recordSignInRefusal: () => undefined,
     port: 0,
     limits: {
       headersMs: 300,

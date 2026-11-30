@@ -19,6 +19,10 @@
  * each start and never stored, so that no question of an earlier start or
  * of another process counts.
  *
+ * Every failed sign-in that counts against the address of a client and
+ * stays under its limit writes a line of the type auth into the audit
+ * file, at most 60 per minute in the process (ADR 0074).
+ *
  * While it runs, the audit file of a new UTC day starts and the files past
  * their retention go, as over stdio, the day keys, snapshots and entries
  * of the queue past their retention go at the start and on each new UTC
@@ -54,6 +58,7 @@ import {
   type AuditFileWriter,
   anchorEventOf,
   createLogger,
+  createSignInAudit,
   createStderrWriter,
   describeError,
   openAuditFile,
@@ -601,6 +606,14 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
       clock,
       ...(quota === undefined ? {} : { lastUse: { store: quota, logger } }),
     });
+    // The lines of the failed sign-ins, through the one audit sink of the
+    // process into the audit file, at most 60 per minute (ADR 0074). The
+    // place ingress gets only the function, never the audit.
+    const signIns = createSignInAudit({
+      audit: composed.audit,
+      clock,
+      logger,
+    });
     listener = await (parts.listen ?? listenHttp)({
       catalog,
       pipeline: composed.pipeline,
@@ -641,6 +654,9 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
         clock,
       }),
       trustedProxies: config.trustedProxies,
+      recordSignInRefusal: (refusal) => {
+        signIns.record(refusal);
+      },
     });
   } catch (error) {
     const bind = bindOf(error);

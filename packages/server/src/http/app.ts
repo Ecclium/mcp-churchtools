@@ -19,9 +19,11 @@
  */
 import {
   type IpRange,
+  isBearerTokenName,
   isFailedSignIn,
   isIpRange,
   isSignInRefusal,
+  namesToken,
   presentedCredential,
   type SignInRefusal,
   type SignInResult,
@@ -71,6 +73,19 @@ import { asJsonWhenSingle } from './stream.js';
 
 /** The path of MCP. Every other path ends with 404. */
 export const mcpPath = '/mcp';
+
+/**
+ * A refused sign-in as the place ingress hands it to the composition root
+ * for the audit (ADR 0074): the reason from the fixed list and, only for
+ * `expired` and `not_yet_valid`, the name of the token, in the form of a
+ * name. Never an address, never a token.
+ */
+export interface HttpRefusedSignIn {
+  /** The reason from the fixed list. */
+  readonly reason: SignInRefusal;
+  /** The name of the token whose entry the check found. */
+  readonly name?: string;
+}
 
 /** What the composition root builds the server over HTTP from. */
 export interface HttpAppOptions {
@@ -129,6 +144,16 @@ export interface HttpAppOptions {
    * out, then only the address of the socket counts.
    */
   readonly trustedProxies?: readonly IpRange[];
+  /**
+   * Records a refused sign-in as a line of the type `auth` in the audit,
+   * a function the composition root builds, so that the place ingress
+   * never imports the audit (ADR 0073, ADR 0074). The application calls
+   * it synchronously before the answer 401, only for a refusal that
+   * counts against the address of a client and stays under its limit.
+   * What it returns or throws changes no answer. There is no default:
+   * without it there is no server over HTTP.
+   */
+  readonly recordSignInRefusal: (refusal: HttpRefusedSignIn) => unknown;
 }
 
 /** What the server knows of the connection a request came in on. */
@@ -422,16 +447,23 @@ const isIdentity = (value: unknown): value is Identity => {
 // What a check of the sign-in gave, as the place ingress takes it: an
 // identity of the form the mount takes, or a reason of the list. Anything
 // else counts as the reason failed, so that a faulty check ends with 401
-// and never with an identity the pipeline cannot read.
+// and never with an identity the pipeline cannot read. A refusal keeps a
+// name only for a reason whose check found the entry of the token and only
+// in the form of a name (ADR 0074); any other name is left out, and the
+// refusal stays as it is.
 const checkedSignIn = (
   value: unknown,
 ):
   | { readonly identity: Identity; readonly reason?: undefined }
-  | { readonly reason: SignInRefusal } => {
+  | { readonly reason: SignInRefusal; readonly name?: string } => {
   if (!isRecord(value)) return { reason: 'failed' };
-  const { ok, identity, reason } = value;
+  const { ok, identity, reason, name } = value;
   if (ok === true && isIdentity(identity)) return { identity };
-  if (ok === false && isSignInRefusal(reason)) return { reason };
+  if (ok === false && isSignInRefusal(reason)) {
+    return namesToken(reason) && isBearerTokenName(name)
+      ? { reason, name }
+      : { reason };
+  }
   return { reason: 'failed' };
 };
 
@@ -455,7 +487,9 @@ const checkedSignIn = (
  *   over the limit of the address of the client, and for a request over
  *   the limit of its principal; a valid token passes also from an address
  *   over its limit, and a request without a token, with another scheme or
- *   refused for a fault of the server stays 401 (ADR 0073);
+ *   refused for a fault of the server stays 401 (ADR 0073); a failed
+ *   sign-in under the limit goes to `recordSignInRefusal` for the audit
+ *   before its 401, one over it does not (ADR 0074);
  * - 415 for a `POST` without JSON as its content type, 413 for a body over
  *   1 MiB, 400 for one that is no JSON or nests deeper than 64 levels;
  * - an error of JSON-RPC for `subscriptions/listen`, before the handler;
@@ -487,7 +521,7 @@ const checkedSignIn = (
  * ```
  */
 export function createHttpApp(options: HttpAppOptions): HttpApp {
-  const { logger, authenticate, rateLimits } = options;
+  const { logger, authenticate, rateLimits, recordSignInRefusal } = options;
   if (typeof authenticate !== 'function') {
     throw new TypeError('The server over HTTP needs a check of the sign-in.');
   }
@@ -500,6 +534,13 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   }
   const listed = listedHosts(options.allowedHosts);
   const proxies = listedProxies(options.trustedProxies);
+  // As with the sign-in and the counters, there is no server over HTTP
+  // whose failed sign-ins miss the audit (ADR 0074).
+  if (typeof recordSignInRefusal !== 'function') {
+    throw new TypeError(
+      'The server over HTTP needs the function that records a refused sign-in.',
+    );
+  }
   // The first layer, the check of the adapter, knows names only, without
   // port and scheme.
   const hostnames =
@@ -529,14 +570,28 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       // The answer does not depend on the log.
     }
   };
+  // Hands a failed sign-in to the composition root for the audit. A
+  // function that throws or rejects changes no answer.
+  const audit = (reason: SignInRefusal, name: string | undefined): void => {
+    try {
+      const returned: unknown = recordSignInRefusal(
+        Object.freeze(name === undefined ? { reason } : { reason, name }),
+      );
+      if (returned instanceof Promise) returned.catch(() => undefined);
+    } catch {
+      // The answer does not depend on the audit of a refusal.
+    }
+  };
   // A refused sign-in. One that counts against the address of the client
-  // gets 429 over the limit, without the line of each refusal; the others
-  // stay 401, also from an address over its limit (ADR 0073).
+  // gets 429 over the limit, without the line of each refusal and without
+  // a line in the audit; under the limit it goes to the audit. The others
+  // stay 401, also from an address over its limit (ADR 0073, ADR 0074).
   const refuseSignIn = (
-    reason: SignInRefusal,
+    refused: { readonly reason: SignInRefusal; readonly name?: string },
     request: Request,
     remoteAddress: string | undefined,
   ): Response => {
+    const { reason } = refused;
     if (isFailedSignIn(reason)) {
       const counted = rateLimits.countFailedSignIn(
         clientAddressKeyOf(
@@ -550,6 +605,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         if (counted.firstOver) warn(signInsLimitedEvent);
         return tooMany(sentences.signIns, counted.retryAfterSeconds);
       }
+      audit(reason, refused.name);
     }
     try {
       logger.warn(authRefusedEvent, { reason });
@@ -630,7 +686,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     }
     const checked = checkedSignIn(signedIn);
     if (checked.reason !== undefined) {
-      return refuseSignIn(checked.reason, request, remoteAddress);
+      return refuseSignIn(checked, request, remoteAddress);
     }
     const { identity } = checked;
     // Every request of a principal counts, before its body is read.
