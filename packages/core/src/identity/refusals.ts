@@ -43,6 +43,16 @@ export const signInRefusals = Object.freeze([
 export type SignInRefusal = (typeof signInRefusals)[number];
 
 /**
+ * The reasons that count as a failed sign-in against the address of a
+ * client, each of which gives a line of the type `auth` in the audit
+ * (ADR 0073, ADR 0074).
+ */
+export type FailedSignInRefusal = Exclude<
+  SignInRefusal,
+  'missing' | 'scheme' | 'tokens_file' | 'failed'
+>;
+
+/**
  * The reasons whose check found the entry of the token, so that the
  * refusal can name it: its last day is over, or its first day lies ahead.
  */
@@ -135,7 +145,9 @@ export function namesToken(
  * isFailedSignIn('tokens_file'); // false
  * ```
  */
-export function isFailedSignIn(reason: SignInRefusal): boolean {
+export function isFailedSignIn(
+  reason: SignInRefusal,
+): reason is FailedSignInRefusal {
   return (
     presentedCredential(reason) &&
     reason !== 'tokens_file' &&

@@ -172,6 +172,7 @@ export {
   createBearerTenantResolver,
   createStdioIdentity,
   createStdioTenantResolver,
+  type FailedSignInRefusal,
   isFailedSignIn,
   isSignInRefusal,
   type NamedSignInRefusal,

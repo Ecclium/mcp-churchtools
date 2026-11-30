@@ -306,6 +306,7 @@ Je Ereignis die Stufe und die Felder, die ein Aufruf höchstens setzt. Die Felde
 
 | Ereignis | Stufe | Felder | Bedeutung |
 | --- | --- | --- | --- |
+| `audit_auth_lines_limited` | `warn` | keine | In einer Minute kamen mehr als 60 abgewiesene Anmeldungen über HTTP, die als Zeile vom Typ `auth` ins Audit gehören. Bis zum Ende des Fensters von 60 Sekunden, das mit der ersten Zeile begann, schreibt der Server keine weitere solche Zeile, damit Fehlversuche von vielen Adressen das Audit nicht ohne Grenze wachsen lassen; die Anfragen erhalten weiter 401. Die Zeile steht einmal je Fenster und nennt weder Adresse noch Token. Die Gründe stehen weiter in `http_auth_refused`. |
 | `audit_chain_anchor` | `info` | `file`, `seq`, `hash` | Der Anker beim Schliessen einer Audit-Datei: `file` nennt die Datei, `seq` und `hash` die letzte Zeile ihrer Kette, beim Ende des Prozesses, beim Wechsel des Tages und beim Neuöffnen. Danach kommt keine Zeile mehr in die Datei. `ecclium audit verify` prüft, dass die Datei mit dieser Zeile endet. |
 | `audit_chain_write_anchor` | `info` | `file`, `seq`, `hash` | Der Anker der offenen Audit-Datei nach jedem Aufruf, der geschrieben haben kann, auch nach `ecclium undo` und `ecclium queue approve`: `file` nennt die Datei, `seq` und `hash` den Kopf ihrer Kette. Danach können weitere Zeilen folgen. `ecclium audit verify` prüft, dass die Zeile, die er nennt, noch dieselbe ist. |
 | `audit_file_closed` | `info` | `count` | Die Audit-Datei ist geschlossen. `count` nennt die Zeilen, die nicht ganz in die Datei kamen. |

@@ -351,6 +351,8 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       "Gescheiterte Anmeldungen kamen in einer Minute von mehr als 10'000 Adressen. Jede weitere Adresse zählt bis zum Ende des Fensters in einem gemeinsamen Zähler mit derselben Grenze, damit viele Adressen den Speicher nicht füllen. Die Zeile steht einmal je Fenster des gemeinsamen Zählers.",
     http_principals_full:
       "In einer Minute schickten mehr als 10'000 angemeldete Prinzipale Anfragen über HTTP. Jeder weitere zählt bis zum Ende des Fensters in einem gemeinsamen Zähler. Die Zeile steht einmal je Fenster des gemeinsamen Zählers.",
+    audit_auth_lines_limited:
+      'In einer Minute kamen mehr als 60 abgewiesene Anmeldungen über HTTP, die als Zeile vom Typ `auth` ins Audit gehören. Bis zum Ende des Fensters von 60 Sekunden, das mit der ersten Zeile begann, schreibt der Server keine weitere solche Zeile, damit Fehlversuche von vielen Adressen das Audit nicht ohne Grenze wachsen lassen; die Anfragen erhalten weiter 401. Die Zeile steht einmal je Fenster und nennt weder Adresse noch Token. Die Gründe stehen weiter in `http_auth_refused`.',
     http_last_use_failed:
       'Der Server konnte den Tag der letzten Verwendung eines Bearer-Tokens nicht im Zustandsordner festhalten, etwa weil der Ordner `quota` fehlt, eine Sperre nicht frei wurde, der Store nicht in fünf Sekunden antwortete oder die Datei `<Mandant>.last-use.json` nicht die Form hat, die Ecclium schreibt. Die Anmeldung gilt trotzdem. Bis die Datei wieder gilt oder entfernt ist, schreibt jede Anmeldung mit einem Token diese Zeile. Die Zeile nennt das Token nicht.',
     http_scope_refused:
