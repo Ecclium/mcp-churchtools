@@ -1716,6 +1716,65 @@ describe('an adoption (ADR 0032)', () => {
   });
 });
 
+describe('a failed sign-in (ADR 0074)', () => {
+  const auth: AuditDraft = {
+    type: 'auth',
+    tenantId: 'default',
+    actor: { kind: 'user', id: 'unauthenticated' },
+    mode: 'interactive',
+    outcome: 'denied',
+    errorCode: 'auth',
+    authReason: 'checksum',
+    objectRefs: [],
+    durationMs: 0,
+  };
+  const authLine = `{"v":1,"eventId":"${firstId}","ts":"2026-10-13T08:00:00.000Z","type":"auth","tenantId":"default","actor":{"kind":"user","id":"unauthenticated"},"mode":"interactive","outcome":"denied","objectRefs":[],"errorCode":"auth","authReason":"checksum","durationMs":0}`;
+
+  it('writes a failed sign-in as it is, into the file and as its copy, without one report', () => {
+    const { sink, file, audit, logs } = makeWithFile();
+    expect(sink.record(auth)).toBe(true);
+    expect(file()).toEqual([authLine]);
+    expect(audit()).toEqual([authLine]);
+    expect(logs()).toEqual([]);
+  });
+
+  it('records a failed sign-in without a valid reason with unknown and reports it', () => {
+    for (const authReason of [undefined, 'missing', 'failed', 'x', 3]) {
+      const { sink, audit, logs } = make();
+      sink.record({ ...auth, authReason } as unknown as AuditDraft);
+      const line = event(audit());
+      expect(line, String(authReason)).toMatchObject({
+        type: 'auth',
+        authReason: 'unknown',
+      });
+      expect(auditEventV1Schema.safeParse(line).success).toBe(true);
+      expect(events(logs())).toEqual([
+        authReason === undefined
+          ? 'audit_missing_auth_reason'
+          : 'audit_invalid_auth_reason',
+      ]);
+    }
+  });
+
+  it('leaves out the reason of a sign-in on any other line', () => {
+    const { sink, audit, logs } = make();
+    sink.record({ ...base, authReason: 'unknown' });
+    expect(audit()).toEqual([baseLine]);
+    expect(events(logs())).toEqual(['audit_invalid_auth_reason']);
+  });
+
+  it.each([
+    ['a registered tool', 'ct_group_search'],
+    ['the placeholder of a tool', 'ct_unknown'],
+  ])('leaves out %s, without asking the registry', (_, tool) => {
+    const { sink, file, logs, toolChecks } = makeWithFile();
+    sink.record({ ...auth, tool });
+    expect(file()).toEqual([authLine]);
+    expect(events(logs())).toEqual(['audit_invalid_tool']);
+    expect(toolChecks).toEqual([]);
+  });
+});
+
 describe('other optional fields', () => {
   it.each([
     ['runId', 'not-a-uuid', 'audit_invalid_run_id'],

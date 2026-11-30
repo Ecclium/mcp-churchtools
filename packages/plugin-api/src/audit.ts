@@ -13,11 +13,23 @@ import type { ErrorCode } from './errors.js';
  * `ecclium undo` that takes back a write of Ecclium from its snapshot, a
  * decision of the operator about an entry of the queue of approvals
  * (ADR 0031), the end of a run of a routine with how it ended
- * (ADR 0028, ADR 0033), or the run of `ecclium marker adopt` that signs
+ * (ADR 0028, ADR 0033), the run of `ecclium marker adopt` that signs
  * the section of a run anew after the key of the check codes was lost
- * (ADR 0032). Grows with the phases that add actions.
+ * (ADR 0032), or a failed sign-in over HTTP (ADR 0074). Grows with the
+ * phases that add actions.
  */
-export type AuditType = 'tool_call' | 'undo' | 'approval' | 'run' | 'adoption';
+export type AuditType =
+  'tool_call' | 'undo' | 'approval' | 'run' | 'adoption' | 'auth';
+
+/**
+ * Why a sign-in over HTTP failed, on a line of the type `auth` (ADR 0074):
+ * what followed the scheme `Bearer` had not the form of a token, its
+ * checksum was wrong, no entry had its hash (also after a revoke), its
+ * last day was over, or its first day lay ahead. Only the reasons that
+ * count against the address of a client, never a value of the request.
+ */
+export type AuditAuthReason =
+  'form' | 'checksum' | 'unknown' | 'expired' | 'not_yet_valid';
 
 /**
  * How a run of a routine ended (ADR 0033): its section written, the page
@@ -161,7 +173,8 @@ export interface AuditEventV1 {
   /**
    * Name of the tool, if the event concerns one. Never on a line of the
    * type `undo` or `approval`: neither calls a tool, and the tool of the
-   * write may no longer be registered.
+   * write may no longer be registered. Never on a line of the type `run`,
+   * `adoption` or `auth` either.
    */
   readonly tool?: string;
   /** How the action ended. */
@@ -195,6 +208,14 @@ export interface AuditEventV1 {
   readonly objectRefsOmitted?: number;
   /** Code of the error when the outcome is `error` or `denied`. */
   readonly errorCode?: ErrorCode;
+  /**
+   * Why a sign-in over HTTP failed, on every line of the type `auth` and
+   * never on another one (ADR 0074). Such a line names the actor
+   * `bearer:<name>` when the entry of the token was found and only its
+   * days did not hold, else `unauthenticated`; never an address and never
+   * a token.
+   */
+  readonly authReason?: AuditAuthReason;
   /**
    * Why the content policy refused the text of a write, in the order of
    * {@link contentViolationKinds}, only on a line with the outcome

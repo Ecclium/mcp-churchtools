@@ -89,6 +89,22 @@ const runEnd = (fields: Record<string, unknown> = {}): string =>
     ...fields,
   });
 
+/**
+ * A line of a failed sign-in over HTTP, with its reason and no tool and no
+ * ID (ADR 0074).
+ */
+const authLine = (fields: Record<string, unknown> = {}): string =>
+  event({
+    type: 'auth',
+    actor: { kind: 'user', id: 'unauthenticated' },
+    tool: undefined,
+    outcome: 'denied',
+    errorCode: 'auth',
+    authReason: 'unknown',
+    durationMs: 0,
+    ...fields,
+  });
+
 const line = (text: string, number: number): AuditLine => ({
   number,
   hash: sha256(text),
@@ -462,6 +478,60 @@ describe('summarizeAuditFiles', () => {
     expect(summary.queued).toBe(0);
     expect(summary.lines).toBe(8);
     expect(summary.skipped).toBe(0);
+  });
+
+  it('counts the failed sign-ins of a day in a row of their own, last of the day, and never finds one for an ID (ADR 0074)', () => {
+    const summary = summarizeAuditFiles({
+      folder: folderOf({
+        [nameOf(1)]: [
+          authLine(),
+          runEnd(),
+          authLine({
+            actor: { kind: 'user', id: 'bearer:claude-code-office' },
+            authReason: 'expired',
+          }),
+          event({ objectRefs: ['person:12'] }),
+          authLine({ ts: '2026-10-29T08:00:00.000Z', authReason: 'form' }),
+        ],
+      }),
+      object: 'person:12',
+    });
+    expect(
+      summary.rows.map(({ day, type, tool, calls, denied }) => ({
+        day,
+        type,
+        tool,
+        calls,
+        denied,
+      })),
+    ).toEqual([
+      {
+        day: '2026-10-29',
+        type: 'auth',
+        tool: undefined,
+        calls: 1,
+        denied: 1,
+      },
+      {
+        day: '2026-10-30',
+        type: 'tool_call',
+        tool: 'ct_persons_get',
+        calls: 1,
+        denied: 0,
+      },
+      { day: '2026-10-30', type: 'run', tool: undefined, calls: 1, denied: 0 },
+      { day: '2026-10-30', type: 'auth', tool: undefined, calls: 2, denied: 2 },
+    ]);
+    expect(summary.hits.map((hit) => hit.type)).toEqual(['tool_call']);
+    expect(summary.lines).toBe(5);
+    expect(summary.skipped).toBe(0);
+    // Counter-check: a line of the type auth without its reason does not
+    // fit the schema and is skipped.
+    const skipped = summarizeAuditFiles({
+      folder: folderOf({ [nameOf(1)]: [authLine({ authReason: undefined })] }),
+    });
+    expect(skipped.lines).toBe(0);
+    expect(skipped.skipped).toBe(1);
   });
 
   it('skips an end of a run without its result or with a tool', () => {

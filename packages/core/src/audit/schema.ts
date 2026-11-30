@@ -9,6 +9,7 @@
  */
 import {
   type ActorKind,
+  type AuditAuthReason,
   type AuditOutcome,
   type AuditRunResult,
   type AuditRunStep,
@@ -44,8 +45,10 @@ export const actorKinds: readonly ActorKind[] = Object.freeze([
  * Every {@link AuditType}, frozen: a call of a tool, the run of
  * `ecclium undo` that takes back a write from its snapshot, a decision
  * of the operator about an entry of the queue of approvals (ADR 0031),
- * the end of a run of a routine (ADR 0033), and the run of `ecclium marker
- * adopt` that signs the section of a run anew (ADR 0032).
+ * the end of a run of a routine (ADR 0033), the run of `ecclium marker
+ * adopt` that signs the section of a run anew (ADR 0032), and a failed
+ * sign-in over HTTP (ADR 0074). `ecclium audit show` sorts the rows of a
+ * day in this order.
  */
 export const auditTypes: readonly AuditType[] = Object.freeze([
   'tool_call',
@@ -53,7 +56,29 @@ export const auditTypes: readonly AuditType[] = Object.freeze([
   'approval',
   'run',
   'adoption',
+  'auth',
 ]);
+
+/**
+ * Every {@link AuditAuthReason}, frozen: the reasons of a refused sign-in
+ * that count against the address of a client (ADR 0073, ADR 0074), in the
+ * order of the list of the core. A test holds both lists alike, so that a
+ * reason gives a line exactly when it counts.
+ */
+export const auditAuthReasons: readonly AuditAuthReason[] = Object.freeze([
+  'form',
+  'checksum',
+  'unknown',
+  'expired',
+  'not_yet_valid',
+]);
+
+/**
+ * The ID of the actor of a failed sign-in whose token is not known
+ * (ADR 0074). The factory of the tenant context refuses it, as it refuses
+ * the placeholder, so that no call of a tool is ever recorded under it.
+ */
+export const unauthenticatedActorId = 'unauthenticated';
 
 /** Every {@link AuditRunResult}, frozen. */
 export const auditRunResults: readonly AuditRunResult[] = Object.freeze([
@@ -216,6 +241,7 @@ export const auditFieldSchemas = Object.freeze({
   withheldAfterRead: z.literal(true),
   rightsDriftAccepted: z.literal(true),
   errorCode: z.enum(errorCodes),
+  authReason: z.enum(auditAuthReasons),
   contentViolation: z.enum(contentViolationKinds),
   runResult: z.enum(auditRunResults),
   runStep: z.enum(auditRunSteps),
@@ -243,7 +269,11 @@ const fields = auditFieldSchemas;
  * tool, no state of a write and no way of a confirmation; no other line
  * has these fields (ADR 0033). A line of the type `adoption` signs the
  * section of a run anew for the operator: it always names the run, which
- * the operator named, and has no tool (ADR 0032). A count of left out
+ * the operator named, and has no tool (ADR 0032). A line of the type
+ * `auth` records a failed sign-in over HTTP: it names its reason in
+ * `authReason`, says `denied` with `auth`, is interactive, by a user, with
+ * no ID, and has nothing of a call, a write or a run; no other line has a
+ * reason of a sign-in (ADR 0074). A count of left out
  * IDs comes only with 100 IDs, and the mark of a result read but held back
  * only with `denied` and `policy_denied`. The copy on the stream of the logger is the same line
  * without the IDs and without the fields in {@link fileOnlyFields}.
@@ -291,6 +321,7 @@ export const auditEventV1Schema = z
       .readonly(),
     objectRefsOmitted: fields.objectRefsOmitted.optional(),
     errorCode: fields.errorCode.optional(),
+    authReason: fields.authReason.optional(),
     contentViolations: z
       .array(fields.contentViolation)
       .min(1)
@@ -334,16 +365,53 @@ export const auditEventV1Schema = z
   // An undo and a decision call no tool, and the tool of the write may no
   // longer be registered (ADR 0031). The end of a run calls none either:
   // its reads and its write have lines of their own (ADR 0033), nor does an
-  // adoption, which the core writes itself (ADR 0032).
+  // adoption, which the core writes itself (ADR 0032), nor a failed
+  // sign-in (ADR 0074).
   .refine(
     (event) =>
       (event.type !== 'undo' &&
         event.type !== 'approval' &&
         event.type !== 'run' &&
-        event.type !== 'adoption') ||
+        event.type !== 'adoption' &&
+        event.type !== 'auth') ||
       !Object.hasOwn(event, 'tool') ||
       event.tool === undefined,
   )
+  // A failed sign-in always names its reason, and only such a line does
+  // (ADR 0074).
+  .refine(
+    (event) =>
+      (event.type === 'auth') ===
+      (Object.hasOwn(event, 'authReason') && event.authReason !== undefined),
+  )
+  // A failed sign-in is a refusal with the code auth, of a user in the
+  // interactive mode, and names no object. It calls no tool and holds
+  // nothing of a call, a write or a run, so that its line can carry no
+  // value of the request (ADR 0074).
+  .refine((event) => {
+    if (event.type !== 'auth') return true;
+    const has = (key: keyof typeof event): boolean =>
+      Object.hasOwn(event, key) && event[key] !== undefined;
+    return (
+      event.outcome === 'denied' &&
+      event.errorCode === 'auth' &&
+      event.mode === 'interactive' &&
+      event.actor.kind === 'user' &&
+      event.objectRefs.length === 0 &&
+      ![
+        'tool',
+        'runId',
+        'routineId',
+        'confirmation',
+        'writeState',
+        'policyHash',
+        'provider',
+        'contentViolations',
+        'rightsDriftAccepted',
+        'withheldAfterRead',
+      ].some((key) => has(key as keyof typeof event))
+    );
+  })
   // An adoption always names the run whose section it signs (ADR 0032).
   .refine(
     (event) =>
@@ -449,7 +517,9 @@ export function auditEventJsonSchema(): Record<string, unknown> {
  * that a placeholder is never taken for a real value. The zero UUID in
  * `undoes` of an undo therefore names no write. On the end of a run, the
  * zero UUID names no run, and the result `failed` claims nothing was
- * written.
+ * written. A failed sign-in without a valid reason still records the
+ * failed sign-in, with `unknown`: no reason of the list is neutral, and
+ * the line must not be lost.
  */
 export const auditPlaceholders = Object.freeze({
   eventId: '00000000-0000-0000-0000-000000000000',
@@ -460,6 +530,7 @@ export const auditPlaceholders = Object.freeze({
   decision: 'rejected',
   runId: '00000000-0000-0000-0000-000000000000',
   runResult: 'failed',
+  authReason: 'unknown',
   tenantId: 'invalid',
   actor: Object.freeze({ kind: 'service', id: 'invalid' }),
   mode: 'unattended',

@@ -3,8 +3,9 @@
  * and tool the calls by outcome and the results held back after they were
  * read, the undos of `ecclium undo` in a row of their own, the decisions of
  * the operator about the queue of approvals in a row per decision
- * (ADR 0031), and, when asked for an ID of an object, the lines that name
- * it.
+ * (ADR 0031), the ends of runs, the adoptions and the failed sign-ins over
+ * HTTP in rows of their own (ADR 0074), and, when asked for an ID of an
+ * object, the lines that name it.
  *
  * Only whole lines that fit the schema of an audit event count, the others
  * are counted as skipped. The day comes from the time of the line, not
@@ -32,8 +33,9 @@ export interface AuditDayToolCounts {
   readonly day: string;
   /**
    * The type of the lines: `tool_call`, `undo` for the undos, `approval`
-   * for the decisions about the queue, or `run` for the ends of the runs
-   * of routines (ADR 0033).
+   * for the decisions about the queue, `run` for the ends of the runs of
+   * routines (ADR 0033), `adoption` for the adoptions (ADR 0032), or
+   * `auth` for the failed sign-ins over HTTP (ADR 0074).
    */
   readonly type: AuditType;
   /** For the decisions about the queue, which kind they are. */

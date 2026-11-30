@@ -7,6 +7,7 @@
  */
 export {
   actorKinds,
+  auditAuthReasons,
   auditEventJsonSchema,
   auditEventV1Schema,
   auditFieldSchemas,
@@ -19,6 +20,7 @@ export {
   confirmationPaths,
   fileOnlyFields,
   objectDomains,
+  unauthenticatedActorId,
   writeStateOutcomes,
   writeStates,
 } from './schema.js';

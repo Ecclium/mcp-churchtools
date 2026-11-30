@@ -189,6 +189,7 @@ const producerKeys: readonly string[] = Object.freeze([
   'objectRefs',
   'objectRefsOmitted',
   'errorCode',
+  'authReason',
   'contentViolations',
   'rightsDriftAccepted',
   'runResult',
@@ -443,6 +444,8 @@ function fill(
   const run = line['type'] === 'run';
   // The adoption of the section of a run (ADR 0032).
   const adoption = line['type'] === 'adoption';
+  // A failed sign-in over HTTP (ADR 0074).
+  const auth = line['type'] === 'auth';
 
   const tenantValid = scalar(
     'tenantId',
@@ -490,11 +493,11 @@ function fill(
   const tool = own(draft, 'tool');
   if (tool !== undefined) {
     // An undo and a decision call no tool (ADR 0031), nor do the end of a
-    // run (ADR 0033) and an adoption (ADR 0032): a tool on their line is
-    // left out, without a placeholder and without asking the registry.
-    // ct_unknown is what the pipeline writes for a tool that does not
-    // exist; it is valid and not asked about.
-    if (undo || approval || run || adoption) {
+    // run (ADR 0033), an adoption (ADR 0032) and a failed sign-in (ADR
+    // 0074): a tool on their line is left out, without a placeholder and
+    // without asking the registry. ct_unknown is what the pipeline writes
+    // for a tool that does not exist; it is valid and not asked about.
+    if (undo || approval || run || adoption || auth) {
       report('audit_invalid_tool');
     } else if (
       tool === placeholders.tool ||
@@ -635,6 +638,25 @@ function fill(
   } else {
     report('audit_invalid_error_code');
     line['errorCode'] = placeholders.errorCode;
+  }
+
+  // A failed sign-in always names its reason, and only such a line does
+  // (ADR 0074). Without a valid reason the line still records the failed
+  // sign-in, with the placeholder unknown, because no reason of the list
+  // is neutral and the line must not be lost.
+  const authReason = own(draft, 'authReason');
+  if (auth) {
+    if (authReason === undefined) {
+      report('audit_missing_auth_reason');
+      line['authReason'] = placeholders.authReason;
+    } else if (fits(fields.authReason, authReason)) {
+      line['authReason'] = authReason as string;
+    } else {
+      report('audit_invalid_auth_reason');
+      line['authReason'] = placeholders.authReason;
+    }
+  } else if (authReason !== undefined) {
+    report('audit_invalid_auth_reason');
   }
 
   // The reasons why the content policy refused a text, only on a refusal

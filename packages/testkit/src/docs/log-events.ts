@@ -463,6 +463,8 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'Eine Zeile vom Typ `run` kam ohne die Kennung ihres Laufs. Die Zeile im Audit trägt in `runId` die Null-UUID als Platzhalter, die keinen Lauf nennt.',
     audit_missing_run_result:
       'Eine Zeile vom Typ `run` kam ohne den Ausgang des Laufs. Die Zeile im Audit trägt in `runResult` den Platzhalter `failed`, der keinen Schreibvorgang behauptet, und sagte sie `ok`, dann den Ausgang `error`.',
+    audit_missing_auth_reason:
+      'Eine Zeile vom Typ `auth` kam ohne den Grund der abgewiesenen Anmeldung. Die Zeile im Audit hält den Fehlversuch trotzdem fest, mit dem Platzhalter `unknown` in `authReason`.',
     audit_unknown_fields:
       'Eine Zeile kam mit Feldern, die das Schema nicht kennt. `count` nennt ihre Zahl, die Felder fallen weg.',
     audit_schema_mismatch:

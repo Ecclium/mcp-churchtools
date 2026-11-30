@@ -10,8 +10,10 @@ import type {
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { z } from 'zod';
 
+import { isFailedSignIn, signInRefusals } from '../identity/refusals.js';
 import {
   actorKinds,
+  auditAuthReasons,
   auditEventJsonSchema,
   auditEventV1Schema,
   auditFieldSchemas as fields,
@@ -21,6 +23,7 @@ import {
   auditTypes,
   confirmationPaths,
   objectDomains,
+  unauthenticatedActorId,
   writeStateOutcomes,
   writeStates,
 } from './index.js';
@@ -42,6 +45,7 @@ const everyType: Readonly<Record<AuditType, true>> = {
   approval: true,
   run: true,
   adoption: true,
+  auth: true,
 };
 const everyRunResult: Readonly<Record<AuditRunResult, true>> = {
   written: true,
@@ -138,6 +142,20 @@ const adoption: AuditEventV1 = {
   confirmation: 'operator',
   writeState: 'verified',
   objectRefs: ['wiki_category:12', 'wiki_page:34'],
+};
+// A failed sign-in over HTTP (ADR 0074): its reason from the fixed list,
+// denied with auth, without a tool, an ID or anything of a write or a run.
+const authLine: AuditEventV1 = {
+  ...valid,
+  type: 'auth',
+  tenantId: 'default',
+  actor: { kind: 'user', id: 'unauthenticated' },
+  mode: 'interactive',
+  outcome: 'denied',
+  errorCode: 'auth',
+  authReason: 'unknown',
+  objectRefs: [],
+  durationMs: 0,
 };
 // The same run, failed in a step with an error code.
 const failedRun: AuditEventV1 = {
@@ -468,6 +486,96 @@ describe('auditEventV1Schema', () => {
         Object.keys(field).join(),
       ).toBe(false);
     }
+  });
+
+  it('takes a failed sign-in with its reason, and the actor of a token found (ADR 0074)', () => {
+    expect(passes(auditEventV1Schema, authLine)).toBe(true);
+    for (const authReason of auditAuthReasons) {
+      expect(
+        passes(auditEventV1Schema, { ...authLine, authReason }),
+        authReason,
+      ).toBe(true);
+    }
+    expect(
+      passes(auditEventV1Schema, {
+        ...authLine,
+        actor: { kind: 'user', id: 'bearer:claude-code-office' },
+        authReason: 'expired',
+      }),
+    ).toBe(true);
+    // Counter-checks: a reason outside the list, and none at all.
+    for (const authReason of ['missing', 'tokens_file', 'failed', 'x', 1]) {
+      expect(
+        passes(auditEventV1Schema, { ...authLine, authReason }),
+        String(authReason),
+      ).toBe(false);
+    }
+    expect(
+      passes(auditEventV1Schema, { ...authLine, authReason: undefined }),
+    ).toBe(false);
+  });
+
+  it('keeps a failed sign-in to a refusal with auth, by a user, without anything of a call, a write or a run (ADR 0074)', () => {
+    for (const field of [
+      { outcome: 'ok', errorCode: undefined },
+      { outcome: 'error' },
+      { errorCode: 'permission' },
+      { mode: 'unattended' },
+      { mode: 'operator' },
+      { actor: { kind: 'service', id: 'unauthenticated' } },
+      { objectRefs: ['person:1'] },
+      { tool: 'ct_whoami' },
+      { tool: auditPlaceholders.tool },
+      { runId: runEnd.runId },
+      { routineId: 'weekly-report' },
+      { confirmation: 'policy' },
+      { writeState: 'denied' },
+      { policyHash: 'a'.repeat(64) },
+      {
+        provider: {
+          vendor: 'example',
+          model: 'example-model-1',
+          hostingCountry: 'CH',
+          endpointHost: 'api.example.org',
+        },
+      },
+      { contentViolations: ['link'] },
+      { rightsDriftAccepted: true },
+      { withheldAfterRead: true, errorCode: 'policy_denied' },
+      { undoes: undo.undoes },
+      { queueId: rejection.queueId, decision: 'approved' },
+      { runResult: 'failed' },
+    ]) {
+      expect(
+        passes(auditEventV1Schema, { ...authLine, ...field }),
+        JSON.stringify(field),
+      ).toBe(false);
+    }
+  });
+
+  it('names the reason of a failed sign-in only on its line (ADR 0074)', () => {
+    for (const other of [valid, undo, rejection, runEnd, adoption]) {
+      expect(passes(auditEventV1Schema, other), other.type).toBe(true);
+      expect(
+        passes(auditEventV1Schema, {
+          ...other,
+          outcome: 'denied',
+          errorCode: 'auth',
+          authReason: 'unknown',
+          ...(other.type === 'run' ? { runResult: 'failed' } : {}),
+        }),
+        other.type,
+      ).toBe(false);
+    }
+  });
+
+  it('keeps the reasons of a failed sign-in to those that count against the address of a client', () => {
+    // One source: a reason that counts gives a line, any other none
+    // (ADR 0073, ADR 0074).
+    expect(auditAuthReasons).toEqual(signInRefusals.filter(isFailedSignIn));
+    expect(Object.isFrozen(auditAuthReasons)).toBe(true);
+    expect(passes(fields.authReason, auditPlaceholders.authReason)).toBe(true);
+    expect(passes(fields.actorId, unauthenticatedActorId)).toBe(true);
   });
 
   it('keeps the result, the step, the try and the period to the end of a run (ADR 0033)', () => {
@@ -963,7 +1071,12 @@ describe('auditEventJsonSchema', () => {
       'objectRefsOmitted',
     );
     expect(schema['properties']).toMatchObject({
-      type: { enum: ['tool_call', 'undo', 'approval', 'run', 'adoption'] },
+      type: {
+        enum: ['tool_call', 'undo', 'approval', 'run', 'adoption', 'auth'],
+      },
+      authReason: {
+        enum: ['form', 'checksum', 'unknown', 'expired', 'not_yet_valid'],
+      },
       runResult: {
         enum: [
           'written',

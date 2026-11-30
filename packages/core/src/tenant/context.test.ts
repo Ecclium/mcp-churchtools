@@ -225,6 +225,24 @@ describe('createTenantContext refuses', () => {
     },
   );
 
+  // The actor of a failed sign-in whose token is not known (ADR 0074): no
+  // call of a tool may stand under it.
+  it.each(actorKinds)(
+    'the actor of a failed sign-in with the kind %s',
+    (kind) => {
+      refuses(
+        {
+          ...valid(),
+          assignment: {
+            tenantId: 'default',
+            actor: { kind, id: 'unauthenticated' },
+          },
+        },
+        'The actor is invalid.',
+      );
+    },
+  );
+
   it.each([
     ['an e-mail address', { kind: 'user', id: 'stdio:max.mustermann' }],
     ['a capital', { kind: 'user', id: 'stdio:Max' }],
