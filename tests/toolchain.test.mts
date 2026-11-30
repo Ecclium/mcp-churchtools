@@ -335,6 +335,8 @@ interface RenovateRule {
   readonly matchDepTypes?: readonly string[];
   readonly matchPackageNames?: readonly string[];
   readonly matchUpdateTypes?: readonly string[];
+  readonly dependencyDashboardApproval?: boolean;
+  readonly prBodyNotes?: readonly string[];
 }
 
 interface RenovateConfig {
@@ -524,6 +526,95 @@ describe('Renovate', () => {
         .filter((entry) => entry.key === 'enabled' && entry.value !== false)
         .map((entry) => entry.path),
     ).toEqual([]);
+  });
+
+  // An action in a job that writes or holds a secret is allowed by the
+  // organisation with its exact SHA only (ADR 0021, ADR 0077). Renovate
+  // names such actions in one rule, whose note reminds the maintainer to add
+  // the new SHA before merging. actions/checkout is allowed by name.
+  const workflowDirectory = new URL('../.github/workflows/', import.meta.url);
+  /** The actions, as owner/repo, of every job that writes or holds a secret. */
+  const privilegedActions = (): string[] =>
+    [
+      ...new Set(
+        readdirSync(workflowDirectory)
+          .filter((name) => /\.ya?ml$/.test(name))
+          .flatMap((name) =>
+            jobsOf(readFileSync(new URL(name, workflowDirectory), 'utf8')),
+          )
+          .filter(
+            ([, job]) =>
+              /^ {6}[\w-]+: write\b/m.test(job) ||
+              /\$\{\{[^}]*\bsecrets\b/.test(job),
+          )
+          .flatMap(([, job]) =>
+            [
+              ...job.matchAll(/^\s*(?:- )?uses: ([\w.-]+\/[\w.-]+)[^@\s]*@/gm),
+            ].map((match) => match[1] ?? ''),
+          ),
+      ),
+    ]
+      .filter((name) => name !== 'actions/checkout')
+      .sort();
+  /** The actions that the rule for exact SHAs does not name. */
+  const missingFromExactShaRule = (
+    actions: readonly string[],
+    candidates: readonly RenovateRule[],
+  ): string[] => {
+    const rule = candidates.find(
+      (candidate) =>
+        candidate.matchPackageNames?.includes('ossf/scorecard-action') ===
+          true && candidate.prBodyNotes !== undefined,
+    );
+    return actions.filter(
+      (action) => rule?.matchPackageNames?.includes(action) !== true,
+    );
+  };
+
+  it('names every action of a job that writes or holds a secret in the rule for exact SHAs', () => {
+    const actions = privilegedActions();
+    expect(actions).toEqual([
+      'actions/upload-artifact',
+      'anthropics/claude-code-action',
+      'github/codeql-action',
+      'ossf/scorecard-action',
+    ]);
+    expect(missingFromExactShaRule(actions, rules)).toEqual([]);
+    const withoutReview = rules.map((rule) =>
+      rule.matchPackageNames?.includes('ossf/scorecard-action') === true
+        ? {
+            ...rule,
+            matchPackageNames: rule.matchPackageNames.filter(
+              (name) => name !== 'anthropics/claude-code-action',
+            ),
+          }
+        : rule,
+    );
+    expect(missingFromExactShaRule(actions, withoutReview)).toEqual([
+      'anthropics/claude-code-action',
+    ]);
+  });
+
+  // The action of the security review publishes a release almost every day.
+  // Renovate opens a pull request for it only after approval on the
+  // dependency dashboard (ADR 0077).
+  it('updates the action of the security review only after approval', () => {
+    const approval = rules.filter(
+      (rule) =>
+        rule.matchPackageNames?.includes('anthropics/claude-code-action') ===
+          true && rule.dependencyDashboardApproval === true,
+    );
+    expect(approval).toHaveLength(1);
+    const [rule] = approval;
+    expect(Object.keys(rule ?? {}).sort()).toEqual([
+      'dependencyDashboardApproval',
+      'description',
+      'matchManagers',
+      'matchPackageNames',
+      'prBodyNotes',
+    ]);
+    expect(rule?.matchManagers).toEqual(['github-actions']);
+    expect(rule?.matchPackageNames).toEqual(['anthropics/claude-code-action']);
   });
 });
 

@@ -169,10 +169,20 @@
         'ossf/scorecard-action',
         'github/codeql-action',
         'actions/upload-artifact',
+        'anthropics/claude-code-action',
       ],
       automerge: false,
       prBodyNotes: [
         'The organisation allows this action with its exact SHA only. Add the new SHA to the allowlist of the organisation before merging; until then the workflow cannot start.',
+      ],
+    },
+    {
+      description: 'The action of the advisory security review (ADR 0077) publishes a release almost every day. Renovate opens a pull request for it only after approval on the dependency dashboard, so that each update is a decision of the maintainer.',
+      matchManagers: ['github-actions'],
+      matchPackageNames: ['anthropics/claude-code-action'],
+      dependencyDashboardApproval: true,
+      prBodyNotes: [
+        'The action installs Bun with oven-sh/setup-bun, which the organisation also allows with its exact SHA only. If the action.yml of the new version names another SHA for it, add that one to the allowlist as well.',
       ],
     },
     {
