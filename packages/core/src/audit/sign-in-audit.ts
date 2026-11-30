@@ -128,7 +128,7 @@ const actorIdOf = (reason: SignInRefusal, name: unknown): string =>
  * @param options - The audit sink, the clock and the logger.
  * @returns The audit, frozen. It holds the state of its window.
  * @throws {TypeError} When the sink has no `record`, the clock no `now` or
- *   the logger no `warn`.
+ *   the logger is no object.
  * @example
  * ```ts
  * const signIns = createSignInAudit({ audit, clock, logger });
@@ -137,10 +137,13 @@ const actorIdOf = (reason: SignInRefusal, name: unknown): string =>
  */
 export function createSignInAudit(options: SignInAuditOptions): SignInAudit {
   const { audit, clock, logger } = options as Partial<SignInAuditOptions>;
+  // The logger is checked as an object only: a method of a logger is only
+  // ever called, so that the check of the log lines sees every event.
   if (
     typeof audit?.record !== 'function' ||
     typeof clock?.now !== 'function' ||
-    typeof logger?.warn !== 'function'
+    typeof logger !== 'object' ||
+    (logger as unknown) === null
   ) {
     throw new TypeError(
       'The audit of failed sign-ins needs an audit sink, a clock and a logger.',

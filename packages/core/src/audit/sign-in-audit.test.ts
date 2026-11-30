@@ -305,6 +305,8 @@ describe('createSignInAudit', () => {
       { audit, clock },
       { audit: {}, clock, logger },
       { audit, clock: {}, logger },
+      { audit, clock, logger: null },
+      { audit, clock, logger: 'log' },
     ]) {
       expect(() => createSignInAudit(options as never)).toThrow(TypeError);
     }
