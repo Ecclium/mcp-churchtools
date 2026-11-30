@@ -230,17 +230,23 @@ describe('findBearerToken', () => {
     });
   });
 
-  it('holds until the end of the day expiresAt and refuses the day after as expired', () => {
+  it('holds until the end of the day expiresAt and refuses the day after as expired, with the name of its entry', () => {
     const token = createBearerToken();
-    const entries = [entry(token, { expiresAt: '2026-11-26' })];
+    const entries = [
+      entry(createBearerToken(), { name: 'other' }),
+      entry(token, { expiresAt: '2026-11-26' }),
+    ];
     expect(findBearerToken(entries, token, '2026-11-26').ok).toBe(true);
+    // The name lets the audit name the actor of the failed sign-in
+    // (ADR 0074); it is the name of the entry found, not of another one.
     expect(findBearerToken(entries, token, '2026-11-27')).toEqual({
       ok: false,
       reason: 'expired',
+      name: 'claude-code-office',
     });
   });
 
-  it('refuses an entry whose first day lies ahead as not yet valid', () => {
+  it('refuses an entry whose first day lies ahead as not yet valid, with the name of its entry', () => {
     const token = createBearerToken();
     const entries = [
       entry(token, { createdAt: '2026-11-27', expiresAt: '2027-05-26' }),
@@ -248,6 +254,7 @@ describe('findBearerToken', () => {
     expect(findBearerToken(entries, token, '2026-11-26')).toEqual({
       ok: false,
       reason: 'not_yet_valid',
+      name: 'claude-code-office',
     });
     expect(findBearerToken(entries, token, '2026-11-27').ok).toBe(true);
   });

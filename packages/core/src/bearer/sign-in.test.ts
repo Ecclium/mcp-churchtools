@@ -201,14 +201,20 @@ describe('a refused sign-in', () => {
       tokensFile: path,
       clock: clockAt(Date.UTC(2026, 11, 4)),
     });
-    await expect(after(`Bearer ${token}`)).resolves.toEqual(refused('expired'));
+    // Both found the entry, so the refusal names the token for the audit
+    // (ADR 0074).
+    await expect(after(`Bearer ${token}`)).resolves.toEqual({
+      ...refused('expired'),
+      name: 'claude-code-office',
+    });
     const before = createBearerSignIn({
       tokensFile: path,
       clock: clockAt(Date.UTC(2026, 10, 25, 23, 59, 59, 999)),
     });
-    await expect(before(`Bearer ${token}`)).resolves.toEqual(
-      refused('not_yet_valid'),
-    );
+    await expect(before(`Bearer ${token}`)).resolves.toEqual({
+      ...refused('not_yet_valid'),
+      name: 'claude-code-office',
+    });
   });
 
   it('reads the file anew for every request: a revoke holds from the next one on, a new token as well', async () => {

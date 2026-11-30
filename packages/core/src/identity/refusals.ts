@@ -42,10 +42,30 @@ export const signInRefusals = Object.freeze([
 /** A reason to refuse a sign-in. */
 export type SignInRefusal = (typeof signInRefusals)[number];
 
-/** What a check of the sign-in gives for one request. */
+/**
+ * The reasons whose check found the entry of the token, so that the
+ * refusal can name it: its last day is over, or its first day lies ahead.
+ */
+export type NamedSignInRefusal = 'expired' | 'not_yet_valid';
+
+/**
+ * What a check of the sign-in gives for one request. Only a refusal whose
+ * check found the entry of the token may carry its name, which the audit
+ * makes the actor `bearer:<name>` of the failed sign-in (ADR 0074). The
+ * log never names it.
+ */
 export type SignInResult =
   | { readonly ok: true; readonly identity: Identity }
-  | { readonly ok: false; readonly reason: SignInRefusal };
+  | {
+      readonly ok: false;
+      readonly reason: Exclude<SignInRefusal, NamedSignInRefusal>;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: NamedSignInRefusal;
+      /** The name of the entry of the token, such as `claude-code-office`. */
+      readonly name?: string;
+    };
 
 /**
  * Tells whether a value is a reason of the list, compared exactly.
@@ -77,6 +97,26 @@ export function isSignInRefusal(value: unknown): value is SignInRefusal {
  */
 export function presentedCredential(reason: SignInRefusal): boolean {
   return reason !== 'missing' && reason !== 'scheme';
+}
+
+/**
+ * Tells whether the check of a refusal found the entry of the token, so
+ * that the refusal can name it (ADR 0074): the token exists, but its last
+ * day is over or its first day lies ahead. Any other refusal knows no
+ * entry, also one of a revoked token, which has none any more.
+ *
+ * @param reason - A reason of the list.
+ * @returns Whether it can carry the name of the token.
+ * @example
+ * ```ts
+ * namesToken('expired'); // true
+ * namesToken('unknown'); // false
+ * ```
+ */
+export function namesToken(
+  reason: SignInRefusal,
+): reason is NamedSignInRefusal {
+  return reason === 'expired' || reason === 'not_yet_valid';
 }
 
 /**
