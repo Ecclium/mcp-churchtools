@@ -62,9 +62,12 @@ const rightsOf = (job: string): string => {
     .join(', ');
 };
 
-/** The triggers under `on:`, on its line or in the block below it. */
+/**
+ * The triggers under `on:`, quoted or not, on its line or in the block
+ * below it, comments included.
+ */
 const triggersOf = (workflow: string): string => {
-  const block = /^on:(.*)\n((?:(?: .*)?\n)*)/m.exec(workflow);
+  const block = /^['"]?on['"]?\s*:(.*)\n((?:(?: .*|#.*)?\n)*)/m.exec(workflow);
   return `${block?.[1] ?? ''}\n${block?.[2] ?? ''}`;
 };
 
@@ -78,15 +81,19 @@ const secretLines = (
     ['', header],
     ...jobsOf(workflow),
   ];
+  // An expression may run over several lines; the line where it starts
+  // names it.
   return parts.flatMap(([job, text]) =>
-    text
-      .split('\n')
-      .filter((line) =>
-        (line.match(/\$\{\{[^}]*\}\}|\$\{\{.*$/g) ?? []).some((expression) =>
-          /\bsecrets\b/i.test(expression),
-        ),
-      )
-      .map((line) => ({ where: `${name} ${job}`.trim(), line })),
+    [...text.matchAll(/\$\{\{[\s\S]*?(?:\}\}|$)/g)]
+      .filter((match) => /\bsecrets\b/i.test(match[0]))
+      .map((match) => {
+        const start = text.lastIndexOf('\n', match.index) + 1;
+        const end = text.indexOf('\n', match.index);
+        return {
+          where: `${name} ${job}`.trim(),
+          line: text.slice(start, end === -1 ? undefined : end),
+        };
+      }),
   );
 };
 
@@ -262,6 +269,26 @@ describe('rights and secrets of the workflows', () => {
       [
         'security-review.yml',
         (text) => text.replace(/^on:\n/m, 'on:\n  pull_request_target:\n'),
+      ],
+      [
+        'ci.yml',
+        (text) => text.replace(/^on:\n/m, '"on":\n  pull_request_target:\n'),
+      ],
+      [
+        'ci.yml',
+        (text) =>
+          text.replace(
+            /^on:\n/m,
+            'on:\n# a comment\n  workflow_run:\n    workflows: [x]\n',
+          ),
+      ],
+      [
+        'ci.yml',
+        (text) =>
+          text.replace(
+            /^env:\n/m,
+            'env:\n  NPM_TOKEN: ${{\n    secrets.NPM_TOKEN }}\n',
+          ),
       ],
     ];
     for (const [index, [file, mutate]] of mutations.entries()) {

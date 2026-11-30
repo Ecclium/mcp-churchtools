@@ -542,9 +542,11 @@ describe('Renovate', () => {
           .flatMap((name) =>
             jobsOf(readFileSync(new URL(name, workflowDirectory), 'utf8')),
           )
+          // Writes: a right with write under permissions, also inline as
+          // write-all or in a flow map.
           .filter(
             ([, job]) =>
-              /^ {6}[\w-]+: write\b/m.test(job) ||
+              /^ {6}[\w-]+: write\b|^ {4}permissions:.*\bwrite/m.test(job) ||
               /\$\{\{[^}]*\bsecrets\b/.test(job),
           )
           .flatMap(([, job]) =>
@@ -615,6 +617,16 @@ describe('Renovate', () => {
     ]);
     expect(rule?.matchManagers).toEqual(['github-actions']);
     expect(rule?.matchPackageNames).toEqual(['anthropics/claude-code-action']);
+    // Later rules win, so no rule may take the approval back or merge.
+    for (const other of rules.filter(
+      (candidate) =>
+        candidate.matchPackageNames?.includes(
+          'anthropics/claude-code-action',
+        ) === true,
+    )) {
+      expect(other.dependencyDashboardApproval).not.toBe(false);
+      expect(other.automerge).not.toBe(true);
+    }
   });
 });
 
