@@ -56,8 +56,9 @@ jobs:
       contents: read # check out the pull request
       pull-requests: read # let the action read the pull request
     env:
-      # Keeps the API key and the job token out of the environment of the
-      # commands the model runs.
+      # Asks the action to remove the API key and the job token from the
+      # environment of the commands the model runs, on a best-effort basis
+      # by its own account.
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1'
     outputs:
       result: ${{ steps.review.outputs.structured_output }}
