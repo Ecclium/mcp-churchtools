@@ -15,8 +15,10 @@
 # review holds the API key of a separate workspace with a spending limit
 # and only reads; the model gets no tool that writes to GitHub, no shell,
 # no edits and no web access, and --permission-mode default makes that a
-# strict list. Processes keep their environment, the key included, under
-# /proc, so reading there is denied as well. comment may write the
+# strict list. The setting blockReadsOutsideWorkingDirectories makes the
+# file tools refuse any path outside the working tree, and processes keep
+# their environment, the key included, under /proc, so a rule denies
+# reading there as well. comment may write the
 # comment, holds no key, checks out nothing and runs only the script below,
 # with bash, jq and gh of the runner. The action is pinned to a full commit
 # SHA and allowed by the organisation with this SHA only, together with the
@@ -84,6 +86,7 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ github.token }}
+          settings: '{"permissions":{"blockReadsOutsideWorkingDirectories":true}}'
           prompt: |
             Review pull request ${{ github.event.pull_request.number }} of ${{ github.repository }} for security problems, and only for those.
 
@@ -97,7 +100,7 @@ jobs:
             - code that bypasses the redaction of personal data, the audit, the write guard or the content policy, or that logs tokens or the bodies of requests and responses;
             - injection, path traversal, server-side request forgery, unsafe parsing or regular expressions, missing checks of authentication or rights, and files or directories that others can read or write.
 
-            Do not report style, naming, tests or performance unless they cause a security problem. Report each problem once, with the file, the line in the new version where it applies, a short title, its severity and why it matters. If you find nothing, return an empty list. Write in English, as plain text without Markdown and without links, and do not mention anyone.
+            Do not report style, naming, tests or performance unless they cause a security problem. Report each problem once, with the file, the line in the new version where it applies, a short title, its severity and why it matters. If you find nothing, return an empty list. Write in English, as plain text without Markdown and without links, and do not mention anyone. Never quote the value or the prefix of a secret, key or token; name the file and the line instead.
           claude_args: >-
             --model ${{ vars.SECURITY_REVIEW_MODEL }}
             --permission-mode default

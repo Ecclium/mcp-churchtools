@@ -120,6 +120,11 @@ const deniedTools = [
   'Read(//sys/**)',
 ];
 
+// Makes the file tools refuse any path outside the working tree.
+const readBlock = JSON.stringify({
+  permissions: { blockReadsOutsideWorkingDirectories: true },
+});
+
 const secretLine =
   '          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}';
 
@@ -227,7 +232,7 @@ export function securityReviewViolations(workflow: string): string[] {
   // of the options are indented further.
   if (
     keysAt(action, 10).sort().join(',') !==
-    'anthropic_api_key,claude_args,github_token,prompt'
+    'anthropic_api_key,claude_args,github_token,prompt,settings'
   ) {
     found.push('The action gets other inputs.');
   }
@@ -236,6 +241,9 @@ export function securityReviewViolations(workflow: string): string[] {
   }
   if (!action.includes('\n          github_token: ${{ github.token }}\n')) {
     found.push('The action gets another token than the one of the job.');
+  }
+  if (!action.includes(`\n          settings: '${readBlock}'\n`)) {
+    found.push('The file tools may read outside the working tree.');
   }
   if (
     !action.includes(
@@ -342,7 +350,7 @@ describe('security-review.yml', () => {
         'allow_fork_prs',
         'allowed_bots',
         'allowed_non_write_users',
-        'settings',
+        'plugin_marketplaces',
         'plugins',
       ].map((input) =>
         afterLine(
@@ -355,6 +363,12 @@ describe('security-review.yml', () => {
           'github_token: ${{ github.token }}',
           'github_token: ${{ secrets.TOKEN }}',
         ),
+      (text) =>
+        text.replace(
+          '"blockReadsOutsideWorkingDirectories":true',
+          '"blockReadsOutsideWorkingDirectories":false',
+        ),
+      (text) => text.replace(/^ {10}settings: .*\n/m, ''),
       (text) =>
         text.replace(
           '            --permission-mode default',
