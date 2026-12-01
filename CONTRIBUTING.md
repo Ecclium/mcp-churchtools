@@ -61,6 +61,8 @@ Name und E-Mail-Adresse im Sign-off müssen zum Autor oder zur Autorin des Commi
 - Jeder Commit trägt das Sign-off seiner Autorin oder seines Autors. Der Git-Hook aus der Einrichtung weist einen Commit ohne Sign-off ab, in CI prüft der Job `dco` jeden Commit des Pull Requests. Ausgenommen ist nur ein Merge-Commit mit genau zwei Eltern, der nichts ausser dem Zusammenführen enthält, wie ihn «Update branch» auf GitHub erzeugt. Während eines Merges prüft der Hook das Sign-off nicht, das übernimmt der Job `dco`. Ein fehlendes Sign-off setzen Sie nachträglich mit `git rebase --signoff origin/main`, in einem Fork mit dem Remote des Projekts, etwa `upstream/main`, und übertragen den Branch danach mit `git push --force-with-lease`.
 - Jede neue Abhängigkeit wird im Commit begründet: Zweck, Lizenz, erwogene Alternativen. Eine kleine Zahl von Abhängigkeiten ist ein Qualitätsmerkmal.
 
+Pull Requests aus Branches dieses Repositorys, ausser Entwürfen und denen von Renovate, erhalten zusätzlich eine beratende Sicherheitsdurchsicht durch ein Sprachmodell, als Kommentar am Pull Request ([ADR 0077](docs/adr/0077-sicherheitsdurchsicht-in-ci.md)). Sie ist keine Pflichtprüfung und ersetzt keine Durchsicht durch eine Person. Pull Requests aus Forks erhalten sie nicht, weil ihr Inhalt das Modell steuern könnte und Läufe aus Forks keinen Schlüssel erhalten.
+
 ## Sprache
 
 - Code, Bezeichner, Kommentare, Commit-Messages, Issues und Pull Requests auf Englisch.
