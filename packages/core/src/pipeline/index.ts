@@ -27,6 +27,7 @@ export {
   type ToolPipelineOptions,
   type ToolRequest,
   maxAdoptionWrites,
+  readinessAssignment,
   scopesOf,
   tenantOfAssignment,
   type UndoCall,

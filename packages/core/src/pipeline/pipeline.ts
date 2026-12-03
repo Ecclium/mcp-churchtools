@@ -127,6 +127,7 @@ import {
   sealRedacted,
 } from '../redaction/redacted.js';
 import { createTenantContext } from '../tenant/context.js';
+import { defaultTenantId, toTenantId } from '../tenant/tenant-id.js';
 import {
   approvalKeyOf,
   type ConfirmationAnswer,
@@ -885,7 +886,32 @@ export interface ToolPipeline {
    *   rejects.
    */
   showQueue(call: QueueCall, request: ToolRequest): Promise<QueueShowOutcome>;
+  /**
+   * Asks ChurchTools whether it answers for the account of the server, for
+   * the readiness of the server over HTTP (ADR 0073): `GET /api/whoami`
+   * through the one client of the pipeline and its throttle (ADR 0057),
+   * whose log lines name the tenant and actor of the request. It writes no
+   * audit line: it is no call of a tool, and it hands out nothing but
+   * ready or not ready, never the account it read (ADR 0028).
+   *
+   * @param request - Tenant, actor and signal of the probe; the
+   *   composition root names the server itself as its actor.
+   * @returns Whether the client gave the account. Every error, a full
+   *   throttle and an aborted signal give false. It never rejects.
+   */
+  ready(request: ToolRequest): Promise<boolean>;
 }
+
+/**
+ * Tenant and actor of the probe of the readiness of the server over HTTP
+ * (ADR 0073): the tenant default of the free core and the server itself as
+ * a service. They name the log lines of the probe; no audit line names
+ * them, because the probe writes none.
+ */
+export const readinessAssignment: TenantAssignment = Object.freeze({
+  tenantId: toTenantId(defaultTenantId) as TenantAssignment['tenantId'],
+  actor: Object.freeze({ kind: 'service', id: 'service:readiness' }),
+});
 
 /** What the composition root builds the pipeline from. */
 export interface ToolPipelineOptions {
@@ -4182,6 +4208,34 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       : end.outcome;
   };
 
+  // The probe of the readiness over HTTP (ADR 0073): the account through
+  // the one client and its throttle, so that a probe counts against the
+  // same rate as every call (ADR 0057). No audit line: the probe is no call
+  // of a tool and hands out nothing but ready or not ready (ADR 0028).
+  // Every failure, also a context the request cannot give, is not ready.
+  const ready = async (request: ToolRequest): Promise<boolean> => {
+    try {
+      const assignment = copyAssignment(request.assignment);
+      if (assignment === undefined || isAborted(request.signal)) return false;
+      const ctx = createTenantContext({
+        assignment,
+        instance: origin,
+        mode: request.mode,
+        redaction: request.redaction,
+        readOnly: request.readOnly,
+        features: [...request.features],
+        clock,
+        signal: request.signal,
+        logging,
+        eventId: randomUUID(),
+      });
+      await client.whoami(ctx);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   return Object.freeze({
     __proto__: null,
     call,
@@ -4194,6 +4248,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     approve,
     listQueue,
     showQueue,
+    ready,
   });
 }
 

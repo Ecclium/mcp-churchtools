@@ -83,6 +83,9 @@ const noQueue = {
     } as const),
   // Nor does it end one (ADR 0033).
   endRun: () => false,
+  // Nor does it ask for the readiness, which only the server over HTTP
+  // does (ADR 0073).
+  ready: () => Promise.resolve(false),
 };
 
 // Drives the mount in process through the serving entry of the SDK, in

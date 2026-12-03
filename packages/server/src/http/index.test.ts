@@ -159,6 +159,7 @@ const setup = (overrides: Partial<HttpAppOptions> = {}) => {
     approve: () => Promise.resolve({ kind: 'off' }),
     listQueue: () => Promise.resolve({ kind: 'off' }),
     showQueue: () => Promise.resolve({ kind: 'off' }),
+    ready: () => Promise.resolve(false),
     callForRun: () =>
       Promise.resolve({ ok: false, code: 'internal', transient: false }),
     writeForRun: () =>
