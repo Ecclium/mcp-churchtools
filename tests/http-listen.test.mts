@@ -6,7 +6,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { connect, type Socket } from 'node:net';
+import {
+  connect,
+  createServer as createNetServer,
+  type Socket,
+} from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -27,7 +31,10 @@ import type {
   TenantResolver,
 } from '@ecclium/mcp-churchtools-plugin-api';
 import {
+  createHttpMetrics,
+  createHttpReadiness,
   type HttpListener,
+  parseAllowedHosts,
   type HttpRateLimits,
   listenHttp,
   maxHttpBodyBytes,
@@ -120,6 +127,7 @@ const pipeline: ToolPipeline = {
   approve: () => Promise.resolve({ kind: 'off' }),
   listQueue: () => Promise.resolve({ kind: 'off' }),
   showQueue: () => Promise.resolve({ kind: 'off' }),
+  ready: () => Promise.resolve(false),
   callForRun: () =>
     Promise.resolve({ ok: false, code: 'internal', transient: false }),
   writeForRun: () =>
@@ -144,6 +152,8 @@ const pipeline: ToolPipeline = {
 };
 
 let server: HttpListener;
+// The counters of the server, which the port for the metrics shows.
+const metrics = createHttpMetrics();
 // The keys the rate limit counts, so that a test sees which address of a
 // client the bridge handed the application (ADR 0073). It never limits.
 const countedAddresses: string[] = [];
@@ -192,6 +202,16 @@ beforeAll(async () => {
     // The lines of failed sign-ins have tests of their own in the place
     // and at the command line (ADR 0074).
     recordSignInRefusal: () => undefined,
+    // A probe that says ready, so that /readyz answers over the socket; the
+    // cache has tests of its own (ADR 0073).
+    readiness: createHttpReadiness({
+      probe: () => Promise.resolve(true),
+      clock: { now: () => 0 },
+      logger,
+    }),
+    // The counters of the process, read through the port for the metrics.
+    metrics,
+    metricsPort: 0,
     port: 0,
     limits: {
       headersMs: 300,
@@ -647,11 +667,219 @@ describe('the server over HTTP on 127.0.0.1', () => {
     expect(new Set(events())).not.toContain('http_server_error');
   });
 
-  it('takes no connection after close', async () => {
-    await server.close();
-    const socket = connect({ host: '127.0.0.1', port: server.port });
+  it('answers /healthz and /readyz without a token, HEAD without a body and without a length', async () => {
+    const answers: (Answer | undefined)[] = [];
+    for (const request of [
+      `GET /healthz HTTP/1.1\r\nHost: ${host()}\r\n\r\n`,
+      `GET /readyz HTTP/1.1\r\nHost: ${host()}\r\n\r\n`,
+      // Without a length the answer ends with the connection.
+      `HEAD /healthz HTTP/1.1\r\nHost: ${host()}\r\nConnection: close\r\n\r\n`,
+      `GET /healthz HTTP/1.1\r\nHost: evil.example\r\n\r\n`,
+    ]) {
+      const client = await open();
+      client.write(request);
+      answers.push(await client.answer());
+      client.end();
+    }
+    expect(answers.map((answer) => answer?.status)).toEqual([
+      200, 200, 200, 403,
+    ]);
+    expect(answers.map((answer) => answer?.body)).toEqual([
+      'ok\n',
+      'ready\n',
+      '',
+      expect.stringContaining('does not answer for this host'),
+    ]);
+    expect(answers[0]?.headers).toContainEqual(['content-length', '3']);
+    expect(
+      answers[2]?.headers.some(([name]) => name === 'content-length'),
+    ).toBe(false);
+  });
+
+  it('serves the counters on the port for the metrics, and nothing else there', async () => {
+    const port = server.metrics?.port;
+    expect(port).toBeTypeOf('number');
+    expect(port).not.toBe(server.port);
+    const ask = async (request: string): Promise<Answer | undefined> => {
+      const client = await open(port);
+      client.write(request);
+      const answer = await client.answer();
+      client.end();
+      return answer;
+    };
+    const own = `127.0.0.1:${String(port)}`;
+    // Asked here, so that the test needs no other one before it.
+    const readyClient = await open();
+    readyClient.write(`GET /readyz HTTP/1.1\r\nHost: ${host()}\r\n\r\n`);
+    expect((await readyClient.answer())?.status).toBe(200);
+    readyClient.end();
+    const metricsAnswer = await ask(
+      `GET /metrics HTTP/1.1\r\nHost: ${own}\r\n\r\n`,
+    );
+    expect(metricsAnswer?.status).toBe(200);
+    expect(metricsAnswer?.headers).toContainEqual([
+      'content-type',
+      'text/plain; version=0.0.4; charset=utf-8',
+    ]);
+    expect(metricsAnswer?.body).toMatch(
+      /^ecclium_http_requests_total\{status="200"\} [1-9]\d*$/m,
+    );
+    expect(metricsAnswer?.body).toMatch(/^ecclium_http_ready 1$/m);
+    expect(metricsAnswer?.body).not.toContain(token);
+    const statuses = [
+      `GET /metrics HTTP/1.1\r\nHost: evil.example\r\n\r\n`,
+      `GET /metrics HTTP/1.1\r\nHost: ${host()}\r\n\r\n`,
+      `GET /metrics HTTP/1.1\r\nHost: ${own}\r\nOrigin: http://${own}\r\n\r\n`,
+      `POST /metrics HTTP/1.1\r\nHost: ${own}\r\nContent-Length: 0\r\n\r\n`,
+      `GET /mcp HTTP/1.1\r\nHost: ${own}\r\n\r\n`,
+      `GET /healthz HTTP/1.1\r\nHost: ${own}\r\n\r\n`,
+    ];
+    const answers = [];
+    for (const request of statuses) answers.push((await ask(request))?.status);
+    expect(answers).toEqual([403, 403, 403, 404, 404, 404]);
+  });
+
+  it('counts the answers the bridge gives itself, and the port for the metrics not at all', async () => {
+    const port = server.metrics?.port;
+    const counted = async (status: string): Promise<number> => {
+      const client = await open(port);
+      client.write(
+        `GET /metrics HTTP/1.1\r\nHost: 127.0.0.1:${String(port)}\r\n\r\n`,
+      );
+      const answer = await client.answer();
+      client.end();
+      const found = new RegExp(
+        `^ecclium_http_requests_total\\{status="${status}"\\} (\\d+)$`,
+        'm',
+      ).exec(answer?.body ?? '')?.[1];
+      // A text without the line would give NaN, which equals itself.
+      expect(found, status).toMatch(/^\d+$/);
+      return Number(found);
+    };
+    const before = await counted('400');
+    const okBefore = await counted('200');
+    const client = await open();
+    client.write(
+      `GET http://example.org/mcp HTTP/1.1\r\nHost: ${host()}\r\n\r\n`,
+    );
+    expect((await client.answer())?.status).toBe(400);
+    client.end();
+    expect(await counted('400')).toBe(before + 1);
+    // Three requests for the metrics answered 200 meanwhile, none counted.
+    expect(await counted('200')).toBe(okBefore);
+  });
+
+  it('hands its own list of hosts to the port for the metrics, never the one of MCP', async () => {
+    const hosts = (text: string) => {
+      const parsed = parseAllowedHosts(text);
+      if (!parsed.ok) throw new Error('the list of the test is invalid');
+      return parsed.hosts;
+    };
+    const listed = await listenHttp({
+      catalog: createToolCatalog({
+        core: examplePlugin,
+        plugins: [],
+        readOnly: true,
+        toolsets: new Set(['wiki'] as const),
+      }),
+      pipeline,
+      authenticate: () => Promise.resolve({ ok: false, reason: 'missing' }),
+      resolver,
+      mode: 'interactive',
+      redaction: 'standard',
+      readOnly: true,
+      logger,
+      version: '0.0.0',
+      rateLimits: recordingLimits,
+      recordSignInRefusal: () => undefined,
+      readiness: createHttpReadiness({
+        probe: () => Promise.resolve(true),
+        clock: { now: () => 0 },
+        logger,
+      }),
+      metrics: createHttpMetrics(),
+      port: 0,
+      allowedHosts: hosts('mcp.example.org'),
+      metricsPort: 0,
+      metricsAllowedHosts: hosts('metrics.example.org'),
+    });
+    try {
+      const statuses = [];
+      for (const name of [
+        'metrics.example.org',
+        'mcp.example.org',
+        `127.0.0.1:${String(listed.metrics?.port)}`,
+      ]) {
+        const client = await open(listed.metrics?.port);
+        client.write(`GET /metrics HTTP/1.1\r\nHost: ${name}\r\n\r\n`);
+        statuses.push((await client.answer())?.status);
+        client.end();
+      }
+      expect(statuses).toEqual([200, 403, 403]);
+    } finally {
+      await listed.close();
+    }
+  });
+
+  it('closes the first port again when the port for the metrics cannot bind', async () => {
+    const taken = server.metrics?.port ?? 0;
+    // A port the system just gave and took back, for the port for MCP of
+    // the start that fails, so that the test can knock on it afterwards.
+    const probe = createNetServer();
+    probe.listen({ host: '127.0.0.1', port: 0 });
+    await once(probe, 'listening');
+    const address = probe.address();
+    const free =
+      typeof address === 'object' && address !== null ? address.port : 0;
+    await new Promise<void>((resolve) => {
+      probe.close(() => {
+        resolve();
+      });
+    });
+    const refused = listenHttp({
+      catalog: createToolCatalog({
+        core: examplePlugin,
+        plugins: [],
+        readOnly: true,
+        toolsets: new Set(['wiki'] as const),
+      }),
+      pipeline,
+      authenticate: () => Promise.resolve({ ok: false, reason: 'missing' }),
+      resolver,
+      mode: 'interactive',
+      redaction: 'standard',
+      readOnly: true,
+      logger,
+      version: '0.0.0',
+      rateLimits: recordingLimits,
+      recordSignInRefusal: () => undefined,
+      readiness: createHttpReadiness({
+        probe: () => Promise.resolve(true),
+        clock: { now: () => 0 },
+        logger,
+      }),
+      metrics: createHttpMetrics(),
+      port: free,
+      metricsPort: taken,
+    });
+    await expect(refused).rejects.toMatchObject({
+      name: 'HttpBindError',
+      reason: 'listen',
+      code: 'EADDRINUSE',
+      target: 'metrics',
+    });
+    const socket = connect({ host: '127.0.0.1', port: free });
     const [error] = (await once(socket, 'error')) as [NodeJS.ErrnoException];
     expect(error.code).toBe('ECONNREFUSED');
+  });
+
+  it('takes no connection after close, on neither port', async () => {
+    await server.close();
+    for (const port of [server.port, server.metrics?.port ?? 0]) {
+      const socket = connect({ host: '127.0.0.1', port });
+      const [error] = (await once(socket, 'error')) as [NodeJS.ErrnoException];
+      expect(error.code).toBe('ECONNREFUSED');
+    }
   });
 });
 

@@ -662,11 +662,16 @@ describe('loadConfig with a good configuration', () => {
       trustedProxies: [],
       httpRequestsPerMinute: 120,
       httpFailedSignInsPerMinute: 10,
+      httpMetricsPort: undefined,
+      httpMetricsAddress: '127.0.0.1',
+      metricsAllowedHosts: undefined,
       stdioSubject: 'local-stdio',
       logLevel: 'info',
     });
     expect(Object.hasOwn(result.config, 'stateDir')).toBe(true);
     expect(Object.hasOwn(result.config, 'allowedHosts')).toBe(true);
+    expect(Object.hasOwn(result.config, 'httpMetricsPort')).toBe(true);
+    expect(Object.hasOwn(result.config, 'metricsAllowedHosts')).toBe(true);
     expect(Object.hasOwn(result.config, 'keysDir')).toBe(true);
     expect(result.config.churchtoolsToken).toBeInstanceOf(Secret);
     expect(result.report.problems).toEqual([]);
@@ -792,6 +797,24 @@ describe('loadConfig with a good configuration', () => {
         'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
         'default',
         { kind: 'integer', value: 10 },
+      ],
+      [
+        'httpMetricsPort',
+        'ECCLIUM_HTTP_METRICS_PORT',
+        'unset',
+        { kind: 'none' },
+      ],
+      [
+        'httpMetricsAddress',
+        'ECCLIUM_HTTP_METRICS_ADDRESS',
+        'default',
+        { kind: 'address', value: '127.0.0.1' },
+      ],
+      [
+        'metricsAllowedHosts',
+        'ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS',
+        'unset',
+        { kind: 'none' },
       ],
       [
         'stdioSubject',
@@ -4122,6 +4145,24 @@ describe('loadConfig and its problems', () => {
         },
         'http',
       ),
+    // The port of the metrics of the server over HTTP (ADR 0073).
+    http_metrics_port_invalid: () =>
+      load({ ...valid(), ECCLIUM_HTTP_METRICS_PORT: '0' }),
+    http_metrics_address_invalid: () =>
+      load({ ...valid(), ECCLIUM_HTTP_METRICS_ADDRESS: 'localhost' }),
+    metrics_allowed_hosts_invalid: () =>
+      load({ ...valid(), ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS: '127.1' }),
+    http_metrics_address_needs_allowed_hosts: () =>
+      load(
+        {
+          ...valid(),
+          ECCLIUM_HTTP_METRICS_PORT: '9464',
+          ECCLIUM_HTTP_METRICS_ADDRESS: '0.0.0.0',
+        },
+        'http',
+      ),
+    http_metrics_port_taken: () =>
+      load({ ...valid(), ECCLIUM_HTTP_METRICS_PORT: '8765' }, 'http'),
     // The targets in the local network (ADR 0035).
     egress_allow_lan_invalid: () =>
       load({ ...valid(), ECCLIUM_EGRESS_ALLOW_LAN: 'x' }),
@@ -5991,6 +6032,9 @@ describe('loadConfig and the settings of the server over HTTP', () => {
       ['ECCLIUM_TRUSTED_PROXIES', '10.0.0.0/8'],
       ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '120'],
       ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '10'],
+      ['ECCLIUM_HTTP_METRICS_PORT', '9464'],
+      ['ECCLIUM_HTTP_METRICS_ADDRESS', '127.0.0.1'],
+      ['ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS', 'ecclium:9464'],
     ] as const) {
       expect(
         problems(asRunner({ extra: { [name]: value } })),
@@ -6090,6 +6134,205 @@ describe('loadConfig and the settings of the server over HTTP', () => {
       load(beyond),
     ]) {
       expect(result.report.warnings).not.toContain('http_no_trusted_proxies');
+    }
+  });
+
+  // The second port for /metrics without a sign-in (ADR 0073): checked
+  // on every start, fitted to the server only over HTTP and only with a
+  // port, since without one the address and the hosts are unused.
+  it('takes a port, an address and hosts of the metrics, over http and over stdio', () => {
+    for (const transport of ['stdio', 'http'] as const) {
+      const result = load(
+        {
+          ...valid(),
+          ECCLIUM_HTTP_METRICS_PORT: '9464',
+          ECCLIUM_HTTP_METRICS_ADDRESS: '0.0.0.0',
+          ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS: 'Ecclium:9464, 127.0.0.1:9464',
+        },
+        transport,
+      );
+      expect(problems(result), transport).toEqual([]);
+      if (!result.ok) return;
+      expect(result.config.httpMetricsPort).toBe(9464);
+      expect(result.config.httpMetricsAddress).toBe('0.0.0.0');
+      expect(result.config.metricsAllowedHosts).toEqual([
+        { name: 'ecclium', port: 9464 },
+        { name: '127.0.0.1', port: 9464 },
+      ]);
+      expect(Object.isFrozen(result.config.metricsAllowedHosts)).toBe(true);
+      expect(setting(result, 'httpMetricsPort')).toMatchObject({
+        origin: 'environment',
+        shown: { kind: 'integer', value: 9464 },
+      });
+      expect(setting(result, 'httpMetricsAddress')).toMatchObject({
+        origin: 'environment',
+        shown: { kind: 'address', value: '0.0.0.0' },
+      });
+      expect(setting(result, 'metricsAllowedHosts')).toMatchObject({
+        origin: 'environment',
+        shown: {
+          kind: 'hosts',
+          values: [
+            { name: 'ecclium', port: '9464' },
+            { name: '127.0.0.1', port: '9464' },
+          ],
+        },
+      });
+      // The hosts of the server stay apart from those of the metrics.
+      expect(result.config.allowedHosts).toBeUndefined();
+    }
+  });
+
+  it('refuses the port of the server as the port of the metrics only over http', () => {
+    for (const environment of [
+      { ...valid(), ECCLIUM_HTTP_METRICS_PORT: '8765' },
+      {
+        ...valid(),
+        ECCLIUM_HTTP_PORT: '8443',
+        ECCLIUM_HTTP_METRICS_PORT: '8443',
+      },
+    ]) {
+      const result = load(environment, 'http');
+      expect(result.ok).toBe(false);
+      expect(problems(result)).toEqual([
+        ['http_metrics_port_taken', 'ECCLIUM_HTTP_METRICS_PORT'],
+      ]);
+      expect(load(environment).ok).toBe(true);
+    }
+    // Counter-check: another port fits, also the default of the server.
+    expect(
+      load(
+        {
+          ...valid(),
+          ECCLIUM_HTTP_PORT: '8443',
+          ECCLIUM_HTTP_METRICS_PORT: '8765',
+        },
+        'http',
+      ).ok,
+    ).toBe(true);
+  });
+
+  it('refuses an address of the metrics beyond loopback without a list only over http and only with a port', () => {
+    for (const address of ['0.0.0.0', '10.0.0.1', '::']) {
+      const environment = {
+        ...valid(),
+        ECCLIUM_HTTP_METRICS_PORT: '9464',
+        ECCLIUM_HTTP_METRICS_ADDRESS: address,
+      };
+      expect(problems(load(environment, 'http')), address).toEqual([
+        [
+          'http_metrics_address_needs_allowed_hosts',
+          'ECCLIUM_HTTP_METRICS_ADDRESS',
+        ],
+      ]);
+      expect(load(environment).ok, address).toBe(true);
+      // The list of the server does not count for the metrics.
+      expect(
+        problems(
+          load(
+            { ...environment, ECCLIUM_ALLOWED_HOSTS: 'mcp.example.org' },
+            'http',
+          ),
+        ),
+        address,
+      ).toEqual([
+        [
+          'http_metrics_address_needs_allowed_hosts',
+          'ECCLIUM_HTTP_METRICS_ADDRESS',
+        ],
+      ]);
+      expect(
+        load(
+          {
+            ...environment,
+            ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS: 'ecclium:9464',
+          },
+          'http',
+        ).ok,
+        address,
+      ).toBe(true);
+    }
+    // Counter-check: loopback needs no list.
+    for (const address of ['127.0.0.1', '::1']) {
+      expect(
+        load(
+          {
+            ...valid(),
+            ECCLIUM_HTTP_METRICS_PORT: '9464',
+            ECCLIUM_HTTP_METRICS_ADDRESS: address,
+          },
+          'http',
+        ).ok,
+        address,
+      ).toBe(true);
+    }
+  });
+
+  it('reports no problem of the metrics without a port, whatever the address', () => {
+    const result = load(
+      { ...valid(), ECCLIUM_HTTP_METRICS_ADDRESS: '0.0.0.0' },
+      'http',
+    );
+    expect(problems(result)).toEqual([]);
+    expect(result.ok && result.config.httpMetricsPort).toBeUndefined();
+    expect(setting(result, 'httpMetricsPort')).toMatchObject({
+      origin: 'unset',
+      shown: { kind: 'none' },
+    });
+    // The address of the server beyond loopback says nothing of the
+    // metrics either.
+    expect(
+      load(
+        {
+          ...valid(),
+          ECCLIUM_HTTP_ADDRESS: '0.0.0.0',
+          ECCLIUM_ALLOWED_HOSTS: 'mcp.example.org',
+          ECCLIUM_TRUSTED_PROXIES: '10.0.0.0/8',
+        },
+        'http',
+      ).ok,
+    ).toBe(true);
+  });
+
+  it('refuses wrong values of the metrics without repeating them, also over stdio', () => {
+    for (const transport of ['stdio', 'http'] as const) {
+      const result = load(
+        {
+          ...valid(),
+          ECCLIUM_HTTP_METRICS_PORT: '99999',
+          ECCLIUM_HTTP_METRICS_ADDRESS: 'metrics.example.org',
+          ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS: 'https://hosts.example.org',
+        },
+        transport,
+      );
+      expect(result.ok, transport).toBe(false);
+      expect(problems(result), transport).toEqual([
+        ['http_metrics_port_invalid', 'ECCLIUM_HTTP_METRICS_PORT'],
+        ['http_metrics_address_invalid', 'ECCLIUM_HTTP_METRICS_ADDRESS'],
+        ['metrics_allowed_hosts_invalid', 'ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS'],
+      ]);
+      for (const key of [
+        'httpMetricsPort',
+        'httpMetricsAddress',
+        'metricsAllowedHosts',
+      ] as const) {
+        expect(setting(result, key), key).toMatchObject({
+          origin: 'invalid',
+          shown: { kind: 'none' },
+        });
+      }
+      const text = JSON.stringify(result.report);
+      expect(text).not.toContain('99999');
+      expect(text).not.toContain('metrics.example.org');
+      expect(text).not.toContain('hosts.example.org');
+    }
+    // Each wrong value alone stops the start.
+    for (const [name, value] of [
+      ['ECCLIUM_HTTP_METRICS_PORT', '0'],
+      ['ECCLIUM_HTTP_METRICS_ADDRESS', '127.1'],
+      ['ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS', ''],
+    ] as const) {
+      expect(load({ ...valid(), [name]: value }).ok, name).toBe(false);
     }
   });
 });

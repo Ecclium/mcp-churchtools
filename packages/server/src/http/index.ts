@@ -11,6 +11,11 @@
  * - `parseAllowedHosts` reads the list of hosts a request may name.
  * - `createHttpRateLimits` builds the counters of the rate limit, which
  *   the composition root hands to the application (ADR 0073).
+ * - `createHttpReadiness` builds the readiness that `/readyz` asks, over a
+ *   probe the composition root builds (ADR 0073).
+ * - `createHttpMetrics` builds the counters of the process and their text
+ *   in the format of Prometheus, which `listenHttp` serves on a port of
+ *   its own when the operator sets one (ADR 0073).
  *
  * It hands out only functions and types of its own folder, never the
  * mount, the handler or an object of the SDK, of Hono or of node:http.
@@ -23,7 +28,9 @@ export {
   type HttpAppOptions,
   type HttpConnection,
   type HttpRefusedSignIn,
+  healthPath,
   mcpPath,
+  readyPath,
 } from './app.js';
 export { maxHttpBodyBytes, maxHttpBodyDepth } from './body.js';
 export {
@@ -36,6 +43,7 @@ export {
 export {
   HttpBindError,
   type HttpBindReason,
+  type HttpBindTarget,
   type HttpLimits,
   type HttpListener,
   type HttpListenOptions,
@@ -52,3 +60,31 @@ export {
   type RateCount,
   rateWindowMs,
 } from './rate-limit.js';
+export {
+  type AuthLineOutcome,
+  authLineOutcomes,
+  createHttpMetrics,
+  type HttpMetrics,
+  httpMetricNames,
+  type HttpMetricsOptions,
+  isHttpMetrics,
+  metricStatuses,
+  metricsContentType,
+  type RateLimitKind,
+  rateLimitKinds,
+  type ToolCallResult,
+  toolCallResults,
+} from './metrics.js';
+export {
+  createMetricsApp,
+  type MetricsAppOptions,
+  metricsPath,
+} from './metrics-app.js';
+export {
+  createHttpReadiness,
+  type HttpReadiness,
+  type HttpReadinessOptions,
+  isHttpReadiness,
+  readinessDeadlineMs,
+  readinessWindowMs,
+} from './readiness.js';

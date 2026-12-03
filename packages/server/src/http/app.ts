@@ -4,10 +4,12 @@
  * bridge in listen.ts hands it each request it takes on a port. Every
  * request runs, in this order, through the checks of `Host` and `Origin`,
  * the sign-in, the checks of the body and only then the handler of the SDK,
- * which builds one instance of the mount for the request.
+ * which builds one instance of the mount for the request. Only `/healthz`
+ * and `/readyz` answer after the checks of `Host` and `Origin` without a
+ * sign-in, with a fixed word (ADR 0073).
  *
- * There is no way in without a sign-in: the application cannot be built
- * without a function that checks one (ADR 0037). Older clients are served
+ * There is no way to a tool without a sign-in: the application cannot be
+ * built without a function that checks one (ADR 0037). Older clients are served
  * without a session (`legacy: 'stateless'`), `subscriptions/listen` is
  * refused before the handler, and a stream of one message goes to the
  * client as JSON, so that no answer stays open.
@@ -62,17 +64,31 @@ import {
 import {
   type AllowedHost,
   hostAllowed,
-  isAllowedHost,
+  listedHosts,
   loopbackHosts,
   loopbackNames,
   originAllowed,
 } from './hosts.js';
 import { clientAddressKeyOf } from './client-address.js';
+import { type HttpMetrics, isHttpMetrics } from './metrics.js';
 import { type HttpRateLimits, isHttpRateLimits } from './rate-limit.js';
+import { type HttpReadiness, isHttpReadiness } from './readiness.js';
 import { asJsonWhenSingle } from './stream.js';
 
-/** The path of MCP. Every other path ends with 404. */
+/** The path of MCP. Every path but this and the two below ends with 404. */
 export const mcpPath = '/mcp';
+
+/**
+ * The path that tells, without a sign-in, that the process takes requests
+ * (ADR 0073). It asks nothing.
+ */
+export const healthPath = '/healthz';
+
+/**
+ * The path that tells, without a sign-in, whether ChurchTools answers for
+ * the account of the server, asked at most once per minute (ADR 0073).
+ */
+export const readyPath = '/readyz';
 
 /**
  * A refused sign-in as the place ingress hands it to the composition root
@@ -154,6 +170,20 @@ export interface HttpAppOptions {
    * without it there is no server over HTTP.
    */
   readonly recordSignInRefusal: (refusal: HttpRefusedSignIn) => unknown;
+  /**
+   * The readiness of the process, which `/readyz` asks, built once per
+   * process by the composition root over a probe of the pipeline (ADR
+   * 0073). There is no default: without it there is no server over HTTP.
+   */
+  readonly readiness: HttpReadiness;
+  /**
+   * The counters of the process, built once by the composition root, also
+   * without a port for the metrics (ADR 0073). The application counts each
+   * of its answers by status, each refused sign-in by reason and each
+   * answer 429 by limit. There is no default: without them there is no
+   * server over HTTP.
+   */
+  readonly metrics: HttpMetrics;
 }
 
 /** What the server knows of the connection a request came in on. */
@@ -257,6 +287,18 @@ const sentences = Object.freeze({
 
 const noStore = Object.freeze({ 'cache-control': 'no-store' });
 
+// The answer of /healthz and /readyz: a fixed word without version, time
+// or reason, so that a client without a sign-in learns nothing but the
+// state (ADR 0073).
+const plain = (
+  status: 200 | 503,
+  text: 'ok' | 'ready' | 'not ready',
+): Response =>
+  new Response(`${text}\n`, {
+    status,
+    headers: { ...noStore, 'content-type': 'text/plain; charset=utf-8' },
+  });
+
 const refusal = (
   status: number,
   code: number,
@@ -328,28 +370,6 @@ const insufficientScope = (id: string | number | null): Response =>
       },
     },
   );
-
-// The list of hosts as the application keeps it: left out, or at least one
-// entry of the form parseAllowedHosts gives, copied and frozen. An empty
-// list is an error, not the absence of one, so that a fault in the reading
-// of the configuration never widens the check to loopback by surprise.
-const listedHosts = (
-  hosts: readonly AllowedHost[] | undefined,
-): readonly AllowedHost[] | undefined => {
-  if (hosts === undefined) return undefined;
-  if (
-    !Array.isArray(hosts) ||
-    hosts.length === 0 ||
-    !hosts.every(isAllowedHost)
-  ) {
-    throw new TypeError(
-      'The allowed hosts must be at least one entry read with parseAllowedHosts.',
-    );
-  }
-  return Object.freeze(
-    hosts.map((host) => Object.freeze({ name: host.name, port: host.port })),
-  );
-};
 
 /**
  * Removes every header for CORS from an answer. The server serves no page
@@ -478,6 +498,10 @@ const checkedSignIn = (
  * - 403 for a `Host` or `Origin` that is not allowed: first the check of
  *   the adapter, which knows names only, then the exact one, which knows
  *   ports and schemes (ADR 0073);
+ * - without a sign-in, after these checks, `GET` and `HEAD` of `/healthz`
+ *   with 200 and of `/readyz` with 200 or 503, each with a fixed word in
+ *   plain text; before a sign-in there is no other 200 and no 503 (ADR
+ *   0073);
  * - 401 without a valid sign-in, before the body is read, with the
  *   challenge `Bearer realm="ecclium"` in `WWW-Authenticate` and, when the
  *   request presented a token, `error="invalid_token"`; status, body and
@@ -496,8 +520,12 @@ const checkedSignIn = (
  * - 403 with `error="insufficient_scope", scope="write"` for a call of a
  *   write tool with a sign-in that may only read, after the handler, so
  *   that the pipeline refuses the call and its audit holds it;
- * - 404 for any other path, 500 with a fixed sentence when the application
- *   itself fails.
+ * - 404 for any other path and for any other method on `/healthz` and
+ *   `/readyz`, 500 with a fixed sentence when the application itself
+ *   fails.
+ *
+ * Every answer counts by its status in the counters of the process, every
+ * refused sign-in by its reason and every 429 by its limit (ADR 0073).
  *
  * Each refusal of the place ingress except 404 writes one fixed event
  * without fields, and none names a value of the request: the answers of
@@ -521,7 +549,14 @@ const checkedSignIn = (
  * ```
  */
 export function createHttpApp(options: HttpAppOptions): HttpApp {
-  const { logger, authenticate, rateLimits, recordSignInRefusal } = options;
+  const {
+    logger,
+    authenticate,
+    rateLimits,
+    recordSignInRefusal,
+    readiness,
+    metrics,
+  } = options;
   if (typeof authenticate !== 'function') {
     throw new TypeError('The server over HTTP needs a check of the sign-in.');
   }
@@ -541,6 +576,23 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       'The server over HTTP needs the function that records a refused sign-in.',
     );
   }
+  // As with the counters, the cache of /readyz is built once per process by
+  // the composition root, so that every request shares it (ADR 0073).
+  if (!isHttpReadiness(readiness)) {
+    throw new TypeError('The server over HTTP needs its readiness.');
+  }
+  // As with the readiness, the counters live once per process (ADR 0073).
+  if (!isHttpMetrics(metrics)) {
+    throw new TypeError('The server over HTTP needs its counters.');
+  }
+  // A counter that fails never changes an answer.
+  const count = (action: () => void): void => {
+    try {
+      action();
+    } catch {
+      // The answer does not depend on the counters.
+    }
+  };
   // The first layer, the check of the adapter, knows names only, without
   // port and scheme.
   const hostnames =
@@ -592,6 +644,11 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     remoteAddress: string | undefined,
   ): Response => {
     const { reason } = refused;
+    // Every refused sign-in counts by its reason, also one over the limit
+    // of its address (ADR 0073).
+    count(() => {
+      metrics.countRefusedSignIn(reason);
+    });
     if (isFailedSignIn(reason)) {
       const counted = rateLimits.countFailedSignIn(
         clientAddressKeyOf(
@@ -603,6 +660,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       if (counted.sharedOpened) warn(addressesFullEvent);
       if (counted.limited) {
         if (counted.firstOver) warn(signInsLimitedEvent);
+        count(() => {
+          metrics.countLimited('sign_ins');
+        });
         return tooMany(sentences.signIns, counted.retryAfterSeconds);
       }
       audit(reason, refused.name);
@@ -696,6 +756,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     if (counted.sharedOpened) warn(principalsFullEvent);
     if (counted.limited) {
       if (counted.firstOver) warn(requestsLimitedEvent);
+      count(() => {
+        metrics.countLimited('requests');
+      });
       return tooMany(sentences.requests, counted.retryAfterSeconds);
     }
     const authInfo = authInfoOf(identity);
@@ -813,6 +876,15 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   app.all(mcpPath, (context) =>
     serve(context.req.raw, context.env.remoteAddress),
   );
+  // Health and readiness without a sign-in, behind the checks of Host and
+  // Origin. Hono answers HEAD from these handlers without the body; every
+  // other method on these paths ends with 404, so that before a sign-in
+  // there is no 200 and no 503 anywhere else (ADR 0073). /readyz never takes the signal of the request: a client
+  // that goes away does not end the probe others wait for.
+  app.get(healthPath, () => plain(200, 'ok'));
+  app.get(readyPath, async () =>
+    (await readiness.check()) ? plain(200, 'ready') : plain(503, 'not ready'),
+  );
   app.notFound(() => new Response(null, { status: 404, headers: noStore }));
   app.onError(() => {
     fail(internalErrorEvent);
@@ -825,10 +897,13 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       request: Request,
       connection?: HttpConnection,
     ): Promise<Response> => {
+      // Every answer of the application counts by its status, /healthz and
+      // /readyz included (ADR 0073).
+      let answer: Response;
       try {
         const localPort = portOf(connection);
         const remoteAddress = remoteOf(connection);
-        return withoutCors(
+        answer = withoutCors(
           await app.fetch(request, {
             ...(localPort === undefined ? {} : { localPort }),
             ...(remoteAddress === undefined ? {} : { remoteAddress }),
@@ -836,8 +911,13 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         );
       } catch {
         fail(internalErrorEvent);
-        return refusal(500, -32603, sentences.internal);
+        answer = refusal(500, -32603, sentences.internal);
       }
+      const { status } = answer;
+      count(() => {
+        metrics.countAnswer(status);
+      });
+      return answer;
     },
     close: async (): Promise<void> => {
       try {

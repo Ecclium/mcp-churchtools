@@ -249,6 +249,35 @@ describe('the binding', () => {
   );
 
   it.each([
+    ['an address that is a name', { metricsHost: 'localhost' }],
+    ['an address beyond loopback without a list', { metricsHost: '0.0.0.0' }],
+    ['a port outside 0 to 65535', { metricsPort: 65_536 }],
+    ['a port that is no whole number', { metricsPort: 1.5 }],
+  ] as const)(
+    'refuses for the port of the metrics %s, before any port opens',
+    async (_, more) => {
+      const refused = listenHttp(options({ metricsPort: 0, ...more }));
+      await expect(refused).rejects.toBeInstanceOf(HttpBindError);
+      await expect(refused).rejects.toMatchObject({ target: 'metrics' });
+    },
+  );
+
+  it('checks the address of the metrics only with a port for them', async () => {
+    // Without a port for the metrics their address is not used, and the
+    // next error is the one of the application, which these options lack.
+    await expect(
+      listenHttp(options({ metricsHost: 'localhost' })),
+    ).rejects.toThrow(TypeError);
+  });
+
+  it('names the port for MCP as the target of its own errors', async () => {
+    await expect(listenHttp(options({ port: -1 }))).rejects.toMatchObject({
+      reason: 'port',
+      target: 'mcp',
+    });
+  });
+
+  it.each([
     ['no time at all', { headersMs: 0 }],
     ['a fraction', { keepAliveMs: 1.5 }],
     ['headers that may take longer than the request', { headersMs: 200_000 }],

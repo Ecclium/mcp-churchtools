@@ -87,6 +87,9 @@ const labels: Readonly<Record<SettingKey, string>> = Object.freeze({
   trustedProxies: 'Vertraute Proxys',
   httpRequestsPerMinute: 'Anfragen je Token',
   httpFailedSignInsPerMinute: 'Fehlversuche je IP',
+  httpMetricsPort: 'Metriken: Port',
+  httpMetricsAddress: 'Metriken: Adresse',
+  metricsAllowedHosts: 'Metriken: Hosts',
   stdioSubject: 'Subjekt über stdio',
   logLevel: 'Stufe des Logs',
 });
@@ -170,8 +173,10 @@ const valueOf = (setting: SettingReport, showValues: boolean): Value => {
   // Only the folders of state, of keys, of the kill switches, of the
   // routines, of the tokens of the runner and of the drafts, the files of
   // the providers, of the notices, of the metrics and of the ping, the key
-  // files, the zone, the proxy, the switch for a runner without it and the
-  // targets in the local network may stay unset without a default.
+  // files, the zone, the proxy, the switch for a runner without it, the
+  // targets in the local network, the file of the bearer tokens, the
+  // allowed hosts, the trusted proxies, and the port and the hosts of the
+  // metrics may stay unset without a default.
   if (setting.origin === 'unset') {
     switch (setting.key) {
       case 'timeZone':
@@ -214,6 +219,11 @@ const valueOf = (setting: SettingReport, showValues: boolean): Value => {
         return { text: 'nur Loopback' };
       case 'trustedProxies':
         return { text: 'keine, nur die Adresse der Verbindung' };
+      // Without a port the server offers no metrics (ADR 0073).
+      case 'httpMetricsPort':
+        return { text: 'kein Port' };
+      case 'metricsAllowedHosts':
+        return { text: 'nur Loopback' };
       default:
         throw new TypeError(inconsistent);
     }

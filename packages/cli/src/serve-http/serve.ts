@@ -23,6 +23,10 @@
  * stays under its limit writes a line of the type auth into the audit
  * file, at most 60 per minute in the process (ADR 0074).
  *
+ * `/healthz` answers without a sign-in and asks nothing; `/readyz` asks
+ * ChurchTools for the account of the server at most once a minute and
+ * writes no line into the audit (ADR 0073).
+ *
  * While it runs, the audit file of a new UTC day starts and the files past
  * their retention go, as over stdio, the day keys, snapshots and entries
  * of the queue past their retention go at the start and on each new UTC
@@ -48,6 +52,7 @@ import {
   loadConfig,
   pruneBearerLastUses,
   readBearerTokensFile,
+  readinessAssignment,
   type RefusalReason,
   refusalReasons,
   RegistryRefusal,
@@ -79,9 +84,12 @@ import type {
   TenantId,
 } from '@ecclium/mcp-churchtools-plugin-api';
 import {
+  createHttpMetrics,
   createHttpRateLimits,
+  createHttpReadiness,
   HttpBindError,
   type HttpBindReason,
+  type HttpBindTarget,
   type HttpListener,
   type HttpListenOptions,
   listenHttp,
@@ -111,9 +119,11 @@ import {
 } from '../stdio/catalog.js';
 import { tokensFileText } from '../token/texts.js';
 import { version } from '../version.js';
+import { countedPipeline } from './counted-pipeline.js';
 import {
   bindText,
   listeningText,
+  metricsListeningText,
   serveHttpTexts,
   tokensText,
   writingText,
@@ -257,7 +267,11 @@ const refusalOf = (error: unknown): RefusalReason | undefined => {
 const bindOf = (
   error: unknown,
 ):
-  | { readonly reason: HttpBindReason; readonly code: string | undefined }
+  | {
+      readonly reason: HttpBindReason;
+      readonly code: string | undefined;
+      readonly target: HttpBindTarget;
+    }
   | undefined => {
   if (
     typeof error !== 'object' ||
@@ -269,6 +283,8 @@ const bindOf = (
   }
   const reason = ownOf(error, 'reason');
   const code = ownOf(error, 'code');
+  const target: HttpBindTarget =
+    ownOf(error, 'target') === 'metrics' ? 'metrics' : 'mcp';
   const reasons: readonly HttpBindReason[] = [
     'address',
     'allowed-hosts',
@@ -278,7 +294,11 @@ const bindOf = (
   const known = reasons.find((item) => item === reason);
   return known === undefined
     ? undefined
-    : { reason: known, code: typeof code === 'string' ? code : undefined };
+    : {
+        reason: known,
+        code: typeof code === 'string' ? code : undefined,
+        target,
+      };
 };
 
 // The UTC day of the clock, as YYYY-MM-DD.
@@ -614,9 +634,13 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
       clock,
       logger,
     });
+    // The counters of the process, also without a port for the metrics,
+    // only numbers per kind of event; a restart resets them (ADR 0073).
+    const metrics = createHttpMetrics();
     listener = await (parts.listen ?? listenHttp)({
       catalog,
-      pipeline: composed.pipeline,
+      // Each call over HTTP counts by its result (ADR 0073).
+      pipeline: countedPipeline(composed.pipeline, metrics),
       authenticate: (request) => signIn(request.headers.get('authorization')),
       resolver: createBearerTenantResolver(),
       // Written here as a literal, never taken from the configuration, an
@@ -654,16 +678,50 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
         clock,
       }),
       trustedProxies: config.trustedProxies,
+      // What became of the line counts too: in the audit, not taken, or
+      // left out over 60 in a minute (ADR 0073, ADR 0074).
       recordSignInRefusal: (refusal) => {
-        signIns.record(refusal);
+        const outcome = signIns.record(refusal);
+        if (outcome !== 'skipped') metrics.countAuthLine(outcome);
       },
+      // The readiness that /readyz asks, once per process: ChurchTools at
+      // most once a minute, through the one client of the pipeline and its
+      // throttle, with the server itself as the actor of the lines of the
+      // probe and no line in the audit (ADR 0073). A restart forgets it.
+      readiness: createHttpReadiness({
+        probe: (signal) =>
+          composed.pipeline.ready(
+            Object.freeze({
+              assignment: readinessAssignment,
+              mode: 'interactive',
+              redaction: config.redaction,
+              readOnly: config.readOnly,
+              features: Object.freeze([]),
+              signal,
+            }),
+          ),
+        clock,
+        logger,
+      }),
+      metrics,
+      // The port for the metrics only when the operator sets one, on its
+      // own address and hosts (ADR 0073).
+      ...(config.httpMetricsPort === undefined
+        ? {}
+        : {
+            metricsPort: config.httpMetricsPort,
+            metricsHost: config.httpMetricsAddress,
+            ...(config.metricsAllowedHosts === undefined
+              ? {}
+              : { metricsAllowedHosts: config.metricsAllowedHosts }),
+          }),
     });
   } catch (error) {
     const bind = bindOf(error);
     if (bind === undefined) {
       logger.error('http_start_failed', { code: codeOf(error) });
     } else {
-      output.stderr(bindText(bind.reason, bind.code));
+      output.stderr(bindText(bind.reason, bind.code, bind.target));
     }
     await closeAll();
     removeListeners();
@@ -671,6 +729,9 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
   }
 
   output.stderr(listeningText(listener));
+  if (listener.metrics !== undefined) {
+    output.stderr(metricsListeningText(listener.metrics));
+  }
   await stopped;
   const code = signalled ?? exitCodes.internal;
   // Armed before the close, which waits for running requests, so that

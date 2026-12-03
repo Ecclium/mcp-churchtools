@@ -199,6 +199,15 @@ describe('renderConfigReport', () => {
       ),
       row('Anfragen je Token', '120 (Voreinstellung)'),
       row('Fehlversuche je IP', '10 (Voreinstellung)'),
+      row(
+        'Metriken: Port',
+        'kein Port (‹ECCLIUM_HTTP_METRICS_PORT› ist nicht gesetzt)',
+      ),
+      row('Metriken: Adresse', '‹127.0.0.1› (Voreinstellung)'),
+      row(
+        'Metriken: Hosts',
+        'nur Loopback (‹ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS› ist nicht gesetzt)',
+      ),
       row('Subjekt über stdio', '‹local-stdio› (Voreinstellung)'),
       row('Stufe des Logs', '‹info› (Voreinstellung)'),
       hostNote,
@@ -1351,6 +1360,49 @@ describe('the settings of the server over HTTP in the report', () => {
     });
     expect(lines).toContain(
       row('Erlaubte Hosts', '‹localhost:8765› (aus ‹ECCLIUM_ALLOWED_HOSTS›)'),
+    );
+  });
+
+  // The port of the metrics names no machine; its address and hosts are
+  // masked like those of the server (ADR 0073).
+  it('masks the address and the hosts of the metrics that name a machine, and shows them on request', () => {
+    const environment = {
+      ...minimal(),
+      ECCLIUM_HTTP_METRICS_PORT: '9464',
+      ECCLIUM_HTTP_METRICS_ADDRESS: '10.0.0.2',
+      ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS: 'ecclium:9464, localhost:9464',
+    };
+    const masked = render(environment);
+    expect(masked).toContain(
+      row('Metriken: Port', "9'464 (aus ‹ECCLIUM_HTTP_METRICS_PORT›)"),
+    );
+    expect(masked).toContain(
+      row(
+        'Metriken: Adresse',
+        '[verborgen] (aus ‹ECCLIUM_HTTP_METRICS_ADDRESS›)',
+      ),
+    );
+    expect(masked).toContain(
+      row(
+        'Metriken: Hosts',
+        '‹[verborgen]:9464›, ‹localhost:9464› (aus ‹ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS›)',
+      ),
+    );
+    expect(masked.join('\n')).not.toContain('10.0.0.2');
+    expect(masked.join('\n')).not.toContain('ecclium:');
+    expect(masked).toContain(hostNote);
+    const shown = render(environment, true);
+    expect(shown).toContain(
+      row(
+        'Metriken: Adresse',
+        '‹10.0.0.2› (aus ‹ECCLIUM_HTTP_METRICS_ADDRESS›)',
+      ),
+    );
+    expect(shown).toContain(
+      row(
+        'Metriken: Hosts',
+        '‹ecclium:9464›, ‹localhost:9464› (aus ‹ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS›)',
+      ),
     );
   });
 });

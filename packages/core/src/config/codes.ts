@@ -64,6 +64,14 @@ export const configProblemCodes = Object.freeze([
   'http_address_needs_allowed_hosts',
   'http_state_dir_required',
   'http_kill_switch_dir_required',
+  // The second port of the server over HTTP, for /metrics (ADR 0073): its
+  // port, address and hosts, an address beyond loopback without its list
+  // of hosts, and the port the server takes already.
+  'http_metrics_port_invalid',
+  'http_metrics_address_invalid',
+  'metrics_allowed_hosts_invalid',
+  'http_metrics_address_needs_allowed_hosts',
+  'http_metrics_port_taken',
   // The file with the address of the ping of the runner (ADR 0009).
   ...pingUrlFileCodes,
   // The proxy of outbound connections and the switch for the runner

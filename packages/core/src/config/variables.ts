@@ -77,6 +77,9 @@ export const variableNames = Object.freeze([
   'ECCLIUM_TRUSTED_PROXIES',
   'ECCLIUM_HTTP_REQUESTS_PER_MINUTE',
   'ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE',
+  'ECCLIUM_HTTP_METRICS_PORT',
+  'ECCLIUM_HTTP_METRICS_ADDRESS',
+  'ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS',
   'ECCLIUM_STDIO_SUBJECT',
   'ECCLIUM_LOG_LEVEL',
 ] as const);
@@ -1148,6 +1151,41 @@ export const variables: readonly Variable[] = Object.freeze([
     stdioOnly: false,
     runner: false,
   }),
+  // The second port of the server over HTTP, for /metrics without a
+  // sign-in (ADR 0073): no port by default, so no metrics, and then the
+  // address and the hosts do nothing. They take the forms of the port,
+  // the address and the hosts of the server; a start over stdio checks
+  // their form alone, and the runner never serves over HTTP.
+  row({
+    name: 'ECCLIUM_HTTP_METRICS_PORT',
+    kind: 'integer',
+    maxLength: 5,
+    choices: [],
+    defaultValue: undefined,
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
+    name: 'ECCLIUM_HTTP_METRICS_ADDRESS',
+    kind: 'address',
+    maxLength: 45,
+    choices: [],
+    defaultValue: defaultHttpAddress,
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
+    name: 'ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS',
+    kind: 'hosts',
+    maxLength: maxAllowedHostsLength,
+    choices: [],
+    defaultValue: undefined,
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
   row({
     name: 'ECCLIUM_STDIO_SUBJECT',
     kind: 'subject',
@@ -1333,6 +1371,18 @@ export const variableSchemas: Readonly<
     .string()
     .max(String(failedSignInsPerMinuteRange.max).length)
     .refine((value) => isFailedSignInsPerMinute(value)),
+  ECCLIUM_HTTP_METRICS_PORT: z
+    .string()
+    .max(5)
+    .refine((value) => isHttpPort(value)),
+  ECCLIUM_HTTP_METRICS_ADDRESS: z
+    .string()
+    .max(45)
+    .refine((value) => isHttpBindAddress(value)),
+  ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS: z
+    .string()
+    .max(maxAllowedHostsLength)
+    .refine((value) => parseAllowedHosts(value).ok),
   ECCLIUM_STDIO_SUBJECT: z.string().max(32).regex(stdioSubjectPattern),
   ECCLIUM_LOG_LEVEL: choiceOf('ECCLIUM_LOG_LEVEL'),
 });
@@ -1390,6 +1440,12 @@ export const environmentSchema = z.strictObject({
     variableSchemas.ECCLIUM_HTTP_REQUESTS_PER_MINUTE.optional(),
   ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE:
     variableSchemas.ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE.optional(),
+  ECCLIUM_HTTP_METRICS_PORT:
+    variableSchemas.ECCLIUM_HTTP_METRICS_PORT.optional(),
+  ECCLIUM_HTTP_METRICS_ADDRESS:
+    variableSchemas.ECCLIUM_HTTP_METRICS_ADDRESS.optional(),
+  ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS:
+    variableSchemas.ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS.optional(),
   ECCLIUM_STDIO_SUBJECT: variableSchemas.ECCLIUM_STDIO_SUBJECT.optional(),
   ECCLIUM_LOG_LEVEL: variableSchemas.ECCLIUM_LOG_LEVEL.optional(),
 });

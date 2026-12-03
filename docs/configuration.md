@@ -45,6 +45,9 @@ Die Spalte «Server nur über stdio» sagt, ob der Server die Variable nur im Be
 | `ECCLIUM_TRUSTED_PROXIES` | Liste aus IP-Adressen und Bereichen wie `10.0.0.0/8`, mit Komma getrennt | keine | nein | nein | nein |
 | `ECCLIUM_HTTP_REQUESTS_PER_MINUTE` | ganze Zahl von 1 bis 10'000 | `120` | nein | nein | nein |
 | `ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE` | ganze Zahl von 1 bis 1'000 | `10` | nein | nein | nein |
+| `ECCLIUM_HTTP_METRICS_PORT` | ganze Zahl von 1 bis 65'535 | keine | nein | nein | nein |
+| `ECCLIUM_HTTP_METRICS_ADDRESS` | IP-Adresse wie `127.0.0.1` oder `::1` | `127.0.0.1` | nein | nein | nein |
+| `ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS` | Liste aus Hosts mit oder ohne Port wie `mcp.example.org:8443`, mit Komma getrennt | keine | nein | nein | nein |
 | `ECCLIUM_STDIO_SUBJECT` | Bezeichnung mit höchstens 32 Zeichen | `local-stdio` | nein | ja | nein |
 | `ECCLIUM_LOG_LEVEL` | `debug`, `info`, `warn`, `error` | `info` | nein | nein | ja |
 
@@ -187,6 +190,18 @@ Wie viele Anfragen `ecclium serve-http` je Token und Minute annimmt ([ADR 0073](
 ## `ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE`
 
 Wie viele gescheiterte Anmeldungen `ecclium serve-http` je Adresse eines Clients und Minute mit 401 beantwortet ([ADR 0073](adr/0073-betrieb-ueber-http.md)). Jeder weitere Fehlversuch im selben Fenster von 60 Sekunden erhält 429 mit `Retry-After`; ein gültiges Token geht auch dann durch. Eine Anfrage ohne Token oder mit einem anderen Schema als `Bearer` zählt nicht, ebenso wenig eine Abweisung, weil die Datei der Tokens fehlt oder ungültig ist oder die Prüfung scheiterte. Eine IPv6-Adresse zählt mit ihrem ganzen `/64`. Kein Wert schaltet die Grenze ab. Für den Runner nicht erlaubt.
+
+## `ECCLIUM_HTTP_METRICS_PORT`
+
+Der Port, an dem `ecclium serve-http` seine Metriken im Textformat von Prometheus unter `/metrics` anbietet, ohne Anmeldung ([ADR 0073](adr/0073-betrieb-ueber-http.md), `docs/betrieb/http.md`). Die Metriken enthalten nur Zahlen, keine Namen von Tokens und keine Adressen. Von 1 bis 65'535 und nicht der Port aus `ECCLIUM_HTTP_PORT`, sonst bricht der Start ab. Für den Runner nicht erlaubt. Nicht gesetzt: Der Server bietet keinen solchen Port an.
+
+## `ECCLIUM_HTTP_METRICS_ADDRESS`
+
+Die Adresse, an die der Port aus `ECCLIUM_HTTP_METRICS_PORT` bindet, als ausgeschriebene IP-Adresse, etwa `127.0.0.1`, `0.0.0.0` oder `::1`, nie ein Name wie `localhost`. Voreingestellt ist `127.0.0.1`. Eine Adresse ausserhalb von Loopback, also nicht `127.0.0.1` oder `::1`, braucht `ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS`, sonst bricht der Start ab: Eine fremde Webseite könnte die Metriken sonst über DNS-Rebinding abfragen. Ohne `ECCLIUM_HTTP_METRICS_PORT` wirkt die Variable nicht, ihre Form prüft jeder Start trotzdem. Für den Runner nicht erlaubt.
+
+## `ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS`
+
+Die Hosts, unter denen eine Überwachung wie Prometheus den Port aus `ECCLIUM_HTTP_METRICS_PORT` erreicht, als Liste mit Komma in derselben Form wie `ECCLIUM_ALLOWED_HOSTS`, etwa der Name des Containers in einem Netz von Docker mit seinem Port wie `ecclium:9464`. Der Port der Metriken vergleicht die Kopfzeile `Host` jeder Anfrage genau mit diesen Einträgen und weist eine Anfrage mit `Origin` immer ab. Pflicht mit einer Adresse ausserhalb von Loopback in `ECCLIUM_HTTP_METRICS_ADDRESS`. Ohne `ECCLIUM_HTTP_METRICS_PORT` wirkt die Variable nicht, ihre Form prüft jeder Start trotzdem. Für den Runner nicht erlaubt. Nicht gesetzt: nur `localhost`, `127.0.0.1` und `[::1]` mit dem Port der Metriken.
 
 ## `ECCLIUM_STDIO_SUBJECT`
 

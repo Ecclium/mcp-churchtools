@@ -7,7 +7,10 @@
  * @packageDocumentation
  */
 import type { EccliumConfig } from '@ecclium/mcp-churchtools-core';
-import type { HttpBindReason } from '@ecclium/mcp-churchtools-server/http';
+import type {
+  HttpBindReason,
+  HttpBindTarget,
+} from '@ecclium/mcp-churchtools-server/http';
 
 import { formatNumber } from '../messages/index.js';
 
@@ -111,37 +114,82 @@ export function listeningText(bound: {
 }
 
 /**
+ * Where the server offers its metrics, when the operator set a port for
+ * them (ADR 0073).
+ *
+ * @param bound - The address and port of the metrics.
+ * @param bound.address - The address.
+ * @param bound.port - The port.
+ * @returns One line for stderr with the address of the metrics.
+ * @example
+ * ```ts
+ * metricsListeningText({ address: '127.0.0.1', port: 9464 });
+ * ```
+ */
+export function metricsListeningText(bound: {
+  readonly address: string;
+  readonly port: number;
+}): string {
+  const host = bound.address.includes(':')
+    ? `[${bound.address}]`
+    : bound.address;
+  return `Die Metriken stehen unter ‹http://${host}:${String(bound.port)}/metrics›, ohne Anmeldung und nur mit Zahlen.`;
+}
+
+// The names of the variables of a port in a text: the port for MCP or the
+// port for the metrics.
+const variablesOf = (
+  target: HttpBindTarget,
+): {
+  readonly address: string;
+  readonly port: string;
+  readonly hosts: string;
+  readonly reach: string;
+} =>
+  target === 'metrics'
+    ? {
+        address: '‹ECCLIUM_HTTP_METRICS_ADDRESS›',
+        port: '‹ECCLIUM_HTTP_METRICS_PORT›',
+        hosts: '‹ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS›',
+        reach: 'die Überwachung die Metriken erreicht, mit dem Port',
+      }
+    : { address, port, hosts, reach: 'Clients den Server erreichen' };
+
+/**
  * Why the server could not bind, with what to do.
  *
  * @param reason - The reason of the error of the binding.
  * @param code - The code of the system for `listen`, such as `EADDRINUSE`.
+ * @param target - Which port, the one for MCP if left out.
  * @returns One line for stderr.
  * @example
  * ```ts
- * bindText('listen', 'EADDRINUSE');
+ * bindText('listen', 'EADDRINUSE', 'metrics');
  * ```
  */
 export function bindText(
   reason: HttpBindReason,
   code: string | undefined,
+  target: HttpBindTarget = 'mcp',
 ): string {
+  const named = variablesOf(target);
   switch (reason) {
     case 'address':
-      return `Die Adresse aus ${address} ist keine ausgeschriebene IP-Adresse. Geben Sie etwa ‹127.0.0.1› oder ‹::1› an.`;
+      return `Die Adresse aus ${named.address} ist keine ausgeschriebene IP-Adresse. Geben Sie etwa ‹127.0.0.1› oder ‹::1› an.`;
     case 'allowed-hosts':
-      return `Die Adresse aus ${address} liegt ausserhalb von Loopback, aber ${hosts} ist nicht gesetzt. Setzen Sie die Namen, unter denen Clients den Server erreichen.`;
+      return `Die Adresse aus ${named.address} liegt ausserhalb von Loopback, aber ${named.hosts} ist nicht gesetzt. Setzen Sie die Namen, unter denen ${named.reach}.`;
     case 'port':
-      return `Der Port aus ${port} liegt ausserhalb von 1 bis 65'535.`;
+      return `Der Port aus ${named.port} liegt ausserhalb von 1 bis 65'535.`;
     case 'listen':
       switch (code) {
         case 'EADDRINUSE':
-          return `Der Port aus ${port} ist an dieser Adresse schon belegt, etwa durch einen zweiten Server. Beenden Sie den anderen Dienst oder wählen Sie einen anderen Port.`;
+          return `Der Port aus ${named.port} ist an dieser Adresse schon belegt, etwa durch einen zweiten Server. Beenden Sie den anderen Dienst oder wählen Sie einen anderen Port.`;
         case 'EACCES':
-          return `Das System erlaubt diesem Benutzer den Port aus ${port} nicht, etwa einen Port unter 1'024. Wählen Sie einen höheren Port.`;
+          return `Das System erlaubt diesem Benutzer den Port aus ${named.port} nicht, etwa einen Port unter 1'024. Wählen Sie einen höheren Port.`;
         case 'EADDRNOTAVAIL':
-          return `Die Adresse aus ${address} gehört zu keiner Schnittstelle dieses Rechners. Prüfen Sie die Adresse.`;
+          return `Die Adresse aus ${named.address} gehört zu keiner Schnittstelle dieses Rechners. Prüfen Sie die Adresse.`;
         default:
-          return `Der Server über HTTP konnte nicht an Adresse und Port binden. Ecclium zeigt keine Meldung des Systems, weil sie Pfade oder Namen nennen kann. Prüfen Sie ${address} und ${port}.`;
+          return `Der Server über HTTP konnte nicht an Adresse und Port binden. Ecclium zeigt keine Meldung des Systems, weil sie Pfade oder Namen nennen kann. Prüfen Sie ${named.address} und ${named.port}.`;
       }
   }
 }
