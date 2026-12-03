@@ -185,6 +185,18 @@ describe('the probe of the readiness', () => {
     expect(double.calls()).toEqual([]);
   });
 
+  it('takes no place of the throttle with a signal that is already aborted', async () => {
+    // A throttle of 6 per minute holds one place.
+    const { double, pipeline } = setup(6);
+    double
+      .intercept({ path: whoamiPath, method: 'GET' })
+      .reply(200, account(), json);
+    expect(await pipeline.ready(probe({ signal: AbortSignal.abort() }))).toBe(
+      false,
+    );
+    expect(await pipeline.ready(probe())).toBe(true);
+  });
+
   it.each([
     ['no assignment', undefined],
     ['an assignment without an actor', { tenantId: 'default' }],
