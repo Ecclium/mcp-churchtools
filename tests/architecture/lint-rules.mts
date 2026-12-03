@@ -42,6 +42,7 @@ export const concernIds = [
   'client-writes',
   'ingress',
   'listen',
+  'oauth-keys',
 ] as const;
 
 type Concern = (typeof concernIds)[number];
@@ -136,6 +137,7 @@ function messages(boundaries: Boundaries): Record<Concern, string> {
     'client-writes': `[arch:client-writes] Only the write guard in core and the ChurchTools client itself use the writes of the client, so that nothing writes to ChurchTools past planning, confirmation and audit (${adr('writeGuard')}).`,
     ingress: `[arch:ingress] Only the place ingress of the server imports hono and the Hono adapter of the MCP SDK. It takes the requests over HTTP, with its checks of sign-in, host, origin and body before the handler of the SDK (${adr('ingress')}).`,
     listen: `[arch:listen] Besides the outbound path, which may import every network module, only the place ingress of the server listens on a port, with createServer from node:http and no other name of that module, so that no other code takes connections past its checks (${adr('ingress')}).`,
+    'oauth-keys': `[arch:oauth-keys] No code uses createRemoteJWKSet or customFetch of jose or imports a subpath of jose: jose verifies only with a local set of keys, which the outbound path fetches after it checks the host allow-list, so that jose never opens a connection itself (${adr('oauth')}).`,
     diagnostics:
       '[arch:diagnostics] No code in the packages imports node:diagnostics_channel. undici publishes the headers of every request there, the token among them, and the answers as well, so a subscriber would read them past the Secret (ADR 0056).',
   };
@@ -202,6 +204,22 @@ const extensionPaths = '^@modelcontextprotocol/server/ext(/|$)';
  * past its checks (ADR 0073).
  */
 const ingressPaths = '^(hono|@modelcontextprotocol/hono)(/|$)';
+
+/**
+ * Names of jose that fetch a set of keys over the network with the global
+ * fetch, past the outbound path: the remote set of keys and the symbols of
+ * its options. No place lifts them; the place oauth builds a local set of
+ * keys from what the outbound path fetched (ADR 0074). Checked against
+ * version 6.2.19 of jose.
+ */
+const remoteKeyNames = 'createRemoteJWKSet|customFetch';
+
+/**
+ * Subpaths of jose. Its entry exports every name the place oauth uses, and a
+ * subpath such as ./jwks/remote would hand out the remote set of keys past
+ * the check of the names above (ADR 0074).
+ */
+const josePaths = '^jose/';
 
 /**
  * Names of the MCP SDK that compile a JSON schema with the bundled Ajv, or
@@ -351,6 +369,11 @@ function restrictions(
           ...(forbid('stdout') ? whole('stdout', 'tty') : []),
           ...whole('require', 'module'),
           ...whole('subprocess', 'child_process', 'worker_threads', 'cluster'),
+          {
+            name: 'jose',
+            importNames: ['createRemoteJWKSet', 'customFetch', 'jwksCache'],
+            message: message['oauth-keys'],
+          },
           ...(forbid('network')
             ? [
                 ...whole(
@@ -382,6 +405,7 @@ function restrictions(
             : []),
         ],
         patterns: [
+          { regex: josePaths, message: message['oauth-keys'] },
           ...(forbid('mcp-sdk')
             ? [
                 {
@@ -530,6 +554,18 @@ function restrictions(
             message: message.ingress,
           }))
         : []),
+      // Any mention of a name of the remote set of keys of jose, and any
+      // import of a subpath of jose, in every place (ADR 0074).
+      ...[
+        `Identifier[name=/^(${remoteKeyNames})$/]`,
+        `MemberExpression[property.value=/^(${remoteKeyNames})$/]`,
+        `MemberExpression[property.type='TemplateLiteral'][property.quasis.0.value.cooked=/^(${remoteKeyNames})$/]`,
+        `ObjectPattern > Property[key.value=/^(${remoteKeyNames})$/]`,
+        ...['ImportExpression', 'TSImportType'].map(
+          (node) =>
+            `${node}[source.value=/${josePaths.replaceAll('/', String.raw`\x2F`)}/]`,
+        ),
+      ].map((selector) => ({ selector, message: message['oauth-keys'] })),
       ...(forbid('mcp-json-schema')
         ? [
             // Any mention of a name, not only a call: an import or export,

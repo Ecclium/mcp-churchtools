@@ -774,6 +774,30 @@ export const cases: readonly Case[] = [
     },
   },
   {
+    rule: 'jose-only-in-oauth',
+    name: 'a module of the sign-in with bearer tokens verifies a JWT itself',
+    files: {
+      'packages/core/src/bearer/forbidden.ts':
+        "import { jwtVerify } from 'jose';\nexport const verify = jwtVerify;\n",
+    },
+  },
+  {
+    rule: 'jose-only-in-oauth',
+    name: 'a test of core builds a set of keys past the place',
+    files: {
+      'packages/core/src/bearer/forbidden.test.ts':
+        "import { createLocalJWKSet } from 'jose';\nexport const keys = createLocalJWKSet;\n",
+    },
+  },
+  {
+    rule: 'jose-only-in-oauth',
+    name: 'a module of core imports a type of jose',
+    files: {
+      'packages/core/src/identity/forbidden.ts':
+        "import type { JWTPayload } from 'jose';\nexport type Claims = JWTPayload;\n",
+    },
+  },
+  {
     rule: 'yaml-only-in-config-reader',
     name: 'a module of the policy parses YAML past the reader',
     files: {
@@ -1294,6 +1318,13 @@ export const cases: readonly Case[] = [
 
 // Imports the rules must let pass.
 export const allowedCases: readonly Omit<Case, 'rule'>[] = [
+  {
+    name: 'the check of a JWT verifies with a local set of keys',
+    files: {
+      'packages/core/src/oauth/allowed.ts':
+        "import { createLocalJWKSet, jwtVerify } from 'jose';\nexport const check = { createLocalJWKSet, jwtVerify };\n",
+    },
+  },
   {
     name: 'the way in of the server builds its application with the adapter',
     files: {

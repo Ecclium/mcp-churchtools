@@ -466,6 +466,47 @@ const probes: readonly {
     concerns: ['mcp-json-schema'],
   },
 
+  {
+    code: "import { createRemoteJWKSet } from 'jose';",
+    concerns: ['oauth-keys'],
+  },
+  {
+    code: "import { jwksCache as cache } from 'jose';",
+    concerns: ['oauth-keys'],
+  },
+  {
+    code: "import { jwtVerify } from 'jose/jwt/verify';",
+    concerns: ['oauth-keys'],
+  },
+  {
+    code: "export * from 'jose/jwks/remote';",
+    concerns: ['oauth-keys'],
+  },
+  {
+    code: "await import('jose/jwks/remote');",
+    concerns: ['oauth-keys'],
+  },
+  {
+    code: "type Remote = typeof import('jose/jwks/remote');",
+    concerns: ['oauth-keys'],
+  },
+  {
+    code: 'export const remote = jose.createRemoteJWKSet;',
+    concerns: ['oauth-keys'],
+  },
+  {
+    code: "export const remote = jose['createRemoteJWKSet'];",
+    concerns: ['oauth-keys'],
+  },
+  {
+    code: 'const { customFetch } = jose;',
+    concerns: ['oauth-keys'],
+  },
+  {
+    code: "const { 'createRemoteJWKSet': remote } = jose;",
+    concerns: ['oauth-keys'],
+  },
+
   { code: 'let count = 0;', concerns: ['module-state'] },
   { code: 'export let count = 0;', concerns: ['module-state'] },
   { code: 'var count = 0;', concerns: ['module-state'] },
@@ -647,6 +688,8 @@ const allowed: readonly string[] = [
   'export const options = (jsonSchemaValidator: object): object => ({ jsonSchemaValidator });',
   "export const name = 'fromJsonSchema';",
   'export const ask = { elicit: (): void => undefined };',
+  "import { createLocalJWKSet, jwtVerify } from 'jose';\nexport const check = { createLocalJWKSet, jwtVerify };",
+  "export const name = 'createRemoteJWKSet';",
 ];
 
 /**
