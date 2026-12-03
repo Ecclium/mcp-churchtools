@@ -78,7 +78,8 @@ const valuesOf = (variable: Variable): string => {
           ? requestsPerMinuteRange
           : variable.name === 'ECCLIUM_AUDIT_RETENTION_MONTHS'
             ? retentionMonthsRange
-            : variable.name === 'ECCLIUM_HTTP_PORT'
+            : variable.name === 'ECCLIUM_HTTP_PORT' ||
+                variable.name === 'ECCLIUM_HTTP_METRICS_PORT'
               ? httpPortRange
               : variable.name === 'ECCLIUM_HTTP_REQUESTS_PER_MINUTE'
                 ? httpRequestsPerMinuteRange

@@ -316,6 +316,27 @@ export interface EccliumConfig {
    * over HTTP, 1 to 1'000, 10 by default (ADR 0073).
    */
   readonly httpFailedSignInsPerMinute: number;
+  /**
+   * The second port of the server over HTTP, where it answers `/metrics`
+   * in the text format of Prometheus without a sign-in, 1 to 65535 and
+   * over HTTP never {@link EccliumConfig.httpPort}, or undefined when the
+   * variable is not set: then there is no such port (ADR 0073).
+   */
+  readonly httpMetricsPort: number | undefined;
+  /**
+   * The address the port of the metrics binds to, an IP address written
+   * out, `127.0.0.1` when the variable is not set. Over HTTP an address
+   * beyond loopback comes only with {@link EccliumConfig.metricsAllowedHosts}
+   * (ADR 0073). Without a port of the metrics it is unused.
+   */
+  readonly httpMetricsAddress: string;
+  /**
+   * The hosts a request to the port of the metrics may name in `Host`, in
+   * the order given without repeats, or undefined when the variable is not
+   * set: then only the names of loopback with the port of the metrics
+   * (ADR 0073). Without a port of the metrics it is unused.
+   */
+  readonly metricsAllowedHosts: readonly AllowedHost[] | undefined;
   readonly stdioSubject: string;
   readonly logLevel: LogLevel;
 }
@@ -356,6 +377,9 @@ export type SettingKey =
   | 'trustedProxies'
   | 'httpRequestsPerMinute'
   | 'httpFailedSignInsPerMinute'
+  | 'httpMetricsPort'
+  | 'httpMetricsAddress'
+  | 'metricsAllowedHosts'
   | 'stdioSubject'
   | 'logLevel';
 
@@ -2482,6 +2506,119 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     'httpFailedSignInsPerMinute',
   );
 
+  // The second port of the server over HTTP, for /metrics without a
+  // sign-in, its address and the hosts a request to it may name
+  // (ADR 0073). Every start checks their form, like those of the server,
+  // and only the start over HTTP with a port of the metrics whether they
+  // fit: the port the server takes already cannot serve both, and an
+  // address beyond loopback without a list would answer for the names of
+  // loopback on a port others can reach. Without a port the address and
+  // the hosts are unused. The runner refuses them through their rows.
+  const metricsPortName = 'ECCLIUM_HTTP_METRICS_PORT';
+  const metricsPortRead = read(row(metricsPortName));
+  // Undefined is no port, not a refused one, so validity has a flag.
+  let httpMetricsPort: number | undefined;
+  let metricsPortValid = metricsPortRead.state !== 'invalid';
+  if (metricsPortRead.state === 'unset') {
+    setting('httpMetricsPort', metricsPortName, 'unset', shownNone);
+  } else if (
+    metricsPortRead.state === 'set' &&
+    fitsVariable(metricsPortName, metricsPortRead.value)
+  ) {
+    httpMetricsPort = Number(metricsPortRead.value);
+    setting(
+      'httpMetricsPort',
+      metricsPortName,
+      'environment',
+      record({ kind: 'integer', value: httpMetricsPort }),
+    );
+  } else {
+    if (metricsPortRead.state === 'set') {
+      report('http_metrics_port_invalid', metricsPortName);
+    }
+    metricsPortValid = false;
+    setting('httpMetricsPort', metricsPortName, 'invalid', shownNone);
+  }
+
+  const metricsAddressName = 'ECCLIUM_HTTP_METRICS_ADDRESS';
+  const metricsAddressVariable = row(metricsAddressName);
+  const metricsAddressRead = read(metricsAddressVariable);
+  let httpMetricsAddress: Chosen | undefined;
+  if (metricsAddressRead.state === 'unset') {
+    httpMetricsAddress =
+      metricsAddressVariable.defaultValue === undefined
+        ? undefined
+        : { value: metricsAddressVariable.defaultValue, origin: 'default' };
+  } else if (metricsAddressRead.state === 'set') {
+    if (fitsVariable(metricsAddressName, metricsAddressRead.value)) {
+      httpMetricsAddress = {
+        value: metricsAddressRead.value,
+        origin: 'environment',
+      };
+    } else {
+      report('http_metrics_address_invalid', metricsAddressName);
+    }
+  }
+  setting(
+    'httpMetricsAddress',
+    metricsAddressName,
+    httpMetricsAddress === undefined ? 'invalid' : httpMetricsAddress.origin,
+    httpMetricsAddress === undefined
+      ? shownNone
+      : record({ kind: 'address', value: httpMetricsAddress.value }),
+  );
+
+  const metricsHostsName = 'ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS';
+  const metricsHostsRead = read(row(metricsHostsName));
+  let metricsAllowedHosts: readonly AllowedHost[] | undefined;
+  let metricsHostsValid = metricsHostsRead.state !== 'invalid';
+  if (metricsHostsRead.state === 'unset') {
+    setting('metricsAllowedHosts', metricsHostsName, 'unset', shownNone);
+  } else if (metricsHostsRead.state === 'invalid') {
+    setting('metricsAllowedHosts', metricsHostsName, 'invalid', shownNone);
+  } else {
+    // As for the hosts of the server: a problem names no entry, only that
+    // the list is wrong.
+    const parsed = fitsVariable(metricsHostsName, metricsHostsRead.value)
+      ? parseAllowedHosts(metricsHostsRead.value)
+      : undefined;
+    if (parsed?.ok === true) {
+      metricsAllowedHosts = parsed.hosts;
+      setting(
+        'metricsAllowedHosts',
+        metricsHostsName,
+        'environment',
+        record({
+          kind: 'hosts',
+          values: Object.freeze(
+            parsed.hosts.map((host) =>
+              record({
+                name: host.name,
+                port: host.port === undefined ? '' : String(host.port),
+              }),
+            ),
+          ),
+        }),
+      );
+    } else {
+      metricsHostsValid = false;
+      report('metrics_allowed_hosts_invalid', metricsHostsName);
+      setting('metricsAllowedHosts', metricsHostsName, 'invalid', shownNone);
+    }
+  }
+  if (transport === 'http' && httpMetricsPort !== undefined) {
+    if (httpPort !== undefined && httpMetricsPort === httpPort.value) {
+      report('http_metrics_port_taken', metricsPortName);
+    }
+    if (
+      httpMetricsAddress !== undefined &&
+      !loopbackBindAddresses.includes(httpMetricsAddress.value) &&
+      metricsHostsRead.state === 'unset'
+    ) {
+      report('http_metrics_address_needs_allowed_hosts', metricsAddressName);
+    }
+  }
+
   // The subject must fit the pattern, and the placeholder of the audit is
   // refused although it fits.
   const subjectName = 'ECCLIUM_STDIO_SUBJECT';
@@ -2562,6 +2699,9 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     !proxiesValid ||
     httpRequests === undefined ||
     httpFailedSignIns === undefined ||
+    !metricsPortValid ||
+    httpMetricsAddress === undefined ||
+    !metricsHostsValid ||
     subject === undefined ||
     logLevel === undefined
   ) {
@@ -2607,6 +2747,9 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       trustedProxies,
       httpRequestsPerMinute: httpRequests.value,
       httpFailedSignInsPerMinute: httpFailedSignIns.value,
+      httpMetricsPort,
+      httpMetricsAddress: httpMetricsAddress.value,
+      metricsAllowedHosts,
       stdioSubject: subject.value,
       logLevel: logLevel.value as LogLevel,
     }),

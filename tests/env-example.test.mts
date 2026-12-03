@@ -32,7 +32,9 @@ import { environmentSchema } from '../packages/core/src/config/variables.ts';
 // default (ADR 0035), and the file of the bearer tokens, which only the
 // server over HTTP and `ecclium token` read (ADR 0074), and the list of
 // allowed hosts and the trusted proxies, whose entries name the
-// installation (ADR 0073). The zone
+// installation (ADR 0073), and the port of the metrics, which has no
+// default because without one there are no metrics, and its list of
+// hosts, whose entries name the installation too (ADR 0073). The zone
 // of the texts has no default either: a copied zone that is not the one of
 // the installation would refuse the wrong times as whole days.
 
@@ -58,6 +60,8 @@ const commentedOnly: readonly string[] = [
   'ECCLIUM_HTTP_TOKENS_FILE',
   'ECCLIUM_ALLOWED_HOSTS',
   'ECCLIUM_TRUSTED_PROXIES',
+  'ECCLIUM_HTTP_METRICS_PORT',
+  'ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS',
 ];
 
 const text = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');

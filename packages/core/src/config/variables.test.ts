@@ -145,6 +145,9 @@ describe('the table of variables', () => {
       ['ECCLIUM_TRUSTED_PROXIES', undefined, false, false, false],
       ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '120', false, false, false],
       ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '10', false, false, false],
+      ['ECCLIUM_HTTP_METRICS_PORT', undefined, false, false, false],
+      ['ECCLIUM_HTTP_METRICS_ADDRESS', '127.0.0.1', false, false, false],
+      ['ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS', undefined, false, false, false],
       ['ECCLIUM_STDIO_SUBJECT', 'local-stdio', false, true, false],
       ['ECCLIUM_LOG_LEVEL', 'info', false, false, true],
     ]);
@@ -157,6 +160,21 @@ describe('the table of variables', () => {
     expect(row('ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE').defaultValue).toBe(
       String(defaultFailedSignInsPerMinute),
     );
+    // The port of the metrics takes the bound and the kind of the port of
+    // the server, its address and hosts those of the server (ADR 0073).
+    expect(row('ECCLIUM_HTTP_METRICS_ADDRESS').defaultValue).toBe(
+      defaultHttpAddress,
+    );
+    for (const [metrics, server] of [
+      ['ECCLIUM_HTTP_METRICS_PORT', 'ECCLIUM_HTTP_PORT'],
+      ['ECCLIUM_HTTP_METRICS_ADDRESS', 'ECCLIUM_HTTP_ADDRESS'],
+      ['ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS', 'ECCLIUM_ALLOWED_HOSTS'],
+    ] as const) {
+      expect(
+        { kind: row(metrics).kind, maxLength: row(metrics).maxLength },
+        metrics,
+      ).toEqual({ kind: row(server).kind, maxLength: row(server).maxLength });
+    }
   });
 
   it('marks only the token as a secret and keeps it from every schema', () => {
@@ -321,6 +339,14 @@ describe('fitsVariable', () => {
     ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '1'],
     ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '10'],
     ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '1000'],
+    ['ECCLIUM_HTTP_METRICS_PORT', '1'],
+    ['ECCLIUM_HTTP_METRICS_PORT', '9464'],
+    ['ECCLIUM_HTTP_METRICS_PORT', '65535'],
+    ['ECCLIUM_HTTP_METRICS_ADDRESS', '127.0.0.1'],
+    ['ECCLIUM_HTTP_METRICS_ADDRESS', '0.0.0.0'],
+    ['ECCLIUM_HTTP_METRICS_ADDRESS', '::'],
+    ['ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS', 'ecclium:9464'],
+    ['ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS', 'metrics.example.org, [::1]:9464'],
     ['ECCLIUM_STDIO_SUBJECT', 'a'],
     ['ECCLIUM_STDIO_SUBJECT', 'a'.repeat(32)],
     ['ECCLIUM_STDIO_SUBJECT', 'local-operator-2'],
@@ -436,6 +462,17 @@ describe('fitsVariable', () => {
     ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '0'],
     ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '1001'],
     ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', ' 10'],
+    ['ECCLIUM_HTTP_METRICS_PORT', '0'],
+    ['ECCLIUM_HTTP_METRICS_PORT', '09464'],
+    ['ECCLIUM_HTTP_METRICS_PORT', '65536'],
+    ['ECCLIUM_HTTP_METRICS_PORT', '9464 '],
+    ['ECCLIUM_HTTP_METRICS_ADDRESS', 'localhost'],
+    ['ECCLIUM_HTTP_METRICS_ADDRESS', '[::1]'],
+    ['ECCLIUM_HTTP_METRICS_ADDRESS', '127.0.0.1:9464'],
+    ['ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS', ''],
+    ['ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS', 'ecclium:9464,,localhost'],
+    ['ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS', 'http://ecclium:9464'],
+    ['ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS', '127.1'],
     ['ECCLIUM_LOG_LEVEL', 'warning'],
     ['ECCLIUM_LOG_LEVEL', 'INFO'],
   ] as const)('refuse %s=%j', (name, value) => {
@@ -491,6 +528,9 @@ describe('fitsVariable', () => {
         ['ECCLIUM_TRUSTED_PROXIES', '0.0.0.0/0'],
         ['ECCLIUM_HTTP_REQUESTS_PER_MINUTE', '0'],
         ['ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE', '0'],
+        ['ECCLIUM_HTTP_METRICS_PORT', '0'],
+        ['ECCLIUM_HTTP_METRICS_ADDRESS', 'localhost'],
+        ['ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS', '127.1'],
         ['ECCLIUM_STDIO_SUBJECT', 'Max'],
         ['ECCLIUM_LOG_LEVEL', 'INFO'],
       ];

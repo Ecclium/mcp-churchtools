@@ -192,6 +192,12 @@ const httpAddress = quote('ECCLIUM_HTTP_ADDRESS');
 const httpPort = quote('ECCLIUM_HTTP_PORT');
 const allowedHosts = quote('ECCLIUM_ALLOWED_HOSTS');
 const trustedProxies = quote('ECCLIUM_TRUSTED_PROXIES');
+const metricsPort = quote('ECCLIUM_HTTP_METRICS_PORT');
+const metricsAddress = quote('ECCLIUM_HTTP_METRICS_ADDRESS');
+const metricsAllowedHosts = quote('ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS');
+// Without a port of the metrics the server offers none (ADR 0073).
+const noMetrics =
+  'oder entfernen Sie die Variable, dann bietet der Server keine Metriken an.';
 const egressProxy = quote('ECCLIUM_EGRESS_PROXY');
 const egress = quote('ECCLIUM_EGRESS');
 const allowLan = quote('ECCLIUM_EGRESS_ALLOW_LAN');
@@ -700,6 +706,38 @@ const problems: Readonly<
       `${readOnly} ist ‹false›, aber ${name} ist für den Server über HTTP nicht gesetzt.`,
       'In diesem Ordner liegen die Kill-Switches, mit denen Sie das Schreiben ohne Neustart anhalten. Der Server über HTTP läuft meist in einem Container und sucht sie deshalb nur in einem Ordner, den Sie ausdrücklich nennen, damit er nie einen anderen Ordner liest als den, in dem Sie sie anlegen.',
       `Legen Sie einen Ordner an, in dem nur sein Besitzer schreiben darf, und nennen Sie ihn in ${name}, im Container ‹/config/stop›. Oder setzen Sie ${readOnly} auf ‹true›.`,
+    ),
+  // The second port of the server over HTTP, for /metrics without a
+  // sign-in (ADR 0073). The report names neither a value nor an entry.
+  http_metrics_port_invalid: (name = metricsPort) =>
+    message(
+      `Der Wert in ${name} ist kein Port von 1 bis 65'535.`,
+      'Ecclium liest den Port Zeichen für Zeichen. Port 0 lässt das System einen Port wählen, und Ihre Überwachung wüsste dann nicht, wo sie die Metriken abfragen soll.',
+      `Geben Sie eine ganze Zahl von 1 bis 65'535 ohne führende Null an, die nicht der Port aus ${httpPort} ist, ${noMetrics}`,
+    ),
+  http_metrics_address_invalid: (name = metricsAddress) =>
+    message(
+      `Der Wert in ${name} ist keine ausgeschriebene IP-Adresse.`,
+      'Der Port der Metriken bindet nur an eine IP-Adresse, nie an einen Namen wie ‹localhost›, damit die Adresse nicht von einer Auflösung abhängt.',
+      'Geben Sie eine IPv4-Adresse wie ‹127.0.0.1› oder ‹0.0.0.0› an, oder eine IPv6-Adresse ohne Klammern wie ‹::1›, oder entfernen Sie die Variable für ‹127.0.0.1›.',
+    ),
+  metrics_allowed_hosts_invalid: (name = metricsAllowedHosts) =>
+    message(
+      `Die Liste in ${name} ist keine gültige Liste von Hosts.`,
+      `Jeder Eintrag ist ein Name oder eine IP-Adresse in eindeutiger Schreibweise, mit oder ohne Port, ohne Schema und ohne Pfad, wie in ${allowedHosts}. Der Port der Metriken vergleicht ‹Host› jeder Anfrage genau mit diesen Einträgen.`,
+      'Trennen Sie die Einträge mit Kommas, etwa ‹metrics.example.org:9464› oder ‹metrics.example.org:9464, 127.0.0.1:9464›, ohne leeren Eintrag und ohne ‹http://›.',
+    ),
+  http_metrics_address_needs_allowed_hosts: (name = metricsAddress) =>
+    message(
+      `${name} nennt eine Adresse ausserhalb von Loopback, aber ${metricsAllowedHosts} ist nicht gesetzt.`,
+      'Ohne Liste nimmt der Port der Metriken nur die Namen von Loopback an. An einer Adresse, die andere erreichen, könnte eine fremde Webseite ihn sonst über DNS-Rebinding ansprechen.',
+      `Setzen Sie ${metricsAllowedHosts} auf die Namen, unter denen Ihre Überwachung den Port der Metriken erreicht, oder binden Sie mit ‹127.0.0.1› nur an Loopback.`,
+    ),
+  http_metrics_port_taken: (name = metricsPort) =>
+    message(
+      `${name} nennt denselben Port, an dem der Server über HTTP MCP anbietet.`,
+      'MCP und Metriken brauchen je einen eigenen Port: MCP antwortet nur mit einem Bearer-Token, die Metriken antworten ohne Anmeldung, und ein Port lässt sich nur einmal belegen.',
+      `Wählen Sie für ${name} einen anderen Port als den des Servers aus ${httpPort}, ${noMetrics}`,
     ),
   // The proxy of outbound connections and the switch for a runner without
   // one (ADR 0035).
