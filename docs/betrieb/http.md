@@ -49,7 +49,7 @@ Ohne weitere Angaben bindet der Server an `127.0.0.1` und den Port `8765` und ni
 
 Bevor der Server einen Port belegt, prüft er die Konfiguration, die Datei der Tokens, die Audit-Datei und den Ordner der Zähler. Jede dieser Prüfungen beendet den Start mit 78 und einem Satz auf Deutsch, der sagt, was fehlt. Ebenso endet der Start mit 78, wenn der Port belegt ist oder das System die Adresse nicht zulässt. Mit `ECCLIUM_EGRESS_PROXY` prüft er zuerst einen Tunnel zu ChurchTools und endet mit 69, wenn der Proxy keinen gibt. Hält die Datei kein Token, das heute gilt, startet der Server trotzdem und sagt, dass jede Anmeldung mit 401 enden wird.
 
-Läuft der Server, schreibt er auf stderr, unter welcher Adresse er Anfragen annimmt. Danach folgen nur noch Zeilen des Logs und die Kopie des Audits, je eine Zeile JSON.
+Läuft der Server, schreibt er auf stderr, unter welcher Adresse er Anfragen annimmt, und mit einem Port für die Metriken, wo sie stehen. Danach folgen nur noch Zeilen des Logs und die Kopie des Audits, je eine Zeile JSON.
 
 ### Andere Adresse und Hosts
 
@@ -119,11 +119,56 @@ Ebenso warten in der Freigabe-Warteschlange höchstens 20 Einträge eines Tokens
 
 Die Grenzen der Richtlinie gelten je Akteur, also je Name eines Tokens: `maxPerDay` eines Eintrags im Abschnitt `interactive` und `readBudgetPerDay` zählen für jedes Token für sich, auch über eine Rotation hinweg, weil der Name bleibt ([Richtlinie](../policy.md)).
 
+## Gesundheit, Bereitschaft und Metriken
+
+Zwei Pfade antworten auf dem Port für MCP ohne Anmeldung, aber erst nach der Prüfung von `Host` und `Origin` ([ADR 0073](../adr/0073-betrieb-ueber-http.md)). Beide nehmen nur `GET` und `HEAD` an und antworten mit einem festen Wort, ohne Version, ohne Zeit und ohne Grund. Jede andere Methode auf diesen Pfaden endet mit 404.
+
+- `/healthz` antwortet mit 200 und `ok`, solange der Prozess Anfragen annimmt. Er fragt nichts, auch ChurchTools nicht.
+- `/readyz` antwortet mit 200 und `ready`, wenn ChurchTools für das Konto des Servers antwortet, sonst mit 503 und `not ready`. Der Server fragt dafür höchstens einmal je Minute `GET /api/whoami`, über dieselbe Drosselung wie jeder Aufruf eines Tools. Alle Anfragen dieser Minute erhalten dieselbe Antwort, auch eine 503. Antwortet ChurchTools nicht innerhalb von zehn Sekunden oder hat die Drosselung keinen Platz frei, gilt der Server als nicht bereit. Vor der ersten Anfrage an `/readyz` fragt der Server ChurchTools nichts.
+
+Die Frage von `/readyz` schreibt keine Zeile ins Audit: Sie ist kein Aufruf eines Tools und gibt vom Konto nichts weiter ([Datenschutz](../privacy.md)). Ein Wechsel zwischen bereit und nicht bereit steht im Log als `http_ready` oder `http_not_ready`; den Grund nennen die Zeilen des Clients davor ([Logzeilen](../log-events.md)).
+
+Geben Sie `/readyz` nicht nach aussen frei, weil jede Anfrage dort ChurchTools einmal je Minute fragen lässt. Das Bundle für das Self-Hosting gibt nur den Pfad für MCP, `/healthz` und die Metadaten für OAuth frei.
+
+### Metriken
+
+`ECCLIUM_HTTP_METRICS_PORT` öffnet einen zweiten Port, der nur `/metrics` beantwortet, im Textformat von Prometheus und ohne Anmeldung. Ohne die Variable gibt es diesen Port nicht; gezählt wird trotzdem. Der Port muss ein anderer sein als der aus `ECCLIUM_HTTP_PORT`. Er bindet voreingestellt an `127.0.0.1`, eine andere Adresse setzt `ECCLIUM_HTTP_METRICS_ADDRESS`. Wie der Port für MCP nimmt er in `Host` nur die Namen von Loopback mit seinem Port an. Ausserhalb von Loopback braucht er `ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS` mit den Namen, unter denen Ihre Überwachung ihn erreicht, etwa dem Namen des Containers in einem Netz von Docker, sonst startet der Server nicht. Eine Anfrage mit `Origin`, also aus einem Browser, erhält 403. Läuft Prometheus auf demselben Rechner, genügt:
+
+```sh
+export ECCLIUM_HTTP_METRICS_PORT=9464
+```
+
+```yaml
+scrape_configs:
+  - job_name: ecclium
+    static_configs:
+      - targets: ['127.0.0.1:9464']
+```
+
+Der Text nennt jeden Zähler mit jedem Wert seines Labels, auch mit 0, etwa so:
+
+```text
+ecclium_http_requests_total{status="200"} 42
+ecclium_http_sign_ins_refused_total{reason="unknown"} 3
+ecclium_http_rate_limited_total{limit="sign_ins"} 0
+ecclium_http_auth_lines_total{outcome="recorded"} 3
+ecclium_http_tool_calls_total{result="ok"} 40
+ecclium_http_ready 1
+```
+
+- `ecclium_http_requests_total`: Antworten auf dem Port für MCP je Status, `/healthz` und `/readyz` eingeschlossen. Ein Status ausserhalb der Liste zählt als `other`.
+- `ecclium_http_sign_ins_refused_total`: abgewiesene Anmeldungen je Grund, auch die über der Grenze einer Adresse.
+- `ecclium_http_rate_limited_total`: Antworten 429 je Grenze, `requests` je Token und `sign_ins` je Adresse.
+- `ecclium_http_auth_lines_total`: was aus der Zeile vom Typ `auth` eines Fehlversuchs wurde: `recorded` steht in der Audit-Datei, `failed` hat sie nicht angenommen, `limited` fiel über der Grenze von 60 je Minute weg.
+- `ecclium_http_tool_calls_total`: Aufrufe von Tools je Ergebnis, `ok`, `question` für einen Schreibvorgang, der auf eine Antwort wartet, sonst der Fehlercode.
+- `ecclium_http_ready`: 1, wenn ChurchTools bei der letzten Frage von `/readyz` antwortete, sonst 0. Solange niemand gefragt hat, fehlt der Wert; die Abfrage von `/metrics` fragt ChurchTools nie.
+
+Alle Zähler beginnen beim Start bei 0 und nennen weder Tokens noch Adressen, Pfade oder Namen von Tools. Die Abfrage von `/metrics` zählt sich nicht selbst.
+
 ## Grenzen dieser Version
 
 - Nur statische Bearer-Tokens. Den OAuth-Modus, mit dem sich claude.ai und ChatGPT anmelden, bringt ein späterer Schritt dieser Phase.
 - Ein Mandant, `default`, wie über stdio.
-- Keine Endpunkte `/healthz`, `/readyz` und `/metrics`.
 
 ## Tag der letzten Verwendung
 
