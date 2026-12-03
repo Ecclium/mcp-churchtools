@@ -51,7 +51,7 @@ import { runServeHttp, type ServeHttpHost } from './serve.js';
 type Json = Readonly<Record<string, unknown>>;
 
 const now = Date.UTC(2026, 11, 3, 12);
-const day = '2026-12-03';
+const day = new Date(now).toISOString().slice(0, 10);
 const clock = Object.freeze({ now: Object.freeze(() => now) });
 const canary = makeCanaries();
 const tool = 'ct_persons_get';
@@ -409,5 +409,6 @@ describe('ecclium serve-http with two principals at once', () => {
     expect(report).toContain(
       'Ergebnis: Die Ketten der Audit-Dateien sind ganz und passen zu den Ankern aus dem Log.',
     );
-  });
+    // Room for a slow runner: the calls themselves take well under a second.
+  }, 30_000);
 });

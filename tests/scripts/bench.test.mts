@@ -63,12 +63,46 @@ describe('the arguments of the measurement', () => {
     [['--clients', '2.5']],
     [['--clients', '07']],
     [['--clients', '3e1']],
-    [['--takt', '-1']],
+    [['--takt=-1']],
+    [['--takt', '601']],
+    [['--grenze', '601']],
     [['--aufrufe', '1001']],
+    [['--verzoegerung', '10001']],
+    [['--clients', '']],
+    [['--clients']],
     [['--unbekannt', '1']],
     [['frei']],
   ])('refuses %j with the usage', (argv) => {
     expect(parseBenchArgs(argv)).toEqual({ ok: false, message: usage });
+  });
+
+  it('takes the bounds themselves, also in the form with =', () => {
+    expect(
+      parseBenchArgs([
+        '--clients=100',
+        '--takt',
+        '600',
+        '--grenze',
+        '1',
+        '--aufrufe',
+        '1000',
+        '--verzoegerung',
+        '10000',
+      ]),
+    ).toEqual({
+      ok: true,
+      options: {
+        clients: 100,
+        taktSeconds: 600,
+        grenzeSeconds: 1,
+        dauerlastCalls: 1000,
+        delayMs: 10_000,
+      },
+    });
+    expect(parseBenchArgs(['--clients', '1'])).toMatchObject({
+      ok: true,
+      options: { clients: 1 },
+    });
   });
 });
 
@@ -94,6 +128,16 @@ describe('the percentiles', () => {
     expect(percentileOf(sorted, 100)).toBe(100);
     expect(percentileOf([7], 99)).toBe(7);
     expect(percentileOf([], 50)).toBeUndefined();
+    // The lowest rank is the first value, also for a percentile under 1.
+    expect(percentileOf(sorted, 0)).toBe(1);
+    expect(percentileOf(sorted, 0.5)).toBe(1);
+    // 95 percent of 20 values is exactly the 19th.
+    expect(
+      percentileOf(
+        Array.from({ length: 20 }, (_, index) => index + 1),
+        95,
+      ),
+    ).toBe(19);
   });
 
   it('sum up durations in any order, to a tenth of a millisecond', () => {
@@ -125,7 +169,7 @@ describe('the percentiles', () => {
       p50: 11,
       p99: 48,
       max: 61,
-      aufloesung: resolutionMs,
+      aufloesung: 10,
     });
     expect(
       loopSummary({ percentile: () => Number.NaN, max: 0, count: 0 }),
@@ -134,8 +178,12 @@ describe('the percentiles', () => {
       p50: null,
       p99: null,
       max: null,
-      aufloesung: resolutionMs,
+      aufloesung: 10,
     });
+    // A value that is no number gives no number, also with points.
+    expect(
+      loopSummary({ percentile: () => Number.NaN, max: 5e6, count: 3 }),
+    ).toMatchObject({ p50: null, p99: null, max: 5 });
   });
 });
 
@@ -167,9 +215,13 @@ describe('the counters of /metrics', () => {
 
 describe('the verdict', () => {
   it('passes at the threshold and fails above it or with a broken check', () => {
-    expect(verdictOf(thresholdMs, true)).toBe(0);
+    // The threshold of ADR 0073, as a number here, so that a changed
+    // constant fails.
+    expect(thresholdMs).toBe(100);
+    expect(resolutionMs).toBe(10);
+    expect(verdictOf(100, true)).toBe(0);
     expect(verdictOf(12.3, true)).toBe(0);
-    expect(verdictOf(thresholdMs + 0.1, true)).toBe(1);
+    expect(verdictOf(100.1, true)).toBe(1);
     expect(verdictOf(12.3, false)).toBe(1);
     expect(verdictOf(null, true)).toBe(1);
   });
