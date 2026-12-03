@@ -7,7 +7,8 @@
  *
  * The worker reports `bereit`, waits for `los`, runs its phase and reports
  * each call with its duration and a fixed word: `ok`, `fehler` for a result
- * of a tool with an error, `http_<status>` for another answer, `verbindung`
+ * of a tool with an error, `protokoll` for an answer without a result,
+ * `http_<status>` for another answer, `verbindung`
  * when the connection failed and `frist` after 30 seconds. It never reports
  * a token, an answer or an address.
  *
@@ -42,6 +43,25 @@ export type ClientsMessage =
 
 const tool = 'ct_persons_get';
 const callTimeoutMs = 30_000;
+
+// The word of an answer with status 200: `protokoll` for one that is no
+// JSON or carries no result, such as an error of JSON-RPC.
+const wordOf = (text: string): string => {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return 'protokoll';
+  }
+  const result: unknown =
+    typeof body === 'object' && body !== null
+      ? (body as { readonly result?: unknown }).result
+      : undefined;
+  if (typeof result !== 'object' || result === null) return 'protokoll';
+  return (result as { readonly isError?: unknown }).isError === true
+    ? 'fehler'
+    : 'ok';
+};
 
 // One call for one person, and the fixed word of its result.
 const callOnce = async (
@@ -81,10 +101,7 @@ const callOnce = async (
     });
     const text = await response.text();
     if (response.status !== 200) return `http_${String(response.status)}`;
-    const body = JSON.parse(text) as {
-      readonly result?: { readonly isError?: boolean };
-    };
-    return body.result?.isError === true ? 'fehler' : 'ok';
+    return wordOf(text);
   } catch (error) {
     return error instanceof Error && error.name === 'TimeoutError'
       ? 'frist'

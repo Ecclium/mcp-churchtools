@@ -193,6 +193,10 @@ const runClients = async (
     const calls = await new Promise<readonly CallRecord[]>(
       (resolve, reject) => {
         worker.on('error', reject);
+        // A worker that ends without its report would leave the run waiting.
+        worker.on('exit', () => {
+          reject(new Error('Der Worker endete ohne Bericht.'));
+        });
         worker.on('message', (message: ClientsMessage) => {
           if (message.type === 'bereit') {
             histogram.enable();
@@ -289,7 +293,9 @@ const measure = async (
   );
   const tokens = names.map(() => core.createBearerToken());
   const today = new Date().toISOString().slice(0, 10);
-  // Valid for a month, so that a run over midnight keeps its tokens.
+  // Valid for a month, so that a run over midnight keeps its tokens. The
+  // counters of the earlier day go at the first count of the new one, so
+  // the check of the read budget compares nothing after a change of day.
   const until = new Date(Date.now() + 30 * 86_400_000)
     .toISOString()
     .slice(0, 10);
@@ -359,8 +365,32 @@ const measure = async (
           signals.delete(signal);
         };
       },
-      onFault: () => () => undefined,
-      exit: () => undefined,
+      // A fault of the server writes its fixed line into the log and ends
+      // the run with a fixed sentence, without a stack and its paths.
+      onFault: (listen) => {
+        const exception = (error: unknown): void => {
+          listen('exception', error);
+        };
+        const rejection = (reason: unknown): void => {
+          listen('rejection', reason);
+        };
+        process.on('uncaughtException', exception);
+        process.on('unhandledRejection', rejection);
+        return () => {
+          process.off('uncaughtException', exception);
+          process.off('unhandledRejection', rejection);
+        };
+      },
+      // The server ends the process after a fault with 70, and after its
+      // deadline of closing with the code of the signal.
+      exit: (exitCode) => {
+        process.stderr.write(
+          exitCode === 70
+            ? 'Abbruch: Der Server meldete einen Fehler.\n'
+            : 'Abbruch: Der Server schloss nicht rechtzeitig.\n',
+        );
+        process.exit(70);
+      },
     },
     createTransport: (settings) => {
       const double = testkit.createChurchToolsDouble({
@@ -408,16 +438,26 @@ const measure = async (
       return listener;
     },
   });
-  const started = await Promise.race([
-    listening.then(() => 'bereit' as const),
-    run.then((code) => code),
-  ]);
-  const port = listener?.port;
-  const metricsPort = listener?.metrics?.port;
-  if (started !== 'bereit' || port === undefined || metricsPort === undefined) {
-    closeSync(logFd);
-    throw new Error(`Der Server startete nicht (${String(started)}).`);
-  }
+  // Stops the server once, whatever happened before, so that no listener
+  // keeps the process alive after a failed phase.
+  const stop = async (): Promise<number | undefined> => {
+    signals.get('SIGTERM')?.();
+    try {
+      // unref, so that the wait itself never holds the process.
+      return await Promise.race([
+        run,
+        sleep(20_000, undefined, { ref: false }),
+      ]);
+    } catch {
+      return undefined;
+    } finally {
+      // The transport closed its double with the server already.
+      await Promise.all(
+        doubles.map((double) => double.close().catch(() => undefined)),
+      );
+      closeSync(logFd);
+    }
+  };
 
   const results: {
     readonly phase: Phase;
@@ -428,29 +468,40 @@ const measure = async (
     readonly utilization: EventLoopUtilization;
     readonly metrics: Readonly<Record<string, number>>;
   }[] = [];
-  for (const phase of phaseList) {
-    if (phase.kind === 'idle') {
-      results.push({
-        phase,
-        calls: [],
-        metrics: {},
-        ...(await runIdle(phase.durationMs)),
-      });
-      continue;
+  let code: number | undefined;
+  try {
+    const started = await Promise.race([
+      listening.then(() => 'bereit' as const),
+      run,
+    ]);
+    const port = listener?.port;
+    const metricsPort = listener?.metrics?.port;
+    if (
+      started !== 'bereit' ||
+      port === undefined ||
+      metricsPort === undefined
+    ) {
+      throw new Error(`Der Server startete nicht (${String(started)}).`);
     }
-    const before = await readMetrics(metricsPort);
-    const measured = await runClients({ port, tokens, phase });
-    const after = await readMetrics(metricsPort);
-    results.push({ phase, metrics: difference(before, after), ...measured });
+    for (const phase of phaseList) {
+      if (phase.kind === 'idle') {
+        results.push({
+          phase,
+          calls: [],
+          metrics: {},
+          ...(await runIdle(phase.durationMs)),
+        });
+        continue;
+      }
+      const before = await readMetrics(metricsPort);
+      const measured = await runClients({ port, tokens, phase });
+      const after = await readMetrics(metricsPort);
+      results.push({ phase, metrics: difference(before, after), ...measured });
+    }
+  } finally {
+    code = await stop();
   }
-
-  signals.get('SIGTERM')?.();
-  const code = await run;
-  // The transport closed its double with the server already.
-  await Promise.all(
-    doubles.map((double) => double.close().catch(() => undefined)),
-  );
-  closeSync(logFd);
+  const sameDay = new Date().toISOString().slice(0, 10) === today;
 
   // The chains against the anchors of the log, as `ecclium audit verify`.
   const verified: string[] = [];
@@ -491,7 +542,11 @@ const measure = async (
         ? 'ganz'
         : 'gebrochen',
     zeilen: lines.length === answered ? 'stimmen' : 'weichen ab',
-    lesebudget: countedReads(stateDir) === answered ? 'stimmt' : 'weicht ab',
+    lesebudget: !sameDay
+      ? 'nicht vergleichbar'
+      : countedReads(stateDir) === answered
+        ? 'stimmt'
+        : 'weicht ab',
     metriken: metricsMatch ? 'stimmen' : 'weichen ab',
   };
 
@@ -552,8 +607,25 @@ const main = async (): Promise<number> => {
     );
     return 70;
   }
-  const base = mkdtempSync(join(tmpdir(), 'ecclium-bench-'));
-  chmodSync(base, 0o700);
+  let base: string;
+  try {
+    base = mkdtempSync(join(tmpdir(), 'ecclium-bench-'));
+    chmodSync(base, 0o700);
+  } catch {
+    process.stderr.write(
+      'Abbruch: Der temporäre Ordner liess sich nicht anlegen.\n',
+    );
+    return 70;
+  }
+  // Also when a fault of the server ends the process early.
+  const removeBase = (): void => {
+    try {
+      rmSync(base, { recursive: true, force: true });
+    } catch {
+      // What stays is synthetic: hashes of tokens of this run.
+    }
+  };
+  process.once('exit', removeBase);
   try {
     const { phases, checks, fileSystem } = await measure(
       built,
@@ -565,7 +637,7 @@ const main = async (): Promise<number> => {
     const decisive =
       phases.find((phase) => phase.name === 'grenze')?.eventLoop.p99 ?? null;
     const checksHold = Object.values(checks).every((value) =>
-      ['ok', 'ganz', 'stimmen', 'stimmt'].includes(value),
+      ['ok', 'ganz', 'stimmen', 'stimmt', 'nicht vergleichbar'].includes(value),
     );
     const code = verdictOf(decisive, checksHold);
     process.stdout.write(
@@ -607,7 +679,7 @@ const main = async (): Promise<number> => {
     );
     return 70;
   } finally {
-    rmSync(base, { recursive: true, force: true });
+    removeBase();
   }
 };
 

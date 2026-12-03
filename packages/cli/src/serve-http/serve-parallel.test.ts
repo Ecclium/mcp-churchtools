@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
 
 import {
   createBearerToken,
@@ -136,6 +137,9 @@ const install = (): {
 };
 
 const doubles: MockedHttpTransport[] = [];
+// When each read reached the double, with its person, to show that the
+// server worked on calls of both tokens at once.
+const arrivals: { readonly id: number; readonly at: number }[] = [];
 afterEach(async () => {
   await Promise.all(
     doubles.splice(0).map((double) => double.close().catch(() => undefined)),
@@ -160,6 +164,7 @@ const transportFor = (
     })
     .reply((opts) => {
       const id = Number(personPath.exec(opts.path.split('?')[0] ?? '')?.[1]);
+      arrivals.push({ id, at: performance.now() });
       return {
         statusCode: 200,
         data: JSON.stringify({
@@ -310,8 +315,8 @@ describe('ecclium serve-http with two principals at once', () => {
       tokens.map(({ name, token }, which) => {
         const personId = 1000 * (which + 1) + index;
         return call(app, token, personId).then(async (response) => {
-          // At the moment the result is there, its line must be on the
-          // disk already, also for a call the budget refused.
+          // At the moment the result is there, its line must be in the
+          // audit file already, also for a call the budget refused.
           const onDisk = linesOnDisk(stateDir).some(
             (line) =>
               actorOf(line) === `bearer:${name}` &&
@@ -352,6 +357,19 @@ describe('ecclium serve-http with two principals at once', () => {
     }
     // The lines of both tokens alternate more than once: run one after
     // the other, all of one token would stand before all of the other.
+    // The server worked on the calls at once, not one after the other:
+    // reads of both tokens reached ChurchTools within the wait of one.
+    expect(arrivals).toHaveLength(2 * budget);
+    const tokenOf = (id: number): number => Math.floor(id / 1000);
+    expect(
+      arrivals.some((one) =>
+        arrivals.some(
+          (other) =>
+            tokenOf(one.id) !== tokenOf(other.id) &&
+            Math.abs(one.at - other.at) < answerDelayMs,
+        ),
+      ),
+    ).toBe(true);
     const switches = lines.filter(
       (line, index) =>
         index > 0 && actorOf(line) !== actorOf(lines[index - 1] ?? {}),
