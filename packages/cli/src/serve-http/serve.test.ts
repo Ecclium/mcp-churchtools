@@ -48,6 +48,7 @@ import {
 import {
   bindText,
   listeningText,
+  metricsListeningText,
   serveHttpTexts,
   tokensText,
   writingText,
@@ -238,6 +239,14 @@ const setup = (options: Setup = {}) => {
           Object.freeze({
             address: settings.host ?? '127.0.0.1',
             port: settings.port,
+            ...(settings.metricsPort === undefined
+              ? {}
+              : {
+                  metrics: Object.freeze({
+                    address: settings.metricsHost ?? '127.0.0.1',
+                    port: settings.metricsPort,
+                  }),
+                }),
             close: async () => {
               closes += 1;
               await options.holdClose;
@@ -942,6 +951,83 @@ describe('the health and the readiness of the server', () => {
   });
 });
 
+describe('the counters and the port for the metrics', () => {
+  const countOf = (text: string, name: string, label: string): number =>
+    Number(new RegExp(`^${name}\\{${label}\\} (\\d+)$`, 'm').exec(text)?.[1]);
+
+  it('binds no port for the metrics without one in the configuration, and counts all the same', async () => {
+    const session = setup();
+    const app = await session.bound;
+    expect(session.listened[0]?.metricsPort).toBeUndefined();
+    expect(session.listened[0]?.metricsHost).toBeUndefined();
+    const { metrics } = session.listened[0] ?? {};
+    expect(
+      (
+        await ask(app, reader, 'tools/call', {
+          name: 'ct_whoami',
+          arguments: {},
+        })
+      ).status,
+    ).toBe(200);
+    expect((await ask(app, 'wrong', 'tools/list')).status).toBe(401);
+    const text = metrics?.render(undefined) ?? '';
+    expect(countOf(text, 'ecclium_http_tool_calls_total', 'result="ok"')).toBe(
+      1,
+    );
+    expect(countOf(text, 'ecclium_http_requests_total', 'status="200"')).toBe(
+      1,
+    );
+    expect(countOf(text, 'ecclium_http_requests_total', 'status="401"')).toBe(
+      1,
+    );
+    expect(
+      countOf(text, 'ecclium_http_sign_ins_refused_total', 'reason="form"'),
+    ).toBe(1);
+    // The refused sign-in wrote its line into the audit, and that counts.
+    expect(
+      countOf(text, 'ecclium_http_auth_lines_total', 'outcome="recorded"'),
+    ).toBe(1);
+    expect(session.notices().join('\n')).not.toContain('/metrics');
+    session.signal('SIGTERM');
+    await expect(session.run).resolves.toBe(exitCodes.terminated);
+  });
+
+  it('hands the port, address and hosts for the metrics to the binding and names them at the start', async () => {
+    const session = setup({
+      environment: {
+        ECCLIUM_HTTP_METRICS_PORT: '9464',
+        ECCLIUM_HTTP_METRICS_ADDRESS: '0.0.0.0',
+        ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS: 'ecclium:9464',
+      },
+    });
+    await session.bound;
+    expect(session.listened[0]).toMatchObject({
+      metricsPort: 9464,
+      metricsHost: '0.0.0.0',
+      metricsAllowedHosts: [{ name: 'ecclium', port: 9464 }],
+    });
+    await vi.waitFor(() => {
+      expect(session.notices().at(-1)).toBe(
+        metricsListeningText({ address: '0.0.0.0', port: 9464 }),
+      );
+    });
+    session.signal('SIGTERM');
+    await expect(session.run).resolves.toBe(exitCodes.terminated);
+  });
+
+  it('names the variables of the metrics when their port cannot bind', async () => {
+    const session = setup({
+      environment: { ECCLIUM_HTTP_METRICS_PORT: '9464' },
+      listen: () =>
+        Promise.reject(new HttpBindError('listen', 'EADDRINUSE', 'metrics')),
+    });
+    await expect(session.run).resolves.toBe(exitCodes.invalidConfig);
+    expect(session.notices()).toContain(
+      bindText('listen', 'EADDRINUSE', 'metrics'),
+    );
+  });
+});
+
 describe('the texts of ecclium serve-http', () => {
   const texts = [
     ...Object.values(serveHttpTexts),
@@ -963,6 +1049,15 @@ describe('the texts of ecclium serve-http', () => {
     bindText('listen', 'EACCES'),
     bindText('listen', 'EADDRNOTAVAIL'),
     bindText('listen', undefined),
+    metricsListeningText({ address: '127.0.0.1', port: 9464 }),
+    metricsListeningText({ address: '::1', port: 9464 }),
+    bindText('address', undefined, 'metrics'),
+    bindText('allowed-hosts', undefined, 'metrics'),
+    bindText('port', undefined, 'metrics'),
+    bindText('listen', 'EADDRINUSE', 'metrics'),
+    bindText('listen', 'EACCES', 'metrics'),
+    bindText('listen', 'EADDRNOTAVAIL', 'metrics'),
+    bindText('listen', undefined, 'metrics'),
   ];
 
   // Chapter 9 of brand/README.md, as for the other texts of the command
@@ -976,6 +1071,24 @@ describe('the texts of ecclium serve-http', () => {
     expect(plain).not.toMatch(/\d{4}/);
     expect(text.split('‹').length).toBe(text.split('›').length);
     expect(text).not.toMatch(/\b(du|dein|deine|dich|dir)\b/i);
+  });
+
+  it('names the variables of the port that could not bind', () => {
+    const reasons = ['address', 'allowed-hosts', 'port', 'listen'] as const;
+    for (const reason of reasons) {
+      const mcp = bindText(reason, 'EADDRINUSE');
+      const metrics = bindText(reason, 'EADDRINUSE', 'metrics');
+      expect(mcp, reason).toMatch(/‹ECCLIUM_HTTP_(ADDRESS|PORT)›/);
+      expect(mcp, reason).not.toContain('METRICS');
+      expect(metrics, reason).toMatch(/‹ECCLIUM_HTTP_METRICS_(ADDRESS|PORT)›/);
+      expect(metrics, reason).not.toMatch(/‹ECCLIUM_HTTP_(ADDRESS|PORT)›/);
+    }
+    expect(bindText('allowed-hosts', undefined, 'metrics')).toContain(
+      '‹ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS›',
+    );
+    expect(metricsListeningText({ address: '::1', port: 9464 })).toContain(
+      '‹http://[::1]:9464/metrics›',
+    );
   });
 
   it('writes an address of IPv6 in brackets', () => {

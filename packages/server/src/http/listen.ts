@@ -30,8 +30,15 @@ import {
   loopbackBindAddresses,
 } from '@ecclium/mcp-churchtools-core';
 
-import { createHttpApp, type HttpAppOptions } from './app.js';
+import {
+  createHttpApp,
+  type HttpApp,
+  type HttpAppOptions,
+  type HttpConnection,
+} from './app.js';
 import { maxHttpBodyBytes } from './body.js';
+import type { AllowedHost } from './hosts.js';
+import { createMetricsApp } from './metrics-app.js';
 
 /** The most bytes of the headers of a request, 16 KiB (ADR 0073). */
 export const maxHttpHeaderBytes = 16 * 1024;
@@ -72,6 +79,23 @@ export interface HttpListenOptions extends HttpAppOptions {
   readonly host?: string;
   /** The port, from 0 for one the system picks to 65535. */
   readonly port: number;
+  /**
+   * The port for the metrics, from 0 for one the system picks to 65535;
+   * left out, there is none (ADR 0073).
+   */
+  readonly metricsPort?: number;
+  /**
+   * The address of the port for the metrics, an IP address written out;
+   * `127.0.0.1` if left out. Any address but `127.0.0.1` and `::1` needs
+   * `metricsAllowedHosts`.
+   */
+  readonly metricsHost?: string;
+  /**
+   * The hosts a request for the metrics may name in `Host`, read with
+   * `parseAllowedHosts`; left out, only the names of loopback with the
+   * port for the metrics.
+   */
+  readonly metricsAllowedHosts?: readonly AllowedHost[];
   /** Other limits, for tests; left out, {@link httpLimits}. */
   readonly limits?: Partial<HttpLimits>;
 }
@@ -82,16 +106,21 @@ export interface HttpListener {
   readonly address: string;
   /** The port it listens on, also when the system picked it. */
   readonly port: number;
+  /** Address and port of the metrics, when they listen (ADR 0073). */
+  readonly metrics?: { readonly address: string; readonly port: number };
   /**
-   * Takes no more connections, ends the idle ones at once and all others
-   * after `closeMs`, then ends what the application still runs. It never
-   * rejects, and a second call gives the same promise.
+   * Takes no more connections on either port, ends the idle ones at once
+   * and all others after `closeMs`, then ends what the application still
+   * runs. It never rejects, and a second call gives the same promise.
    */
   readonly close: () => Promise<void>;
 }
 
 /** Why the server over HTTP could not bind. */
 export type HttpBindReason = 'address' | 'allowed-hosts' | 'port' | 'listen';
+
+/** Which port could not bind: the one for MCP or the one for the metrics. */
+export type HttpBindTarget = 'mcp' | 'metrics';
 
 const bindSentences: Readonly<Record<HttpBindReason, string>> = Object.freeze({
   address: 'The server over HTTP binds only to an IP address written out.',
@@ -118,18 +147,26 @@ export class HttpBindError extends Error {
   readonly reason: HttpBindReason;
   /** The code of the system for `listen`, such as `EADDRINUSE`. */
   readonly code: string | undefined;
+  /** Which port could not bind. */
+  readonly target: HttpBindTarget;
 
   /**
    * Makes the error with the fixed sentence of its reason.
    *
    * @param reason - Why it could not bind.
    * @param code - The code of the system, for `listen` only.
+   * @param target - Which port, the one for MCP if left out.
    */
-  constructor(reason: HttpBindReason, code?: string) {
+  constructor(
+    reason: HttpBindReason,
+    code?: string,
+    target: HttpBindTarget = 'mcp',
+  ) {
     super(bindSentences[reason]);
     this.name = 'HttpBindError';
     this.reason = reason;
     this.code = code;
+    this.target = target;
   }
 }
 
@@ -172,6 +209,12 @@ const clientErrorAnswers: Readonly<Record<string, string>> = Object.freeze({
 });
 const badRequestAnswer =
   'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n';
+// The statuses of these answers, for the counters (ADR 0073).
+const clientErrorStatuses: Readonly<Record<string, number>> = Object.freeze({
+  HPE_HEADER_OVERFLOW: 431,
+  HPE_CHUNK_EXTENSIONS_OVERFLOW: 413,
+  ERR_HTTP_REQUEST_TIMEOUT: 408,
+});
 
 // A connection the client ended or reset in the middle of a request gives
 // these codes: a reset, a broken pipe, or the end of the connection before
@@ -363,49 +406,40 @@ const refusalOf = (status: number, message: string): Response =>
     { status, headers: { 'cache-control': 'no-store' } },
   );
 
+/** What the bridge serves one port with. */
+interface BridgeSettings {
+  readonly host: string;
+  readonly port: number;
+  readonly limits: HttpLimits;
+  readonly logger: HttpListenOptions['logger'];
+  /** The application that answers each request of the port. */
+  readonly app: HttpApp;
+  /** Which port, for the error of the binding. */
+  readonly target: HttpBindTarget;
+  /** Counts the answers the bridge gives without the application. */
+  readonly countAnswer?: (status: number) => void;
+}
+
+/** One port while the bridge listens on it. */
+interface Bridge {
+  /** The port, also when the system picked it. */
+  readonly port: number;
+  /** Closes the port; the application stays open. It never rejects. */
+  readonly close: () => Promise<void>;
+}
+
 /**
- * Builds the server over HTTP and binds it: the application from the same
- * options, the server of node:http with the limits of ADR 0073, on
- * `127.0.0.1` unless an IP address is given. Any address but `127.0.0.1`
- * and `::1` needs a list of allowed hosts, so that the server never answers
- * for the names of loopback on a port others can reach.
+ * Listens on one port with the limits of ADR 0073 and hands each request
+ * to an application: the port for MCP and the port for the metrics take
+ * the same bridge, so that both have the same limits of headers and time,
+ * the same answers to requests Node.js cannot parse and the same close.
  *
- * @param options - The options of the application, the address and port.
- * @returns The listening server, once it listens.
- * @throws {HttpBindError} For an address that is no IP address, another
- *   address than loopback without a list of hosts, a port outside 0 to
- *   65535, or when the system refuses to listen.
- * @throws {TypeError} For options the application refuses or limits that
- *   are no whole positive milliseconds.
- * @example
- * ```ts
- * const server = await listenHttp({ ...appOptions, port: 8787 });
- * await server.close();
- * ```
+ * @param settings - Address, port, limits, logger, application and target.
+ * @returns The port, once it listens.
+ * @throws {HttpBindError} When the system refuses to listen.
  */
-export async function listenHttp(
-  options: HttpListenOptions,
-): Promise<HttpListener> {
-  const { logger } = options;
-  const host = options.host ?? '127.0.0.1';
-  // The same check of the address as the loader of the configuration
-  // makes, so that a wrong address stops a start before it binds.
-  if (!isHttpBindAddress(host)) throw new HttpBindError('address');
-  if (
-    !loopbackBindAddresses.includes(host) &&
-    options.allowedHosts === undefined
-  ) {
-    throw new HttpBindError('allowed-hosts');
-  }
-  if (
-    !Number.isInteger(options.port) ||
-    options.port < 0 ||
-    options.port > 65_535
-  ) {
-    throw new HttpBindError('port');
-  }
-  const limits = limitsOf(options.limits);
-  const app = createHttpApp(options);
+async function openBridge(settings: BridgeSettings): Promise<Bridge> {
+  const { logger, limits, app, target } = settings;
 
   // A failing logger never breaks an answer (ADR 0054).
   const warn = (
@@ -422,6 +456,15 @@ export async function listenHttp(
       logger.error(event);
     } catch {
       // The answer does not depend on the log.
+    }
+  };
+  // The answers the bridge gives itself count like those of the
+  // application (ADR 0073); a counter that fails changes nothing.
+  const count = (status: number): void => {
+    try {
+      settings.countAnswer?.(status);
+    } catch {
+      // The answer does not depend on the counters.
     }
   };
 
@@ -467,12 +510,12 @@ export async function listenHttp(
       );
       if (request === undefined) {
         warn('http_request_malformed');
+        count(400);
         return answerOf(refusalOf(400, malformedSentence), head);
       }
       // The port for the check of Host, the address of the client for the
       // rate limit (ADR 0073).
-      const response = await app.fetch(
-        request,
+      const connection: HttpConnection | undefined =
         socket.localPort === undefined
           ? undefined
           : {
@@ -480,11 +523,13 @@ export async function listenHttp(
               ...(socket.remoteAddress === undefined
                 ? {}
                 : { remoteAddress: socket.remoteAddress }),
-            },
-      );
+            };
+      const response = await app.fetch(request, connection);
       try {
         return await answerOf(response, head);
       } catch {
+        // The application counted its answer; this replacement is a
+        // fault of the server and has its line.
         fail('http_internal_error');
         return answerOf(refusalOf(500, internalSentence), head);
       }
@@ -541,6 +586,7 @@ export async function listenHttp(
   // listener Node.js would close the connection without an answer.
   server.on('connect', (_incoming, socket) => {
     warn('http_request_malformed');
+    count(400);
     socket.end(badRequestAnswer);
   });
 
@@ -552,39 +598,34 @@ export async function listenHttp(
     }
     warn('http_client_error');
     if (socket.writable && !answering.has(socket)) {
-      socket.write(
-        typeof code === 'string' && Object.hasOwn(clientErrorAnswers, code)
-          ? clientErrorAnswers[code]
-          : badRequestAnswer,
-      );
+      const known =
+        typeof code === 'string' && Object.hasOwn(clientErrorAnswers, code);
+      count(known ? (clientErrorStatuses[code] ?? 400) : 400);
+      socket.write(known ? clientErrorAnswers[code] : badRequestAnswer);
     }
     socket.destroy();
   });
 
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const onError = (error: unknown): void => {
-        server.off('listening', onListening);
-        const code = codeOf(error);
-        reject(
-          new HttpBindError(
-            'listen',
-            typeof code === 'string' ? code : undefined,
-          ),
-        );
-      };
-      const onListening = (): void => {
-        server.off('error', onError);
-        resolve();
-      };
-      server.once('error', onError);
-      server.once('listening', onListening);
-      server.listen({ host, port: options.port });
-    });
-  } catch (error) {
-    await app.close();
-    throw error;
-  }
+  await new Promise<void>((resolve, reject) => {
+    const onError = (error: unknown): void => {
+      server.off('listening', onListening);
+      const code = codeOf(error);
+      reject(
+        new HttpBindError(
+          'listen',
+          typeof code === 'string' ? code : undefined,
+          target,
+        ),
+      );
+    };
+    const onListening = (): void => {
+      server.off('error', onError);
+      resolve();
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen({ host: settings.host, port: settings.port });
+  });
 
   // After the start, an error of the server writes a line and nothing
   // more; without a listener it would end the process.
@@ -594,7 +635,7 @@ export async function listenHttp(
 
   const bound = server.address();
   const port =
-    typeof bound === 'object' && bound !== null ? bound.port : options.port;
+    typeof bound === 'object' && bound !== null ? bound.port : settings.port;
 
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> => {
@@ -607,9 +648,146 @@ export async function listenHttp(
         resolve();
       });
       server.closeIdleConnections();
-    }).then(() => app.close());
+    });
+    return closing;
+  };
+  return Object.freeze({ port, close });
+}
+
+// The rules of an address and a port before anything binds: an IP address
+// written out, loopback or a list of hosts, a port from 0 to 65535.
+const checkBinding = (
+  host: string,
+  port: number,
+  allowedHosts: readonly AllowedHost[] | undefined,
+  target: HttpBindTarget,
+): void => {
+  // The same check of the address as the loader of the configuration
+  // makes, so that a wrong address stops a start before it binds.
+  if (!isHttpBindAddress(host)) {
+    throw new HttpBindError('address', undefined, target);
+  }
+  if (!loopbackBindAddresses.includes(host) && allowedHosts === undefined) {
+    throw new HttpBindError('allowed-hosts', undefined, target);
+  }
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+    throw new HttpBindError('port', undefined, target);
+  }
+};
+
+/**
+ * Builds the server over HTTP and binds it: the application from the same
+ * options, the server of node:http with the limits of ADR 0073, on
+ * `127.0.0.1` unless an IP address is given. Any address but `127.0.0.1`
+ * and `::1` needs a list of allowed hosts, so that the server never answers
+ * for the names of loopback on a port others can reach.
+ *
+ * With `metricsPort` it binds a second port through the same bridge, for
+ * `/metrics` only, with its own address and list of hosts under the same
+ * rule (ADR 0073). Every check comes before the first port; when the
+ * second port cannot bind, the first closes again.
+ *
+ * @param options - The options of the application, the addresses and
+ *   ports.
+ * @returns The listening server, once it listens.
+ * @throws {HttpBindError} For an address that is no IP address, another
+ *   address than loopback without a list of hosts, a port outside 0 to
+ *   65535, or when the system refuses to listen; `target` names the port.
+ * @throws {TypeError} For options the application refuses or limits that
+ *   are no whole positive milliseconds.
+ * @example
+ * ```ts
+ * const server = await listenHttp({ ...appOptions, port: 8787 });
+ * await server.close();
+ * ```
+ */
+export async function listenHttp(
+  options: HttpListenOptions,
+): Promise<HttpListener> {
+  const { logger } = options;
+  const host = options.host ?? '127.0.0.1';
+  checkBinding(host, options.port, options.allowedHosts, 'mcp');
+  const metricsHost = options.metricsHost ?? '127.0.0.1';
+  const { metricsPort } = options;
+  if (metricsPort !== undefined) {
+    checkBinding(
+      metricsHost,
+      metricsPort,
+      options.metricsAllowedHosts,
+      'metrics',
+    );
+  }
+  const limits = limitsOf(options.limits);
+  const app = createHttpApp(options);
+  let metricsApp: HttpApp | undefined;
+  try {
+    metricsApp =
+      metricsPort === undefined
+        ? undefined
+        : createMetricsApp({
+            metrics: options.metrics,
+            readiness: options.readiness,
+            logger,
+            ...(options.metricsAllowedHosts === undefined
+              ? {}
+              : { allowedHosts: options.metricsAllowedHosts }),
+          });
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+
+  let mcp: Bridge;
+  try {
+    mcp = await openBridge({
+      host,
+      port: options.port,
+      limits,
+      logger,
+      app,
+      target: 'mcp',
+      countAnswer: (status) => {
+        options.metrics.countAnswer(status);
+      },
+    });
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+  let metrics: Bridge | undefined;
+  if (metricsApp !== undefined && metricsPort !== undefined) {
+    try {
+      metrics = await openBridge({
+        host: metricsHost,
+        port: metricsPort,
+        limits,
+        logger,
+        app: metricsApp,
+        target: 'metrics',
+      });
+    } catch (error) {
+      await mcp.close();
+      await app.close();
+      throw error;
+    }
+  }
+
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    closing ??= Promise.all([mcp.close(), metrics?.close()]).then(() =>
+      app.close(),
+    );
     return closing;
   };
 
-  return Object.freeze({ address: host, port, close });
+  return Object.freeze({
+    address: host,
+    port: mcp.port,
+    ...(metrics === undefined
+      ? {}
+      : {
+          metrics: Object.freeze({ address: metricsHost, port: metrics.port }),
+        }),
+    close,
+  });
 }

@@ -19,6 +19,7 @@ import {
 } from '@ecclium/mcp-churchtools-core/composition';
 import {
   createHttpApp,
+  createHttpMetrics,
   createHttpRateLimits,
   createHttpReadiness,
   type HttpApp,
@@ -168,6 +169,7 @@ const setup = (file = tokensFile) => {
       clock,
       logger,
     }),
+    metrics: createHttpMetrics(),
   });
   apps.push(app);
   const parsed = (): readonly Json[] =>

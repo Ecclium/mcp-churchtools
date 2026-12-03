@@ -38,6 +38,7 @@ import { maxHttpBodyDepth, nestsTooDeep } from './body.js';
 import {
   type AllowedHost,
   createHttpApp,
+  createHttpMetrics,
   createHttpRateLimits,
   createHttpReadiness,
   healthPath,
@@ -153,6 +154,7 @@ const setup = (overrides: Partial<HttpAppOptions> = {}) => {
   // The signals of the probes of /readyz, and what the next probe says.
   const probes: AbortSignal[] = [];
   const probeSays = { ready: true };
+  const metrics = createHttpMetrics();
   const calls: {
     readonly name: string;
     readonly input: unknown;
@@ -220,10 +222,12 @@ const setup = (overrides: Partial<HttpAppOptions> = {}) => {
       clock: { now: () => 0 },
       logger: recordingLogger(events),
     }),
+    // The counters of the process; the tests of the counting read them.
+    metrics,
     ...overrides,
   });
   open.push(app);
-  return { app, events, calls, refused, probes, probeSays };
+  return { app, events, calls, refused, probes, probeSays, metrics };
 };
 
 const envelope = {
@@ -2126,6 +2130,131 @@ describe('health and readiness without a sign-in', () => {
       expect(() =>
         createHttpApp({ ...options, readiness } as unknown as HttpAppOptions),
       ).toThrow('The server over HTTP needs its readiness.');
+    }
+  });
+});
+
+describe('the counters of the application', () => {
+  // Every answer by status, every refused sign-in by reason and every 429
+  // by limit, in the counters of the process (ADR 0073).
+  const countOf = (text: string, name: string, label: string): number =>
+    Number(new RegExp(`^${name}\\{${label}\\} (\\d+)$`, 'm').exec(text)?.[1]);
+
+  it('counts each answer by its status, health and readiness included', async () => {
+    const { app, metrics } = setup();
+    await send(app, {}, { path: '/other' });
+    await send(app, {}, { headers: { authorization: 'Bearer nothing' } });
+    await send(app, undefined, { method: 'GET', path: healthPath });
+    await send(app, undefined, { method: 'GET', path: readyPath });
+    await send(app, {}, { headers: { host: 'evil.example' } });
+    const text = metrics.render(undefined);
+    expect(countOf(text, 'ecclium_http_requests_total', 'status="404"')).toBe(
+      1,
+    );
+    expect(countOf(text, 'ecclium_http_requests_total', 'status="401"')).toBe(
+      1,
+    );
+    expect(countOf(text, 'ecclium_http_requests_total', 'status="200"')).toBe(
+      2,
+    );
+    expect(countOf(text, 'ecclium_http_requests_total', 'status="403"')).toBe(
+      1,
+    );
+  });
+
+  it('counts each refused sign-in by its reason, also over the limit of its address, and each 429 by its limit', async () => {
+    const { app, metrics } = setup({
+      rateLimits: createHttpRateLimits({
+        requestsPerMinute: 1,
+        failedSignInsPerMinute: 1,
+        clock: { now: () => 0 },
+      }),
+    });
+    const statuses = [];
+    for (let count = 0; count < 3; count += 1) {
+      statuses.push(
+        (await send(app, {}, { headers: { authorization: 'Bearer nothing' } }))
+          .status,
+      );
+    }
+    // Without a token: refused as missing, never against the address.
+    statuses.push(
+      (
+        await app.fetch(
+          new Request(`${origin}${mcpPath}`, {
+            method: 'POST',
+            headers: {
+              host: '127.0.0.1:8787',
+              'content-type': 'application/json',
+            },
+            body: '{}',
+          }),
+          connection,
+        )
+      ).status,
+    );
+    statuses.push((await modern(app, 'tools/list')).status);
+    statuses.push((await modern(app, 'tools/list')).status);
+    expect(statuses).toEqual([401, 429, 429, 401, 200, 429]);
+    const text = metrics.render(undefined);
+    expect(
+      countOf(text, 'ecclium_http_sign_ins_refused_total', 'reason="unknown"'),
+    ).toBe(3);
+    expect(
+      countOf(text, 'ecclium_http_sign_ins_refused_total', 'reason="scheme"'),
+    ).toBe(0);
+    expect(
+      countOf(text, 'ecclium_http_sign_ins_refused_total', 'reason="missing"'),
+    ).toBe(1);
+    expect(
+      countOf(text, 'ecclium_http_rate_limited_total', 'limit="sign_ins"'),
+    ).toBe(2);
+    expect(
+      countOf(text, 'ecclium_http_rate_limited_total', 'limit="requests"'),
+    ).toBe(1);
+    expect(countOf(text, 'ecclium_http_requests_total', 'status="429"')).toBe(
+      3,
+    );
+  });
+
+  it('answers the same when the counters throw', async () => {
+    const throwing = {
+      ...createHttpMetrics(),
+      countAnswer: () => {
+        throw new Error('no counter');
+      },
+      countRefusedSignIn: () => {
+        throw new Error('no counter');
+      },
+    };
+    const { app } = setup({ metrics: throwing });
+    expect((await send(app, {}, { path: '/other' })).status).toBe(404);
+    expect(
+      (await send(app, {}, { headers: { authorization: 'Bearer nothing' } }))
+        .status,
+    ).toBe(401);
+  });
+
+  it('cannot be built without its counters', () => {
+    const options = {
+      catalog,
+      authenticate: () => Promise.resolve(refusedFor('missing')),
+      rateLimits: createHttpRateLimits({
+        requestsPerMinute: 1,
+        failedSignInsPerMinute: 1,
+        clock: { now: () => 0 },
+      }),
+      recordSignInRefusal: () => undefined,
+      readiness: createHttpReadiness({
+        probe: () => Promise.resolve(true),
+        clock: { now: () => 0 },
+        logger: recordingLogger([]),
+      }),
+    };
+    for (const metrics of [undefined, {}, { render: () => '' }]) {
+      expect(() =>
+        createHttpApp({ ...options, metrics } as unknown as HttpAppOptions),
+      ).toThrow('The server over HTTP needs its counters.');
     }
   });
 });

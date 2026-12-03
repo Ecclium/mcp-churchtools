@@ -64,12 +64,13 @@ import {
 import {
   type AllowedHost,
   hostAllowed,
-  isAllowedHost,
+  listedHosts,
   loopbackHosts,
   loopbackNames,
   originAllowed,
 } from './hosts.js';
 import { clientAddressKeyOf } from './client-address.js';
+import { type HttpMetrics, isHttpMetrics } from './metrics.js';
 import { type HttpRateLimits, isHttpRateLimits } from './rate-limit.js';
 import { type HttpReadiness, isHttpReadiness } from './readiness.js';
 import { asJsonWhenSingle } from './stream.js';
@@ -175,6 +176,14 @@ export interface HttpAppOptions {
    * 0073). There is no default: without it there is no server over HTTP.
    */
   readonly readiness: HttpReadiness;
+  /**
+   * The counters of the process, built once by the composition root, also
+   * without a port for the metrics (ADR 0073). The application counts each
+   * of its answers by status, each refused sign-in by reason and each
+   * answer 429 by limit. There is no default: without them there is no
+   * server over HTTP.
+   */
+  readonly metrics: HttpMetrics;
 }
 
 /** What the server knows of the connection a request came in on. */
@@ -362,28 +371,6 @@ const insufficientScope = (id: string | number | null): Response =>
     },
   );
 
-// The list of hosts as the application keeps it: left out, or at least one
-// entry of the form parseAllowedHosts gives, copied and frozen. An empty
-// list is an error, not the absence of one, so that a fault in the reading
-// of the configuration never widens the check to loopback by surprise.
-const listedHosts = (
-  hosts: readonly AllowedHost[] | undefined,
-): readonly AllowedHost[] | undefined => {
-  if (hosts === undefined) return undefined;
-  if (
-    !Array.isArray(hosts) ||
-    hosts.length === 0 ||
-    !hosts.every(isAllowedHost)
-  ) {
-    throw new TypeError(
-      'The allowed hosts must be at least one entry read with parseAllowedHosts.',
-    );
-  }
-  return Object.freeze(
-    hosts.map((host) => Object.freeze({ name: host.name, port: host.port })),
-  );
-};
-
 /**
  * Removes every header for CORS from an answer. The server serves no page
  * a browser could load, and no answer may let a page of another origin
@@ -537,6 +524,9 @@ const checkedSignIn = (
  *   `/readyz`, 500 with a fixed sentence when the application itself
  *   fails.
  *
+ * Every answer counts by its status in the counters of the process, every
+ * refused sign-in by its reason and every 429 by its limit (ADR 0073).
+ *
  * Each refusal of the place ingress except 404 writes one fixed event
  * without fields, and none names a value of the request: the answers of
  * the adapter for `Host` and `Origin`, which name the header, are replaced
@@ -559,8 +549,14 @@ const checkedSignIn = (
  * ```
  */
 export function createHttpApp(options: HttpAppOptions): HttpApp {
-  const { logger, authenticate, rateLimits, recordSignInRefusal, readiness } =
-    options;
+  const {
+    logger,
+    authenticate,
+    rateLimits,
+    recordSignInRefusal,
+    readiness,
+    metrics,
+  } = options;
   if (typeof authenticate !== 'function') {
     throw new TypeError('The server over HTTP needs a check of the sign-in.');
   }
@@ -585,6 +581,18 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   if (!isHttpReadiness(readiness)) {
     throw new TypeError('The server over HTTP needs its readiness.');
   }
+  // As with the readiness, the counters live once per process (ADR 0073).
+  if (!isHttpMetrics(metrics)) {
+    throw new TypeError('The server over HTTP needs its counters.');
+  }
+  // A counter that fails never changes an answer.
+  const count = (action: () => void): void => {
+    try {
+      action();
+    } catch {
+      // The answer does not depend on the counters.
+    }
+  };
   // The first layer, the check of the adapter, knows names only, without
   // port and scheme.
   const hostnames =
@@ -636,6 +644,11 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     remoteAddress: string | undefined,
   ): Response => {
     const { reason } = refused;
+    // Every refused sign-in counts by its reason, also one over the limit
+    // of its address (ADR 0073).
+    count(() => {
+      metrics.countRefusedSignIn(reason);
+    });
     if (isFailedSignIn(reason)) {
       const counted = rateLimits.countFailedSignIn(
         clientAddressKeyOf(
@@ -647,6 +660,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       if (counted.sharedOpened) warn(addressesFullEvent);
       if (counted.limited) {
         if (counted.firstOver) warn(signInsLimitedEvent);
+        count(() => {
+          metrics.countLimited('sign_ins');
+        });
         return tooMany(sentences.signIns, counted.retryAfterSeconds);
       }
       audit(reason, refused.name);
@@ -740,6 +756,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     if (counted.sharedOpened) warn(principalsFullEvent);
     if (counted.limited) {
       if (counted.firstOver) warn(requestsLimitedEvent);
+      count(() => {
+        metrics.countLimited('requests');
+      });
       return tooMany(sentences.requests, counted.retryAfterSeconds);
     }
     const authInfo = authInfoOf(identity);
@@ -879,10 +898,13 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       request: Request,
       connection?: HttpConnection,
     ): Promise<Response> => {
+      // Every answer of the application counts by its status, /healthz and
+      // /readyz included (ADR 0073).
+      let answer: Response;
       try {
         const localPort = portOf(connection);
         const remoteAddress = remoteOf(connection);
-        return withoutCors(
+        answer = withoutCors(
           await app.fetch(request, {
             ...(localPort === undefined ? {} : { localPort }),
             ...(remoteAddress === undefined ? {} : { remoteAddress }),
@@ -890,8 +912,13 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         );
       } catch {
         fail(internalErrorEvent);
-        return refusal(500, -32603, sentences.internal);
+        answer = refusal(500, -32603, sentences.internal);
       }
+      const { status } = answer;
+      count(() => {
+        metrics.countAnswer(status);
+      });
+      return answer;
     },
     close: async (): Promise<void> => {
       try {

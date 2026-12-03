@@ -14,7 +14,7 @@
  *
  * @packageDocumentation
  */
-import type { AllowedHost } from '@ecclium/mcp-churchtools-core';
+import { type AllowedHost, isAllowedHost } from '@ecclium/mcp-churchtools-core';
 
 export {
   type AllowedHost,
@@ -122,4 +122,37 @@ export function originAllowed(
       (loopbackNames.includes(host.name) && header === `http://${authority}`)
     );
   });
+}
+
+/**
+ * The list of hosts as a port keeps it: left out, or at least one entry of
+ * the form `parseAllowedHosts` gives, copied and frozen. An empty list is
+ * an error, not the absence of one, so that a fault in the reading of the
+ * configuration never widens the check to loopback by surprise.
+ *
+ * @param hosts - The list, or undefined for the names of loopback.
+ * @returns The copy, or undefined.
+ * @throws {TypeError} For an empty list or an entry of another form; the
+ *   message never holds the value.
+ * @example
+ * ```ts
+ * listedHosts([{ name: 'mcp.example.org', port: undefined }]);
+ * ```
+ */
+export function listedHosts(
+  hosts: readonly AllowedHost[] | undefined,
+): readonly AllowedHost[] | undefined {
+  if (hosts === undefined) return undefined;
+  if (
+    !Array.isArray(hosts) ||
+    hosts.length === 0 ||
+    !hosts.every(isAllowedHost)
+  ) {
+    throw new TypeError(
+      'The allowed hosts must be at least one entry read with parseAllowedHosts.',
+    );
+  }
+  return Object.freeze(
+    hosts.map((host) => Object.freeze({ name: host.name, port: host.port })),
+  );
 }
