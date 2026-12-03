@@ -731,7 +731,7 @@ const problems: Readonly<
     message(
       `${name} nennt eine Adresse ausserhalb von Loopback, aber ${metricsAllowedHosts} ist nicht gesetzt.`,
       'Ohne Liste nimmt der Port der Metriken nur die Namen von Loopback an. An einer Adresse, die andere erreichen, könnte eine fremde Webseite ihn sonst über DNS-Rebinding ansprechen.',
-      `Setzen Sie ${metricsAllowedHosts} auf die Namen, unter denen Ihre Überwachung den Port der Metriken erreicht, oder binden Sie mit ‹127.0.0.1› nur an Loopback.`,
+      `Setzen Sie ${metricsAllowedHosts} auf die Namen mit dem Port, unter denen Ihre Überwachung den Port der Metriken erreicht, etwa ‹metrics.example.org:9464›, oder binden Sie mit ‹127.0.0.1› nur an Loopback.`,
     ),
   http_metrics_port_taken: (name = metricsPort) =>
     message(

@@ -879,8 +879,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // Health and readiness without a sign-in, behind the checks of Host and
   // Origin. Hono answers HEAD from these handlers without the body; every
   // other method on these paths ends with 404, so that before a sign-in
-  // there is nothing but 200 and 503 here and 401, 403 and 404 elsewhere
-  // (ADR 0073). /readyz never takes the signal of the request: a client
+  // there is no 200 and no 503 anywhere else (ADR 0073). /readyz never takes the signal of the request: a client
   // that goes away does not end the probe others wait for.
   app.get(healthPath, () => plain(200, 'ok'));
   app.get(readyPath, async () =>

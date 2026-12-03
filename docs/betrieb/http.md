@@ -128,11 +128,11 @@ Zwei Pfade antworten auf dem Port für MCP ohne Anmeldung, aber erst nach der Pr
 
 Die Frage von `/readyz` schreibt keine Zeile ins Audit: Sie ist kein Aufruf eines Tools und gibt vom Konto nichts weiter ([Datenschutz](../privacy.md)). Ein Wechsel zwischen bereit und nicht bereit steht im Log als `http_ready` oder `http_not_ready`; den Grund nennen die Zeilen des Clients davor ([Logzeilen](../log-events.md)).
 
-Geben Sie `/readyz` nicht nach aussen frei, weil jede Anfrage dort ChurchTools einmal je Minute fragen lässt. Das Bundle für das Self-Hosting gibt nur den Pfad für MCP, `/healthz` und die Metadaten für OAuth frei.
+Geben Sie `/readyz` nicht nach aussen frei, weil jede Anfrage dort ChurchTools einmal je Minute fragen lässt. Das Bundle für das Self-Hosting, das ein späterer Schritt dieser Phase bringt, soll nur den Pfad für MCP, `/healthz` und die Metadaten für OAuth freigeben.
 
 ### Metriken
 
-`ECCLIUM_HTTP_METRICS_PORT` öffnet einen zweiten Port, der nur `/metrics` beantwortet, im Textformat von Prometheus und ohne Anmeldung. Ohne die Variable gibt es diesen Port nicht; gezählt wird trotzdem. Der Port muss ein anderer sein als der aus `ECCLIUM_HTTP_PORT`. Er bindet voreingestellt an `127.0.0.1`, eine andere Adresse setzt `ECCLIUM_HTTP_METRICS_ADDRESS`. Wie der Port für MCP nimmt er in `Host` nur die Namen von Loopback mit seinem Port an. Ausserhalb von Loopback braucht er `ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS` mit den Namen, unter denen Ihre Überwachung ihn erreicht, etwa dem Namen des Containers in einem Netz von Docker, sonst startet der Server nicht. Eine Anfrage mit `Origin`, also aus einem Browser, erhält 403. Läuft Prometheus auf demselben Rechner, genügt:
+`ECCLIUM_HTTP_METRICS_PORT` öffnet einen zweiten Port, der nur `/metrics` beantwortet, im Textformat von Prometheus und ohne Anmeldung. Ohne die Variable gibt es diesen Port nicht; gezählt wird trotzdem. Der Port muss ein anderer sein als der aus `ECCLIUM_HTTP_PORT`. Er bindet voreingestellt an `127.0.0.1`, eine andere Adresse setzt `ECCLIUM_HTTP_METRICS_ADDRESS`. Wie der Port für MCP nimmt er in `Host` nur die Namen von Loopback mit seinem Port an. Ausserhalb von Loopback braucht er `ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS` mit den Namen samt Port, unter denen Ihre Überwachung ihn erreicht, etwa dem Namen des Containers in einem Netz von Docker mit `:9464`, sonst startet der Server nicht. Ein Eintrag ohne Port passt nur auf eine Anfrage ohne Port. Eine Anfrage mit `Origin`, also aus einem Browser, erhält 403. Läuft Prometheus auf demselben Rechner, genügt:
 
 ```sh
 export ECCLIUM_HTTP_METRICS_PORT=9464

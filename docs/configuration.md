@@ -197,11 +197,11 @@ Der Port, an dem `ecclium serve-http` seine Metriken im Textformat von Prometheu
 
 ## `ECCLIUM_HTTP_METRICS_ADDRESS`
 
-Die Adresse, an die der Port aus `ECCLIUM_HTTP_METRICS_PORT` bindet, als ausgeschriebene IP-Adresse, etwa `127.0.0.1`, `0.0.0.0` oder `::1`, nie ein Name wie `localhost`. Voreingestellt ist `127.0.0.1`. Eine Adresse ausserhalb von Loopback, also nicht `127.0.0.1` oder `::1`, braucht `ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS`, sonst bricht der Start ab: Eine fremde Webseite könnte die Metriken sonst über DNS-Rebinding abfragen. Ohne `ECCLIUM_HTTP_METRICS_PORT` wirkt die Variable nicht. Für den Runner nicht erlaubt.
+Die Adresse, an die der Port aus `ECCLIUM_HTTP_METRICS_PORT` bindet, als ausgeschriebene IP-Adresse, etwa `127.0.0.1`, `0.0.0.0` oder `::1`, nie ein Name wie `localhost`. Voreingestellt ist `127.0.0.1`. Eine Adresse ausserhalb von Loopback, also nicht `127.0.0.1` oder `::1`, braucht `ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS`, sonst bricht der Start ab: Eine fremde Webseite könnte die Metriken sonst über DNS-Rebinding abfragen. Ohne `ECCLIUM_HTTP_METRICS_PORT` wirkt die Variable nicht, ihre Form prüft jeder Start trotzdem. Für den Runner nicht erlaubt.
 
 ## `ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS`
 
-Die Hosts, unter denen eine Überwachung wie Prometheus den Port aus `ECCLIUM_HTTP_METRICS_PORT` erreicht, als Liste mit Komma in derselben Form wie `ECCLIUM_ALLOWED_HOSTS`, etwa der Name des Containers in einem Netz von Docker mit seinem Port wie `ecclium:9464`. Der Port der Metriken vergleicht die Kopfzeile `Host` jeder Anfrage genau mit diesen Einträgen und weist eine Anfrage mit `Origin` immer ab. Pflicht mit einer Adresse ausserhalb von Loopback in `ECCLIUM_HTTP_METRICS_ADDRESS`. Ohne `ECCLIUM_HTTP_METRICS_PORT` wirkt die Variable nicht. Für den Runner nicht erlaubt. Nicht gesetzt: nur `localhost`, `127.0.0.1` und `[::1]` mit dem Port der Metriken.
+Die Hosts, unter denen eine Überwachung wie Prometheus den Port aus `ECCLIUM_HTTP_METRICS_PORT` erreicht, als Liste mit Komma in derselben Form wie `ECCLIUM_ALLOWED_HOSTS`, etwa der Name des Containers in einem Netz von Docker mit seinem Port wie `ecclium:9464`. Der Port der Metriken vergleicht die Kopfzeile `Host` jeder Anfrage genau mit diesen Einträgen und weist eine Anfrage mit `Origin` immer ab. Pflicht mit einer Adresse ausserhalb von Loopback in `ECCLIUM_HTTP_METRICS_ADDRESS`. Ohne `ECCLIUM_HTTP_METRICS_PORT` wirkt die Variable nicht, ihre Form prüft jeder Start trotzdem. Für den Runner nicht erlaubt. Nicht gesetzt: nur `localhost`, `127.0.0.1` und `[::1]` mit dem Port der Metriken.
 
 ## `ECCLIUM_STDIO_SUBJECT`
 

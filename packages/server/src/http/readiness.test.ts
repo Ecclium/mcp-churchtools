@@ -128,6 +128,22 @@ describe('one probe per minute', () => {
     expect(calls()).toBe(2);
   });
 
+  it('counts the minute from the start of the probe, not from its end', async () => {
+    const { clock, at } = clockAt(0);
+    let count = 0;
+    // A probe that takes 30 seconds of the clock.
+    const probe = (): Promise<boolean> => {
+      count += 1;
+      at(count === 1 ? 30_000 : 90_000);
+      return Promise.resolve(true);
+    };
+    const readiness = readinessWith({ probe }, clock);
+    await readiness.check();
+    at(readinessWindowMs);
+    await readiness.check();
+    expect(count).toBe(2);
+  });
+
   it('keeps a failure as long as a success', async () => {
     const { clock, at } = clockAt();
     const { probe, calls } = scriptedProbe(false, true);

@@ -34,6 +34,7 @@ import {
   createHttpMetrics,
   createHttpReadiness,
   type HttpListener,
+  parseAllowedHosts,
   type HttpRateLimits,
   listenHttp,
   maxHttpBodyBytes,
@@ -707,6 +708,11 @@ describe('the server over HTTP on 127.0.0.1', () => {
       return answer;
     };
     const own = `127.0.0.1:${String(port)}`;
+    // Asked here, so that the test needs no other one before it.
+    const readyClient = await open();
+    readyClient.write(`GET /readyz HTTP/1.1\r\nHost: ${host()}\r\n\r\n`);
+    expect((await readyClient.answer())?.status).toBe(200);
+    readyClient.end();
     const metricsAnswer = await ask(
       `GET /metrics HTTP/1.1\r\nHost: ${own}\r\n\r\n`,
     );
@@ -718,7 +724,6 @@ describe('the server over HTTP on 127.0.0.1', () => {
     expect(metricsAnswer?.body).toMatch(
       /^ecclium_http_requests_total\{status="200"\} [1-9]\d*$/m,
     );
-    // The earlier test asked /readyz, and the probe said ready.
     expect(metricsAnswer?.body).toMatch(/^ecclium_http_ready 1$/m);
     expect(metricsAnswer?.body).not.toContain(token);
     const statuses = [
@@ -743,12 +748,13 @@ describe('the server over HTTP on 127.0.0.1', () => {
       );
       const answer = await client.answer();
       client.end();
-      return Number(
-        new RegExp(
-          `^ecclium_http_requests_total\\{status="${status}"\\} (\\d+)$`,
-          'm',
-        ).exec(answer?.body ?? '')?.[1],
-      );
+      const found = new RegExp(
+        `^ecclium_http_requests_total\\{status="${status}"\\} (\\d+)$`,
+        'm',
+      ).exec(answer?.body ?? '')?.[1];
+      // A text without the line would give NaN, which equals itself.
+      expect(found, status).toMatch(/^\d+$/);
+      return Number(found);
     };
     const before = await counted('400');
     const okBefore = await counted('200');
@@ -761,6 +767,58 @@ describe('the server over HTTP on 127.0.0.1', () => {
     expect(await counted('400')).toBe(before + 1);
     // Three requests for the metrics answered 200 meanwhile, none counted.
     expect(await counted('200')).toBe(okBefore);
+  });
+
+  it('hands its own list of hosts to the port for the metrics, never the one of MCP', async () => {
+    const hosts = (text: string) => {
+      const parsed = parseAllowedHosts(text);
+      if (!parsed.ok) throw new Error('the list of the test is invalid');
+      return parsed.hosts;
+    };
+    const listed = await listenHttp({
+      catalog: createToolCatalog({
+        core: examplePlugin,
+        plugins: [],
+        readOnly: true,
+        toolsets: new Set(['wiki'] as const),
+      }),
+      pipeline,
+      authenticate: () => Promise.resolve({ ok: false, reason: 'missing' }),
+      resolver,
+      mode: 'interactive',
+      redaction: 'standard',
+      readOnly: true,
+      logger,
+      version: '0.0.0',
+      rateLimits: recordingLimits,
+      recordSignInRefusal: () => undefined,
+      readiness: createHttpReadiness({
+        probe: () => Promise.resolve(true),
+        clock: { now: () => 0 },
+        logger,
+      }),
+      metrics: createHttpMetrics(),
+      port: 0,
+      allowedHosts: hosts('mcp.example.org'),
+      metricsPort: 0,
+      metricsAllowedHosts: hosts('metrics.example.org'),
+    });
+    try {
+      const statuses = [];
+      for (const name of [
+        'metrics.example.org',
+        'mcp.example.org',
+        `127.0.0.1:${String(listed.metrics?.port)}`,
+      ]) {
+        const client = await open(listed.metrics?.port);
+        client.write(`GET /metrics HTTP/1.1\r\nHost: ${name}\r\n\r\n`);
+        statuses.push((await client.answer())?.status);
+        client.end();
+      }
+      expect(statuses).toEqual([200, 403, 403]);
+    } finally {
+      await listed.close();
+    }
   });
 
   it('closes the first port again when the port for the metrics cannot bind', async () => {

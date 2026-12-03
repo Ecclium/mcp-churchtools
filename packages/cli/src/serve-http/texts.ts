@@ -151,7 +151,7 @@ const variablesOf = (
         address: '‹ECCLIUM_HTTP_METRICS_ADDRESS›',
         port: '‹ECCLIUM_HTTP_METRICS_PORT›',
         hosts: '‹ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS›',
-        reach: 'die Überwachung die Metriken erreicht',
+        reach: 'die Überwachung die Metriken erreicht, mit dem Port',
       }
     : { address, port, hosts, reach: 'Clients den Server erreichen' };
 
