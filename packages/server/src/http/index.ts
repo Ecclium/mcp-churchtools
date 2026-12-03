@@ -11,6 +11,8 @@
  * - `parseAllowedHosts` reads the list of hosts a request may name.
  * - `createHttpRateLimits` builds the counters of the rate limit, which
  *   the composition root hands to the application (ADR 0073).
+ * - `createHttpReadiness` builds the readiness that `/readyz` asks, over a
+ *   probe the composition root builds (ADR 0073).
  *
  * It hands out only functions and types of its own folder, never the
  * mount, the handler or an object of the SDK, of Hono or of node:http.
@@ -23,7 +25,9 @@ export {
   type HttpAppOptions,
   type HttpConnection,
   type HttpRefusedSignIn,
+  healthPath,
   mcpPath,
+  readyPath,
 } from './app.js';
 export { maxHttpBodyBytes, maxHttpBodyDepth } from './body.js';
 export {
@@ -52,3 +56,11 @@ export {
   type RateCount,
   rateWindowMs,
 } from './rate-limit.js';
+export {
+  createHttpReadiness,
+  type HttpReadiness,
+  type HttpReadinessOptions,
+  isHttpReadiness,
+  readinessDeadlineMs,
+  readinessWindowMs,
+} from './readiness.js';

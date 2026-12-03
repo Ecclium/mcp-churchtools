@@ -20,6 +20,7 @@ import {
 import {
   createHttpApp,
   createHttpRateLimits,
+  createHttpReadiness,
   type HttpApp,
   mcpPath,
 } from '@ecclium/mcp-churchtools-server/http';
@@ -161,6 +162,12 @@ const setup = (file = tokensFile) => {
     recordSignInRefusal: (refusal) => {
       signIns.record(refusal);
     },
+    // The readiness is not the subject here; it has tests of its own.
+    readiness: createHttpReadiness({
+      probe: () => Promise.resolve(true),
+      clock,
+      logger,
+    }),
   });
   apps.push(app);
   const parsed = (): readonly Json[] =>

@@ -389,6 +389,11 @@ export const logEvents = Object.freeze({
   http_request_malformed: entry('warn'),
   http_client_error: entry('warn'),
   http_server_error: entry('error'),
+  // The readiness that /readyz tells changed, also with its first answer,
+  // without a field; why ChurchTools did not answer, the lines of the
+  // client say (ADR 0073).
+  http_ready: entry('info'),
+  http_not_ready: entry('warn'),
   prompt_served: entry('info', 'prompt'),
   prompt_refused: entry('warn', 'prompt', 'code'),
   prompt_unknown: entry('warn'),

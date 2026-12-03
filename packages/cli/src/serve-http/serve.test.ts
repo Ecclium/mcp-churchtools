@@ -116,6 +116,8 @@ interface Setup {
   readonly holdClose?: Promise<void>;
   readonly state?: string;
   readonly extra?: Partial<ServeHttpOptions>;
+  /** Another clock than the fixed one, for the window of /readyz. */
+  readonly clock?: { readonly now: () => number };
 }
 
 /**
@@ -190,7 +192,7 @@ const setup = (options: Setup = {}) => {
     execArgv: [],
     output,
     writeSync,
-    clock,
+    clock: options.clock ?? clock,
     host,
     createTransport: (settings) => {
       const double = createChurchToolsDouble({
@@ -883,6 +885,60 @@ describe('ecclium serve-http when a part fails', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('the health and the readiness of the server', () => {
+  const get = (app: HttpApp, path: string): Promise<Response> =>
+    app.fetch(
+      new Request(`http://127.0.0.1:8765${path}`, {
+        headers: { host: '127.0.0.1:8765' },
+      }),
+      { localPort: 8765 },
+    );
+
+  it('answers /healthz without ChurchTools and /readyz at most once a minute, without a line in the audit', async () => {
+    const time = { now };
+    // Frozen with its method, as the context of a request demands.
+    const session = setup({
+      clock: Object.freeze({ now: Object.freeze(() => time.now) }),
+    });
+    const app = await session.bound;
+    const [double] = doubles;
+    expect((await get(app, '/healthz')).status).toBe(200);
+    expect(double?.calls()).toEqual([]);
+    // The double answers the account once: ready, and kept for a minute.
+    expect((await get(app, '/readyz')).status).toBe(200);
+    expect((await get(app, '/readyz')).status).toBe(200);
+    expect(double?.calls().map((call) => call.path)).toEqual(['/api/whoami']);
+    time.now += 59_999;
+    expect((await get(app, '/readyz')).status).toBe(200);
+    // A minute after the probe it asks again, and the double has no answer
+    // left: not ready.
+    time.now += 1;
+    expect((await get(app, '/readyz')).status).toBe(503);
+    const events = session.logLines().map((line) => line['event']);
+    expect(events.filter((event) => event === 'http_ready')).toHaveLength(1);
+    expect(events.filter((event) => event === 'http_not_ready')).toHaveLength(
+      1,
+    );
+    expect(events.indexOf('http_ready')).toBeLessThan(
+      events.indexOf('http_not_ready'),
+    );
+    // The probe is no call of a tool: no line in the audit, nor its copy.
+    expect(
+      session.logLines().filter((line) => line['type'] !== undefined),
+    ).toEqual([]);
+    expect(session.text()).not.toContain(canary.email.value);
+    session.signal('SIGTERM');
+    await expect(session.run).resolves.toBe(exitCodes.terminated);
+    const folder = join(session.state, 'audit');
+    const lines = readdirSync(folder)
+      .map((name) => readFileSync(join(folder, name), 'utf8'))
+      .join('')
+      .split('\n')
+      .filter((line) => line !== '');
+    expect(lines).toEqual([]);
   });
 });
 

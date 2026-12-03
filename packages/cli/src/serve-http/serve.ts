@@ -23,6 +23,10 @@
  * stays under its limit writes a line of the type auth into the audit
  * file, at most 60 per minute in the process (ADR 0074).
  *
+ * `/healthz` answers without a sign-in and asks nothing; `/readyz` asks
+ * ChurchTools for the account of the server at most once a minute and
+ * writes no line into the audit (ADR 0073).
+ *
  * While it runs, the audit file of a new UTC day starts and the files past
  * their retention go, as over stdio, the day keys, snapshots and entries
  * of the queue past their retention go at the start and on each new UTC
@@ -48,6 +52,7 @@ import {
   loadConfig,
   pruneBearerLastUses,
   readBearerTokensFile,
+  readinessAssignment,
   type RefusalReason,
   refusalReasons,
   RegistryRefusal,
@@ -80,6 +85,7 @@ import type {
 } from '@ecclium/mcp-churchtools-plugin-api';
 import {
   createHttpRateLimits,
+  createHttpReadiness,
   HttpBindError,
   type HttpBindReason,
   type HttpListener,
@@ -657,6 +663,25 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
       recordSignInRefusal: (refusal) => {
         signIns.record(refusal);
       },
+      // The readiness that /readyz asks, once per process: ChurchTools at
+      // most once a minute, through the one client of the pipeline and its
+      // throttle, with the server itself as the actor of the lines of the
+      // probe and no line in the audit (ADR 0073). A restart forgets it.
+      readiness: createHttpReadiness({
+        probe: (signal) =>
+          composed.pipeline.ready(
+            Object.freeze({
+              assignment: readinessAssignment,
+              mode: 'interactive',
+              redaction: config.redaction,
+              readOnly: config.readOnly,
+              features: Object.freeze([]),
+              signal,
+            }),
+          ),
+        clock,
+        logger,
+      }),
     });
   } catch (error) {
     const bind = bindOf(error);

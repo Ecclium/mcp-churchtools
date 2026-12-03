@@ -27,6 +27,7 @@ import type {
   TenantResolver,
 } from '@ecclium/mcp-churchtools-plugin-api';
 import {
+  createHttpReadiness,
   type HttpListener,
   type HttpRateLimits,
   listenHttp,
@@ -193,6 +194,13 @@ beforeAll(async () => {
     // The lines of failed sign-ins have tests of their own in the place
     // and at the command line (ADR 0074).
     recordSignInRefusal: () => undefined,
+    // A probe that says ready, so that /readyz answers over the socket; the
+    // cache has tests of its own (ADR 0073).
+    readiness: createHttpReadiness({
+      probe: () => Promise.resolve(true),
+      clock: { now: () => 0 },
+      logger,
+    }),
     port: 0,
     limits: {
       headersMs: 300,
@@ -646,6 +654,35 @@ describe('the server over HTTP on 127.0.0.1', () => {
     for (const spy of consoleCalls) expect(spy).not.toHaveBeenCalled();
     expect(JSON.stringify(logged)).not.toContain(token);
     expect(new Set(events())).not.toContain('http_server_error');
+  });
+
+  it('answers /healthz and /readyz without a token, HEAD without a body and without a length', async () => {
+    const answers: (Answer | undefined)[] = [];
+    for (const request of [
+      `GET /healthz HTTP/1.1\r\nHost: ${host()}\r\n\r\n`,
+      `GET /readyz HTTP/1.1\r\nHost: ${host()}\r\n\r\n`,
+      // Without a length the answer ends with the connection.
+      `HEAD /healthz HTTP/1.1\r\nHost: ${host()}\r\nConnection: close\r\n\r\n`,
+      `GET /healthz HTTP/1.1\r\nHost: evil.example\r\n\r\n`,
+    ]) {
+      const client = await open();
+      client.write(request);
+      answers.push(await client.answer());
+      client.end();
+    }
+    expect(answers.map((answer) => answer?.status)).toEqual([
+      200, 200, 200, 403,
+    ]);
+    expect(answers.map((answer) => answer?.body)).toEqual([
+      'ok\n',
+      'ready\n',
+      '',
+      expect.stringContaining('does not answer for this host'),
+    ]);
+    expect(answers[0]?.headers).toContainEqual(['content-length', '3']);
+    expect(
+      answers[2]?.headers.some(([name]) => name === 'content-length'),
+    ).toBe(false);
   });
 
   it('takes no connection after close', async () => {

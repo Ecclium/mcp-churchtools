@@ -39,11 +39,14 @@ import {
   type AllowedHost,
   createHttpApp,
   createHttpRateLimits,
+  createHttpReadiness,
+  healthPath,
   type HttpApp,
   type HttpAppOptions,
   type HttpConnection,
   maxHttpBodyBytes,
   mcpPath,
+  readyPath,
 } from './index.js';
 import { withoutCors } from './app.js';
 import { asJsonWhenSingle, onlyMessageOf } from './stream.js';
@@ -147,6 +150,9 @@ const setup = (overrides: Partial<HttpAppOptions> = {}) => {
   // The refused sign-ins the place hands to the composition root for the
   // audit (ADR 0074).
   const refused: unknown[] = [];
+  // The signals of the probes of /readyz, and what the next probe says.
+  const probes: AbortSignal[] = [];
+  const probeSays = { ready: true };
   const calls: {
     readonly name: string;
     readonly input: unknown;
@@ -204,10 +210,20 @@ const setup = (overrides: Partial<HttpAppOptions> = {}) => {
     recordSignInRefusal: (refusal) => {
       refused.push(refusal);
     },
+    // A probe the test sets ready or not and counts; the clock stands, so
+    // that one answer holds for the whole test (ADR 0073).
+    readiness: createHttpReadiness({
+      probe: (signal) => {
+        probes.push(signal);
+        return Promise.resolve(probeSays.ready);
+      },
+      clock: { now: () => 0 },
+      logger: recordingLogger(events),
+    }),
     ...overrides,
   });
   open.push(app);
-  return { app, events, calls, refused };
+  return { app, events, calls, refused, probes, probeSays };
 };
 
 const envelope = {
@@ -1906,6 +1922,210 @@ describe('the rate limit of the server over HTTP', () => {
       ).toThrow(
         'The trusted proxies must be ranges read with parseTrustedProxies.',
       );
+    }
+  });
+});
+
+describe('health and readiness without a sign-in', () => {
+  // GET and HEAD of /healthz and /readyz answer behind the checks of Host
+  // and Origin, before the sign-in, with a fixed word (ADR 0073).
+  const plainOf = async (
+    response: Response,
+  ): Promise<readonly [number, string | null, string | null, string]> => [
+    response.status,
+    response.headers.get('content-type'),
+    response.headers.get('cache-control'),
+    await response.text(),
+  ];
+  const ask = (
+    app: HttpApp,
+    path: string,
+    method = 'GET',
+    headers: Readonly<Record<string, string>> = {},
+  ): Promise<Response> =>
+    app.fetch(
+      new Request(`${origin}${path}`, {
+        method,
+        headers: { host: '127.0.0.1:8787', ...headers },
+      }),
+      connection,
+    );
+
+  it('tells that the process takes requests, without a token and without asking anything', async () => {
+    let asked = 0;
+    const { app, events, probes } = setup({
+      authenticate: () => {
+        asked += 1;
+        return Promise.resolve(refusedFor('missing'));
+      },
+    });
+    expect(await plainOf(await ask(app, healthPath))).toEqual([
+      200,
+      'text/plain; charset=utf-8',
+      'no-store',
+      'ok\n',
+    ]);
+    const head = await ask(app, healthPath, 'HEAD');
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+    expect(asked).toBe(0);
+    expect(probes).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  it('tells whether ChurchTools answers, 200 or 503, with nothing but a fixed word', async () => {
+    const ready = setup();
+    expect(await plainOf(await ask(ready.app, readyPath))).toEqual([
+      200,
+      'text/plain; charset=utf-8',
+      'no-store',
+      'ready\n',
+    ]);
+    const notReady = setup();
+    notReady.probeSays.ready = false;
+    const answer = await ask(notReady.app, readyPath);
+    expect(await plainOf(answer)).toEqual([
+      503,
+      'text/plain; charset=utf-8',
+      'no-store',
+      'not ready\n',
+    ]);
+    const head = await ask(notReady.app, readyPath, 'HEAD');
+    expect(head.status).toBe(503);
+    expect(await head.text()).toBe('');
+  });
+
+  it('asks ChurchTools once for many requests in the same minute', async () => {
+    const { app, probes, events } = setup();
+    const answers = await Promise.all([
+      ask(app, readyPath),
+      ask(app, readyPath),
+      ask(app, readyPath, 'HEAD'),
+    ]);
+    expect(answers.map((response) => response.status)).toEqual([200, 200, 200]);
+    expect((await ask(app, readyPath)).status).toBe(200);
+    expect(probes).toHaveLength(1);
+    expect(events).toEqual([
+      { level: 'info', event: 'http_ready', fields: undefined },
+    ]);
+  });
+
+  it('never hands the signal of the request to the probe', async () => {
+    let release: (ready: boolean) => void = () => undefined;
+    const seen: AbortSignal[] = [];
+    const { app } = setup({
+      readiness: createHttpReadiness({
+        probe: (signal) => {
+          seen.push(signal);
+          return new Promise<boolean>((resolve) => {
+            release = resolve;
+          });
+        },
+        clock: { now: () => 0 },
+        logger: recordingLogger([]),
+      }),
+    });
+    const gone = new AbortController();
+    const first = app.fetch(
+      new Request(`${origin}${readyPath}`, {
+        headers: { host: '127.0.0.1:8787' },
+        signal: gone.signal,
+      }),
+      connection,
+    );
+    const second = ask(app, readyPath);
+    gone.abort();
+    expect(seen[0]?.aborted).toBe(false);
+    release(true);
+    expect((await second).status).toBe(200);
+    await first.catch(() => undefined);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('refuses a foreign Host or Origin before it asks anything', async () => {
+    const { app, probes, events } = setup();
+    for (const path of [healthPath, readyPath]) {
+      expect(
+        (await ask(app, path, 'GET', { host: 'evil.example' })).status,
+      ).toBe(403);
+      expect(
+        (await ask(app, path, 'GET', { origin: 'http://evil.example' })).status,
+      ).toBe(403);
+    }
+    expect(probes).toEqual([]);
+    expect(new Set(events.map((event) => event.event))).toEqual(
+      new Set(['http_host_refused', 'http_origin_refused']),
+    );
+  });
+
+  it('answers every other method on these paths, and every other spelling, with 404', async () => {
+    const { app, probes } = setup();
+    for (const path of [healthPath, readyPath]) {
+      for (const method of ['POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']) {
+        const response = await ask(app, path, method);
+        expect(response.status, `${method} ${path}`).toBe(404);
+        expect(await response.text()).toBe('');
+      }
+    }
+    for (const path of [
+      '/healthz/',
+      '/HEALTHZ',
+      '/readyz/',
+      '/metrics',
+      '/health',
+    ]) {
+      expect((await ask(app, path)).status, path).toBe(404);
+    }
+    expect(probes).toEqual([]);
+  });
+
+  it('answers without a sign-in only 200 and 503 on these paths and 401, 403 and 404 elsewhere', async () => {
+    const { app } = setup();
+    const statuses = new Set<number>();
+    for (const path of [healthPath, readyPath, mcpPath, '/other']) {
+      for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS', 'DELETE']) {
+        statuses.add((await ask(app, path, method)).status);
+      }
+      statuses.add(
+        (await ask(app, path, 'GET', { host: 'evil.example' })).status,
+      );
+    }
+    expect([...statuses].sort()).toEqual([200, 401, 403, 404]);
+    const notReady = setup();
+    notReady.probeSays.ready = false;
+    expect((await ask(notReady.app, readyPath)).status).toBe(503);
+  });
+
+  it('names no version, no header of CORS and nothing of ChurchTools', async () => {
+    const { app } = setup({ version: '9.8.7' });
+    for (const path of [healthPath, readyPath]) {
+      const response = await ask(app, path);
+      expect(
+        [...response.headers.keys()].filter((name) =>
+          name.startsWith('access-control-'),
+        ),
+      ).toEqual([]);
+      const text = await response.text();
+      expect(text).not.toContain('9.8.7');
+      expect(text.toLowerCase()).not.toContain('churchtools');
+    }
+  });
+
+  it('cannot be built without its readiness', () => {
+    const options = {
+      catalog,
+      authenticate: () => Promise.resolve(refusedFor('missing')),
+      rateLimits: createHttpRateLimits({
+        requestsPerMinute: 1,
+        failedSignInsPerMinute: 1,
+        clock: { now: () => 0 },
+      }),
+      recordSignInRefusal: () => undefined,
+    };
+    for (const readiness of [undefined, {}, { check: () => true }]) {
+      expect(() =>
+        createHttpApp({ ...options, readiness } as unknown as HttpAppOptions),
+      ).toThrow('The server over HTTP needs its readiness.');
     }
   });
 });

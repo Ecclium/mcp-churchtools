@@ -377,6 +377,10 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'Node.js konnte eine Anfrage über HTTP nicht lesen: Kopfzeilen über 16 KiB (431), zu lange Erweiterungen eines Stücks des Körpers (413), Kopfzeilen nicht innerhalb von 10 Sekunden oder die ganze Anfrage nicht innerhalb von 120 Sekunden (408) oder eine Form, die das Protokoll nicht erlaubt (400). Beendet oder kappt der Client die Verbindung mitten in einer Anfrage, schreibt das keine Zeile und erhält keine Antwort.',
     http_server_error:
       'Der Server über HTTP meldete nach dem Start einen Fehler, etwa weil keine Verbindung mehr angenommen werden konnte. Er läuft weiter.',
+    http_ready:
+      'ChurchTools antwortete auf die Frage von `/readyz` nach dem Konto des Servers, nachdem es vorher nicht geantwortet hatte oder noch nie gefragt worden war. `/readyz` antwortet nun mit 200. Die Zeile steht nur beim Wechsel, höchstens einmal je Minute.',
+    http_not_ready:
+      'ChurchTools antwortete auf die Frage von `/readyz` nach dem Konto des Servers nicht mit dem Konto, nicht in zehn Sekunden, oder die eigene Drosselung hatte keinen Platz frei, nachdem es vorher geantwortet hatte oder noch nie gefragt worden war. `/readyz` antwortet nun mit 503. Den Grund nennen die Zeilen des Clients davor, etwa `churchtools_whoami_status` oder `churchtools_throttled`. Die Zeile steht nur beim Wechsel, höchstens einmal je Minute.',
     prompt_served: 'Ein Prompt wurde abgerufen. `prompt` nennt ihn.',
     prompt_refused:
       'Ein Prompt wurde mit Argumenten abgerufen, die er nicht annimmt. `prompt` nennt ihn, nie den Wert eines Arguments.',
