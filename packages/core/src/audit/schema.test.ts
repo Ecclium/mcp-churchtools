@@ -1075,7 +1075,21 @@ describe('auditEventJsonSchema', () => {
         enum: ['tool_call', 'undo', 'approval', 'run', 'adoption', 'auth'],
       },
       authReason: {
-        enum: ['form', 'checksum', 'unknown', 'expired', 'not_yet_valid'],
+        enum: [
+          'form',
+          'checksum',
+          'unknown',
+          'expired',
+          'not_yet_valid',
+          'algorithm',
+          'type',
+          'key',
+          'signature',
+          'issuer',
+          'audience',
+          'subject',
+          'scope',
+        ],
       },
       runResult: {
         enum: [
