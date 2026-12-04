@@ -4,7 +4,8 @@
  * nowhere. Tests of the client and the tools use it, so their requests run
  * through the same checks as in production. A second double does the same
  * for the endpoint of a language model (ADR 0033), a third for the ping of
- * the runner (ADR 0009). This folder is the only code
+ * the runner (ADR 0009), a fourth for the sign-in service of the OAuth mode
+ * (ADR 0074). This folder is the only code
  * outside the outbound path that may import the subpath `./http/testing`
  * of core.
  *
@@ -14,10 +15,12 @@ import type { Clock, Logger } from '@ecclium/mcp-churchtools-plugin-api';
 import {
   createMockedHttpTransport,
   createMockedModelTransport,
+  createMockedOAuthTransport,
   createMockedPingTransport,
   type MockedHttpTransport,
   type MockedHttpTransportOptions,
   type MockedModelTransport,
+  type MockedOAuthTransport,
   type MockedPingTransport,
 } from '@ecclium/mcp-churchtools-core/http/testing';
 
@@ -26,7 +29,9 @@ export type {
   MockedCall,
   MockedHttpTransport,
   MockedModelTransport,
+  MockedOAuthTransport,
   MockedPingTransport,
+  OAuthTransport,
 } from '@ecclium/mcp-churchtools-core/http/testing';
 
 /** The placeholder instance of the project. */
@@ -189,6 +194,50 @@ export function createPingDouble(
 ): MockedPingTransport {
   return createMockedPingTransport({
     url: options.url,
+    userAgent: doubleUserAgent,
+    logger: options.logger ?? silentLogger,
+    clock: options.clock ?? stillClock,
+  });
+}
+
+/** The placeholder origin of a sign-in service of the project (RFC 2606). */
+export const doubleOAuthOrigin = 'https://login.example.org';
+
+/** What a double of the sign-in service needs; all but the paths has a default. */
+export interface OAuthServiceDoubleOptions {
+  /** The paths the transport may read, each a checked path. */
+  readonly paths: readonly string[];
+  /** The origin, by default the placeholder sign-in service. */
+  readonly origin?: string;
+  /** The logger, by default one that drops every line. */
+  readonly logger?: Logger;
+  /** The clock, by default one that stands still. */
+  readonly clock?: Clock;
+}
+
+/**
+ * Builds a double for the sign-in service of the OAuth mode: the transport
+ * to the sign-in service of core, which answers from interceptors and
+ * connects nowhere (ADR 0074). Each double has its own MockAgent, as each
+ * transport the start builds: one for the metadata and one for the keys.
+ *
+ * @param options - The paths and, if needed, origin, logger and clock.
+ * @returns The transport and the means to steer and read it. Close it
+ *   after the test.
+ * @throws {TypeError} When the origin is not a canonical https origin or a
+ *   path is not a checked path.
+ * @example
+ * ```ts
+ * const double = createOAuthServiceDouble({ paths: ['/jwks'] });
+ * double.intercept({ path: '/jwks', method: 'GET' }).reply(200, jwks);
+ * ```
+ */
+export function createOAuthServiceDouble(
+  options: OAuthServiceDoubleOptions,
+): MockedOAuthTransport {
+  return createMockedOAuthTransport({
+    origin: options.origin ?? doubleOAuthOrigin,
+    paths: options.paths,
     userAgent: doubleUserAgent,
     logger: options.logger ?? silentLogger,
     clock: options.clock ?? stillClock,

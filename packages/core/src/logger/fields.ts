@@ -46,10 +46,15 @@ export type HttpMethod = (typeof httpMethods)[number];
 
 /**
  * The purposes of the outbound path a line may name, frozen. Only the
- * transports to a model (ADR 0033) and to the ping of the runner (ADR
- * 0009) name their purpose, so the lines of ChurchTools stay as they were.
+ * transports to a model (ADR 0033), to the ping of the runner (ADR 0009)
+ * and to the sign-in service of the OAuth mode (ADR 0074) name their
+ * purpose, so the lines of ChurchTools stay as they were.
  */
-export const transportPurposes = Object.freeze(['model', 'ping'] as const);
+export const transportPurposes = Object.freeze([
+  'model',
+  'ping',
+  'oauth',
+] as const);
 
 /** A purpose of the outbound path that a line names. */
 export type TransportPurpose = (typeof transportPurposes)[number];

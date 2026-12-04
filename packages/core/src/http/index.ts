@@ -13,22 +13,30 @@
  * nor a way to build a transport: only the composition root builds one,
  * through the subpath `./http` of core (ADR 0056). The check of the
  * endpoint of a model is here as well, because the configuration of the
- * providers reads it (ADR 0033).
+ * providers reads it (ADR 0033), and so are the checks of the issuer and
+ * of the address of the keys of the sign-in service, which the
+ * configuration and the OAuth mode read (ADR 0074).
  *
  * @packageDocumentation
  */
 export { type FailureCategory, HttpTransportError } from './failure.js';
 export {
   type EndpointResult,
+  isOAuthPath,
   maxEndpointPathLength,
+  maxOAuthIssuerPathLength,
+  maxOAuthPathLength,
   maxPingPathLength,
   maxProxyLength,
+  type OAuthIssuerResult,
   type OriginCode,
   originCodes,
   type OriginResult,
   parseChurchToolsOrigin,
   parseEgressProxy,
   parseModelEndpoint,
+  parseOAuthIssuer,
+  parseOAuthKeysAddress,
   parsePingUrl,
   type ProxyResult,
 } from './origin.js';

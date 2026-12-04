@@ -426,9 +426,9 @@ export const logEvents = Object.freeze({
   churchtools_operation_input_refused: entry('warn', 'code'),
   churchtools_operation_too_large: entry('warn', 'code'),
   // The outbound path (ADR 0056), with the method of each request (ADR 0072)
-  // and, for a request to a model or the ping of the runner, its purpose
-  // (ADR 0033, ADR 0009). A failure for a status the purpose does not read
-  // names the status.
+  // and, for a request to a model, the ping of the runner or the sign-in
+  // service, its purpose (ADR 0033, ADR 0009, ADR 0074). A failure for a
+  // status the purpose does not read names the status.
   http_response: entry('info', 'durationMs', 'method', 'purpose', 'status'),
   ...family(
     httpFailureEvents,
