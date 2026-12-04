@@ -117,7 +117,7 @@ Der erste Aufruf zeigt die Metadaten mit Ihrer Adresse und Ihrem Aussteller, der
 
 ### Connector in claude.ai
 
-Legen Sie in den Einstellungen von claude.ai einen eigenen Connector an, mit der Adresse `https://mcp.example.org/mcp`, und tragen Sie in seinem Formular die Kennung des Clients, hier `claude-ai`, und sein Geheimnis ein. Danach meldet sich jede Person, die den Connector benutzt, einmal bei Keycloak an. Derselbe Connector gilt in der App für den Desktop und in der Mobile-App. Ohne Geheimnis behandelt claude.ai den Client laut der Doku von Anthropic als öffentlichen Client; das ist nicht dieser Weg.
+Legen Sie in den Einstellungen von claude.ai einen eigenen Connector an, mit der Adresse `https://mcp.example.org/mcp`. Der Dialog «Benutzerdefinierten Konnektor hinzufügen» hat ein Feld «OAuth-Client», das auf «OAuth-Client von Claude (CIMD)» steht. Wählen Sie dort den eigenen Client; erst dann fragt der Dialog nach Kennung und Geheimnis. Tragen Sie die Kennung des Clients, hier `claude-ai`, und sein Geheimnis in diese Felder ein, nicht als Kopfzeile. So hat es am 04.12.2026 mit Keycloak 26.8.2 funktioniert ([Befunde](../research/mcp-clients-ueber-http.md#claudeai-im-web-im-oauth-modus)). Danach meldet sich jede Person, die den Connector benutzt, einmal bei Keycloak an. Derselbe Connector gilt in der App für den Desktop und in der Mobile-App. Ohne Geheimnis behandelt claude.ai den Client laut der Doku von Anthropic als öffentlichen Client; das ist nicht dieser Weg.
 
 ### Connector in ChatGPT
 
