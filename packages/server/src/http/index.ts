@@ -68,6 +68,7 @@ export {
   httpMetricNames,
   type HttpMetricsOptions,
   isHttpMetrics,
+  keyFetchOutcomes,
   metricStatuses,
   metricsContentType,
   type RateLimitKind,

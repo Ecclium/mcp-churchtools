@@ -1,8 +1,10 @@
 /**
  * The counters of the server over HTTP and their text in the format of
  * Prometheus (ADR 0073): answers per status, refused sign-ins per reason,
- * answers 429 per limit, lines of the type `auth` per outcome, calls of
- * tools per result, and whether ChurchTools answered `/readyz` last.
+ * answers 429 per limit, lines of the type `auth` per outcome, fetches of
+ * the keys of the sign-in service in the OAuth mode per outcome
+ * (ADR 0074), calls of tools per result, and whether ChurchTools answered
+ * `/readyz` last.
  *
  * Why own code and no library: a handful of counters with closed sets of
  * labels do not need one, and the text stays under our control, as for
@@ -22,6 +24,7 @@
  * @packageDocumentation
  */
 import {
+  type OAuthKeysFetchOutcome,
   type SignInRefusal,
   signInRefusals,
 } from '@ecclium/mcp-churchtools-core';
@@ -69,6 +72,14 @@ export const authLineOutcomes = Object.freeze([
 /** What became of the line of a failed sign-in. */
 export type AuthLineOutcome = (typeof authLineOutcomes)[number];
 
+/**
+ * What became of a fetch of the keys of the sign-in service in the OAuth
+ * mode: a set the server may use, or none (ADR 0074).
+ */
+export const keyFetchOutcomes: readonly OAuthKeysFetchOutcome[] = Object.freeze(
+  ['fetched', 'failed'],
+);
+
 /** The result of a call of a tool: done, a question, or its error code. */
 export type ToolCallResult = 'ok' | 'question' | ErrorCode;
 
@@ -85,6 +96,7 @@ export const httpMetricNames = Object.freeze({
   signIns: 'ecclium_http_sign_ins_refused_total',
   limited: 'ecclium_http_rate_limited_total',
   authLines: 'ecclium_http_auth_lines_total',
+  keyFetches: 'ecclium_http_oauth_key_fetches_total',
   toolCalls: 'ecclium_http_tool_calls_total',
   ready: 'ecclium_http_ready',
 } as const);
@@ -101,6 +113,8 @@ const helps = Object.freeze({
     'Antworten 429 seit dem Start, je Grenze: requests für Anfragen je Token, sign_ins für Fehlversuche je Adresse.',
   authLines:
     'Zeilen vom Typ auth seit dem Start: recorded im Audit, failed von der Senke nicht angenommen, limited über der Grenze je Minute weggelassen.',
+  keyFetches:
+    'Abrufe der Schlüssel des Anmeldediensts im OAuth-Modus seit dem Start, je Ausgang: fetched mit einem Satz, den der Server benutzen kann, failed sonst; ohne OAuth-Modus bleiben beide bei 0.',
   toolCalls:
     'Aufrufe von Tools über HTTP seit dem Start, je Ergebnis: ok, question für einen Schreibvorgang, der auf eine Antwort wartet, sonst der Fehlercode.',
   ready:
@@ -117,6 +131,11 @@ export interface HttpMetrics {
   readonly countLimited: (kind: RateLimitKind) => void;
   /** Counts what became of the line of one failed sign-in. */
   readonly countAuthLine: (outcome: AuthLineOutcome) => void;
+  /**
+   * Counts one fetch of the keys of the sign-in service by its outcome,
+   * also the first one at the start (ADR 0074).
+   */
+  readonly countKeyFetch: (outcome: OAuthKeysFetchOutcome) => void;
   /** Counts one call of a tool by its result. */
   readonly countToolCall: (result: ToolCallResult) => void;
   /**
@@ -167,6 +186,7 @@ export function createHttpMetrics(
   const signIns = counts(signInRefusals);
   const limited = counts(rateLimitKinds);
   const authLines = counts(authLineOutcomes);
+  const keyFetches = counts(keyFetchOutcomes);
   const toolCalls = counts(toolCallResults);
 
   // Only a label of the list counts; anything else is left out.
@@ -215,6 +235,9 @@ export function createHttpMetrics(
     countAuthLine: (outcome: AuthLineOutcome) => {
       bump(authLines, outcome);
     },
+    countKeyFetch: (outcome: OAuthKeysFetchOutcome) => {
+      bump(keyFetches, outcome);
+    },
     countToolCall: (result: ToolCallResult) => {
       bump(toolCalls, result);
     },
@@ -235,6 +258,11 @@ export function createHttpMetrics(
           'authLines',
           'counter',
           samplesOf('authLines', 'outcome', authLines),
+        ),
+        ...family(
+          'keyFetches',
+          'counter',
+          samplesOf('keyFetches', 'outcome', keyFetches),
         ),
         ...family(
           'toolCalls',
@@ -271,6 +299,7 @@ export function isHttpMetrics(value: unknown): value is HttpMetrics {
     'countRefusedSignIn',
     'countLimited',
     'countAuthLine',
+    'countKeyFetch',
     'countToolCall',
     'render',
   ].every((key) => typeof record[key] === 'function');

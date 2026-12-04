@@ -4,7 +4,8 @@
  * bearer token and for a JWT of the OAuth mode alike. The server
  * answers every refusal with 401, the same for each reason that carried a
  * credential, and names the reason only in its log line, so that a client
- * learns nothing about which check failed.
+ * learns nothing about which check failed. Only `keys` gets 503, because
+ * the server, not the client, lacks what the check needs.
  *
  * The list is fixed, so that a reason never carries a value of the
  * request: the logger takes no other text in the field `reason`.
