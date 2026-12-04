@@ -227,6 +227,35 @@ describe('createJwtCheck refuses', () => {
     expect(await reasonOf(es256.sign(claims(), { alg: 'EdDSA' }))).toBe('key');
   });
 
+  // Reachable over the network since the server checks a JWT: a configured
+  // algorithm under the key ID of a key of another kind must end with the
+  // counted reason key, never with failed, which neither counts nor stands
+  // in the audit.
+  it.each([
+    ['ES256 under the key ID of an RSA key', 'ES256', 'key-rs256'],
+    ['RS256 under the key ID of an ES256 key', 'RS256', 'key-es256'],
+  ] as const)(
+    'a token with %s, both configured and both in the set, with key',
+    async (_name, alg, kid) => {
+      const rs256 = createTestIssuer('RS256', 'key-rs256');
+      const signer = alg === 'ES256' ? es256 : rs256;
+      const both = { algorithms: ['ES256', 'RS256'] as OAuthAlgorithm[] };
+      expect(
+        await reasonOf(signer.sign(claims(), { kid }), {
+          ...both,
+          keys: sourceOf([es256, rs256], both.algorithms),
+        }),
+      ).toBe('key');
+      // The same token under its own key ID passes.
+      expect(
+        await reasonOf(signer.sign(claims()), {
+          ...both,
+          keys: sourceOf([es256, rs256], both.algorithms),
+        }),
+      ).toBe('ok');
+    },
+  );
+
   it('a token of a key without its own alg and use', async () => {
     const plain = JSON.parse(
       JSON.stringify({ ...es256.jwk, alg: undefined, use: undefined }),
