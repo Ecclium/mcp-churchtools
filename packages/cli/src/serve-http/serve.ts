@@ -26,7 +26,10 @@
  * Every failed sign-in that counts against the address of a client and
  * stays under its limit writes a line of the type auth into the audit
  * file, at most 60 per minute in the process (ADR 0074). A JWT while the
- * server holds no keys of the sign-in service gets 503 instead.
+ * server holds no keys of the sign-in service gets 503 instead. In the
+ * OAuth mode the server answers the metadata of the protected resource
+ * without a sign-in and points every 401 to them, all from the
+ * configuration (RFC 9728, ADR 0074).
  *
  * `/healthz` answers without a sign-in and asks nothing; `/readyz` asks
  * ChurchTools for the account of the server at most once a minute and
@@ -778,6 +781,19 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
         logger,
       }),
       metrics,
+      // In the OAuth mode the metadata of the protected resource and the
+      // pointer to them in every 401, from the configuration alone,
+      // because the URL of a request never names the public name (ADR
+      // 0073, ADR 0074).
+      ...(config.oauth === undefined
+        ? {}
+        : {
+            oauth: {
+              resource: config.oauth.resource,
+              issuer: config.oauth.issuer,
+              scopes: config.oauth.scopes,
+            },
+          }),
       // The port for the metrics only when the operator sets one, on its
       // own address and hosts (ADR 0073).
       ...(config.httpMetricsPort === undefined
