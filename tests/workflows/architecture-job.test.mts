@@ -26,7 +26,7 @@ const expected: Readonly<Record<string, string>> = {
   'test:without-architecture': `vitest run --exclude '${folder}/**'`,
   'ci:architecture': 'pnpm run test:architecture',
   'ci:check':
-    'pnpm run build && node scripts/ci/check-docs-index-build.mts && pnpm run check:static && pnpm run test:without-architecture',
+    'pnpm run build && node scripts/ci/check-docs-index-build.mts && pnpm run product:pack && pnpm run check:static && pnpm run test:without-architecture',
   check: 'pnpm run check:static && pnpm run test',
 };
 
@@ -76,6 +76,11 @@ describe('the job architecture', () => {
       'check jobs without tests',
       'ci:check',
       'pnpm run build && node scripts/ci/check-docs-index-build.mts && pnpm run check:static',
+    ],
+    [
+      'check jobs that do not pack the product',
+      'ci:check',
+      'pnpm run build && node scripts/ci/check-docs-index-build.mts && pnpm run check:static && pnpm run test:without-architecture',
     ],
     [
       'a local check without the architecture tests',
