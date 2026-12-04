@@ -837,6 +837,8 @@ describe('ecclium serve-http in the OAuth mode', () => {
     const issuer = createTestIssuer('ES256');
     const session = start(environmentOf(), serviceWith(issuer.jwks));
     const app = await session.bound;
+    // Lines of the log before the metadata: reading them writes none.
+    const before = session.logLines().length;
     for (const path of resourcePaths) {
       const response = await getPath(app, path);
       expect(response.status).toBe(200);
@@ -848,6 +850,10 @@ describe('ecclium serve-http in the OAuth mode', () => {
         bearer_methods_supported: ['header'],
       });
     }
+    expect(session.logLines()).toHaveLength(before);
+    expect(session.listened[0]?.metrics.render(undefined)).not.toMatch(
+      /ecclium_http_sign_ins_refused_total\{reason="[a-z_]+"\} [1-9]/,
+    );
     // Without a token, with a JWT for another server and with a bearer
     // token the server does not know: the same pointer each time.
     const challenges: (string | null)[] = [];
@@ -934,6 +940,10 @@ describe('ecclium serve-http in the OAuth mode', () => {
       environmentOf({
         ECCLIUM_READ_ONLY: 'false',
         ECCLIUM_TOOLSETS: 'wiki',
+        // Names of the scopes other than the defaults, so that the test shows
+        // they come from the configuration.
+        ECCLIUM_OAUTH_SCOPE_READ: 'gemeinde:lesen',
+        ECCLIUM_OAUTH_SCOPE_WRITE: 'gemeinde:schreiben',
         ECCLIUM_KEYS_DIR: privateDir('keys'),
         ECCLIUM_KILL_SWITCH_DIR: privateDir('stop'),
         // A key made from a seed instead of written out, so that no secret
@@ -960,16 +970,16 @@ describe('ecclium serve-http in the OAuth mode', () => {
       await getPath(app, resourcePaths[0] ?? '')
     ).json()) as Json;
     expect(document['scopes_supported']).toEqual([
-      'ecclium:read',
-      'ecclium:write',
+      'gemeinde:lesen',
+      'gemeinde:schreiben',
     ]);
     expect(
       (await listTools(app, undefined)).headers.get('www-authenticate'),
     ).toBe(
-      `Bearer realm="ecclium", resource_metadata="${metadataUrl}", scope="ecclium:read ecclium:write"`,
+      `Bearer realm="ecclium", resource_metadata="${metadataUrl}", scope="gemeinde:lesen gemeinde:schreiben"`,
     );
-    const reading = tokenOf(issuer);
-    const writing = tokenOf(issuer, { scope: 'openid ecclium:write' });
+    const reading = tokenOf(issuer, { scope: 'openid gemeinde:lesen' });
+    const writing = tokenOf(issuer, { scope: 'openid gemeinde:schreiben' });
     expect(await toolNames(app, reading)).not.toContain(writeTool);
     expect(await toolNames(app, writing)).toContain(writeTool);
     const refused = await post(app, reading, 'tools/call', {
@@ -983,7 +993,7 @@ describe('ecclium serve-http in the OAuth mode', () => {
     });
     expect(refused.status).toBe(403);
     expect(refused.headers.get('www-authenticate')).toBe(
-      `Bearer realm="ecclium", error="insufficient_scope", scope="ecclium:write", resource_metadata="${metadataUrl}"`,
+      `Bearer realm="ecclium", error="insufficient_scope", scope="gemeinde:schreiben", resource_metadata="${metadataUrl}"`,
     );
     // The pipeline refused the call of the signed-in actor and holds it in
     // the audit; it is no failed sign-in.
