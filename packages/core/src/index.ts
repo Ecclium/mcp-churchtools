@@ -217,6 +217,7 @@ export {
 } from './bearer/index.js';
 export {
   createJwtCheck,
+  createOAuthKeyCache,
   createOAuthKeySet,
   createStaticOAuthKeySource,
   defaultOAuthAlgorithms,
@@ -237,7 +238,22 @@ export {
   type OAuthKeySetResult,
   type OAuthKeysFor,
   type OAuthKeySource,
+  type OAuthKeyCache,
+  type OAuthKeyCacheOptions,
+  type OAuthKeysFetchOutcome,
+  type OAuthKeysLoad,
+  oauthKeysMaxAgeMs,
+  type OAuthKeysProblem,
+  type OAuthKeysRead,
+  oauthKeysRefetchMs,
+  oauthKeysRetryMs,
+  oauthMetadataPaths,
+  type OAuthMetadataOptions,
+  type OAuthMetadataProblem,
+  type OAuthMetadataResult,
+  type OAuthRead,
   type OAuthScopeNames,
+  readOAuthMetadata,
 } from './oauth/index.js';
 export {
   type CatalogEntry,

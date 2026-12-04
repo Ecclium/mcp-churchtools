@@ -511,6 +511,10 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'Der Server über HTTP hat beim Start oder an einem neuen UTC-Tag Tage der letzten Verwendung entfernt, die mehr als 365 Tage zurückliegen. Das Feld `count` nennt, wie viele.',
     http_last_use_not_pruned:
       'Der Server über HTTP konnte die Tage der letzten Verwendung, die mehr als 365 Tage zurückliegen, nicht entfernen, etwa weil eine Sperre nicht frei wurde oder die Datei `<Mandant>.last-use.json` nicht die Form hat, die Ecclium schreibt. Der Server läuft weiter und versucht es am nächsten UTC-Tag wieder.',
+    oauth_keys_fetched:
+      'Der Server hat die Schlüssel des Anmeldediensts im OAuth-Modus geholt, beim Start, nach einer Stunde oder für eine unbekannte Kennung eines Schlüssels ([ADR 0074](adr/0074-bearer-tokens-und-oauth-pruefung.md)). `count` nennt, wie viele davon er benutzen darf.',
+    oauth_keys_not_fetched:
+      'Der Server konnte die Schlüssel des Anmeldediensts nicht holen oder nicht benutzen. `code` nennt die Art: `network` für einen Fehler im Netz, `upstream` für eine Antwort, die nicht passt, `internal` für einen Fehler im Code. Die Zeile des ausgehenden Wegs davor sagt mehr. Der Server behält bisherige Schlüssel bis eine Stunde nach ihrem Abruf und versucht es frühestens 30 Sekunden später wieder.',
     stdio_closed:
       'Der Server über stdio ist beendet. `count` nennt die Zeilen, die nicht auf stderr kamen. Es ist die letzte Zeile.',
     process_uncaught_exception:
@@ -629,6 +633,10 @@ const sections: readonly {
   {
     title: 'Ausgehender Weg',
     fits: (name: string) => name.startsWith('http_'),
+  },
+  {
+    title: 'Anmeldedienst im OAuth-Modus',
+    fits: (name: string) => name.startsWith('oauth_'),
   },
   {
     title: 'Audit',
