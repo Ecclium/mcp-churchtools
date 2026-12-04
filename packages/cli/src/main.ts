@@ -55,6 +55,7 @@ import type { RunOnceOptions } from './runner/run-once.js';
 import type { ServeHttpOptions } from './serve-http/serve.js';
 import type { TokenOptions } from './token/token.js';
 import type { UndoOptions } from './undo/undo.js';
+import { version } from './version.js';
 
 /** Replacements for tests. */
 export interface RunOptions {
@@ -173,6 +174,7 @@ const commands: readonly Command[] = Object.freeze(
 const options = Object.freeze({
   'show-values': Object.freeze({ type: 'boolean' }),
   help: Object.freeze({ type: 'boolean', short: 'h' }),
+  version: Object.freeze({ type: 'boolean' }),
   // Several logs, such as rotated ones (ADR 0028).
   log: Object.freeze({ type: 'string', multiple: true }),
   object: Object.freeze({ type: 'string' }),
@@ -197,6 +199,7 @@ const repeatable: readonly string[] = Object.freeze(['log']);
 type Call =
   | { readonly kind: 'wrong'; readonly problem: UsageProblem }
   | { readonly kind: 'help' }
+  | { readonly kind: 'version' }
   | {
       readonly kind: 'check';
       readonly showValues: boolean;
@@ -303,6 +306,13 @@ const readCall = (args: readonly string[]): Call => {
       (word, index) =>
         index >= positionals.length || word === positionals[index],
     );
+  // The version stands alone, so that a script that reads it gets one
+  // line and nothing else.
+  if (values.version === true) {
+    return positionals.length === 0 && seen.size === 1
+      ? { kind: 'version' }
+      : { kind: 'wrong', problem: 'option' };
+  }
   if (values.help === true) {
     return commands.some(leads)
       ? { kind: 'help' }
@@ -477,6 +487,9 @@ export function run(
         return exitCodes.usage;
       case 'help':
         for (const line of helpLines) output.stdout(line);
+        return exitCodes.ok;
+      case 'version':
+        output.stdout(version);
         return exitCodes.ok;
       case 'check': {
         if (call.runner) {
