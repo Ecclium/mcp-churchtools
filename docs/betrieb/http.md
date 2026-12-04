@@ -115,6 +115,8 @@ Claude Code führt das Skript bei jeder Verbindung aus und setzt den Kopf, den e
 
 ## Schreiben über HTTP
 
+Im OAuth-Modus fragt ein Client nach einer Antwort 401 auch den Scope für das Schreiben an, sobald der Server Schreib-Tools anbietet. Hat ein Client im Anmeldedienst diesen Scope nicht, scheitert jede Anmeldung über ihn, auch eine, die nur lesen will; geben Sie deshalb jedem Client beide Scopes ([OAuth-Modus mit Keycloak](oauth.md), «Ein Client je Connector»).
+
 Mit `ECCLIUM_READ_ONLY=false` bietet der Server die Schreib-Tools der Toolsets an, die `ECCLIUM_TOOLSETS` nennt, aber nur einem Token mit dem Scope `write`. Ein Token mit `read` sieht sie nicht, und ein Aufruf endet mit 403 und `insufficient_scope`. Ein Token mit `write` legen Sie mit `ecclium token create <Name> --write` an. Jeder Start warnt, dass Ecclium schreiben darf. Dazu braucht der Server dieselben Ordner und Dateien wie über stdio ([Betrieb über stdio](stdio.md), «Schreiben einschalten»):
 
 - `ECCLIUM_KEYS_DIR`, einen eigenen Ordner für die Tagesschlüssel, ausserhalb des Zustandsordners und ausserhalb jeder Sicherung.

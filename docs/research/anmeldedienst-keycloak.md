@@ -8,7 +8,7 @@ Dieses Dokument hält fest, was Keycloak im OAuth-Modus von Ecclium ausstellt un
 
 - Zwei Proben am 03.12.2026 und am 04.12.2026, je an einem lokalen Container von Keycloak 26.8.2 im Modus für die Entwicklung, nur an `127.0.0.1`, mit einem Wegwerf-Konto für die Verwaltung. Ein eigenes Skript legte über die API der Verwaltung einen Realm an, wie die Anleitung ihn beschreibt, holte Tokens über die Anmeldung mit Passwort und las die Orte der Metadaten. Danach wurde der Container entfernt.
 - Festgehalten ist nur Struktur: Statuscodes, Namen von Fehlern, Claims und Kopfzeilen, Typen, Anzahlen und ob ein Wert einer Erwartung gleicht. Kein Token, kein Schlüssel, kein Geheimnis und kein Wert eines Claims.
-- Die Tokens kamen über die Anmeldung mit Passwort, nicht über den Ablauf mit Code, den claude.ai und ChatGPT nehmen. Die Zuordnung von Scopes und Audience prüft Keycloak in beiden gleich; der Ablauf mit Code selbst ist nur bis zur Antwort des Endpunkts der Autorisierung geprüft. Den Beleg von Ende zu Ende bringt der Test mit den Clients.
+- Die Tokens kamen über die Anmeldung mit Passwort, nicht über den Ablauf mit Code, den claude.ai und ChatGPT nehmen. Der Ablauf mit Code ist nur bis zur Antwort des Endpunkts der Autorisierung vor der Anmeldung geprüft; ob Keycloak darin Scopes und Audience gleich zuordnet, ist nicht geprüft. Den Beleg von Ende zu Ende bringt der Test mit den Clients.
 - Ergänzt um die Doku von Keycloak, «Configuring the hostname (v2)», gelesen am 04.12.2026.
 
 ## Befunde
@@ -66,9 +66,9 @@ Die Option `hostname` nimmt die ganze Adresse, etwa `https://login.example.org`,
 
 - Die Prüfung nimmt `aud` als Liste an, die die Adresse genau enthält, nicht nur als Text gleich der Adresse ([ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md), Umsetzung).
 - Die Anleitung verlangt `ECCLIUM_OAUTH_ALGORITHMS=RS256` oder `ES256` als voreingestellten Algorithmus des Realms, den Typ `at+jwt` im Client oder `ECCLIUM_OAUTH_ALLOW_JWT_TYP=true`, beide Scopes an jedem Client und die Option `hostname`.
-- Die Metadaten des Servers und die Antwort 401 nennen den Scope für das Schreiben, wenn der Server Schreib-Tools hat. Das ist mit Keycloak sicher, solange jeder Client beide Scopes hat: Eine Person ohne Rolle erhält ohne Fehler nur den Scope für das Lesen.
+- Die Metadaten des Servers und die Antwort 401 nennen den Scope für das Schreiben, wenn der Server Schreib-Tools hat. Mit der Anmeldung über Passwort erhielt eine Person ohne Rolle dabei ohne Fehler nur den Scope für das Lesen, solange der Client beide Scopes hat; ob der Ablauf mit Code dasselbe tut, zeigt der Test mit den Clients.
 - Ecclium liest aus dem Token nur Aussteller, Audience, Zeiten, Subjekt und Scopes. Die Anleitung rät, `profile` und `email` aus den Scopes des Clients zu nehmen.
 
 ## Offen
 
-- Der Ablauf mit Code von claude.ai und ChatGPT bis zum Token, die Erneuerung mit `offline_access` und die experimentellen Funktionen für Client ID Metadata Documents und Resource Indicators prüft der Test mit den Clients.
+- Der Ablauf mit Code von claude.ai und ChatGPT bis zum Token, darin die Zuordnung der Scopes zur Rolle, die Erneuerung mit `offline_access` und die experimentellen Funktionen für Client ID Metadata Documents und Resource Indicators prüft der Test mit den Clients.
