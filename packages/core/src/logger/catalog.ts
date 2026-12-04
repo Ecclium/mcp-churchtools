@@ -426,9 +426,9 @@ export const logEvents = Object.freeze({
   churchtools_operation_input_refused: entry('warn', 'code'),
   churchtools_operation_too_large: entry('warn', 'code'),
   // The outbound path (ADR 0056), with the method of each request (ADR 0072)
-  // and, for a request to a model or the ping of the runner, its purpose
-  // (ADR 0033, ADR 0009). A failure for a status the purpose does not read
-  // names the status.
+  // and, for a request to a model, the ping of the runner or the sign-in
+  // service, its purpose (ADR 0033, ADR 0009, ADR 0074). A failure for a
+  // status the purpose does not read names the status.
   http_response: entry('info', 'durationMs', 'method', 'purpose', 'status'),
   ...family(
     httpFailureEvents,
@@ -468,6 +468,11 @@ export const logEvents = Object.freeze({
   http_closed: entry('info', 'count'),
   http_last_use_pruned: entry('info', 'count'),
   http_last_use_not_pruned: entry('warn'),
+  // The keys of the sign-in service of the OAuth mode (ADR 0074): a fetch
+  // with the count of the keys it may use, and a fetch that failed with
+  // its code. The lines of the outbound path name the purpose oauth.
+  oauth_keys_fetched: entry('info', 'count'),
+  oauth_keys_not_fetched: entry('warn', 'code'),
   process_uncaught_exception: entry('error', 'code'),
   process_unhandled_rejection: entry('error', 'code'),
   process_sigterm: entry('info'),

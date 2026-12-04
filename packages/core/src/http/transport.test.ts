@@ -1196,8 +1196,8 @@ describe('createHttpTransport', () => {
 
   // The checks of the proxy, of a target through it and of the direct path
   // come from the same entry, so that only the composition root reaches
-  // them (ADR 0035), and so does the transport to the ping of the runner
-  // (ADR 0009).
+  // them (ADR 0035), and so do the transport to the ping of the runner
+  // (ADR 0009) and the one to the sign-in service (ADR 0074).
   it('passes on nothing but the factories, the checks of the outbound path and the types', () => {
     expect(Object.keys(compose)).toEqual([
       'probeDirect',
@@ -1207,6 +1207,7 @@ describe('createHttpTransport', () => {
       'createHttpTransport',
       'createModelHttpTransport',
       'createPingHttpTransport',
+      'createOAuthHttpTransport',
     ]);
   });
 });

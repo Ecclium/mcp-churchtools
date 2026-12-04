@@ -5,6 +5,8 @@ import { makeCanary } from '../canary.js';
 import {
   assertOnlyReads,
   createChurchToolsDouble,
+  createOAuthServiceDouble,
+  doubleOAuthOrigin,
   doubleOrigin,
   doubleUserAgent,
 } from './index.js';
@@ -171,5 +173,41 @@ describe('assertOnlyReads', () => {
       maxResponseBytes: 1024,
     });
     expect(built.calls().map((call) => call.body)).toEqual(['{"text":"x"}']);
+  });
+});
+
+describe('createOAuthServiceDouble', () => {
+  const path = '/realms/ecclium/protocol/openid-connect/certs';
+
+  it('answers a read of the sign-in service from interceptors on the placeholder origin', async () => {
+    const built = createOAuthServiceDouble({ paths: [path] });
+    open.push(built);
+    built.intercept({ path, method: 'GET' }).reply(200, '{"keys":[]}');
+    const answer = await built.transport.get(path);
+    expect(new TextDecoder().decode(answer.body)).toBe('{"keys":[]}');
+    expect(built.calls()).toEqual([
+      expect.objectContaining({ method: 'GET', path }),
+    ]);
+    expect(built.calls()[0]?.headers['user-agent']).toBe(doubleUserAgent);
+    expect(doubleOAuthOrigin).toBe('https://login.example.org');
+  });
+
+  it('takes another origin and refuses a path it was not built for', async () => {
+    const built = createOAuthServiceDouble({
+      paths: [path],
+      origin: 'https://keys.example.org',
+      logger: {
+        debug: () => undefined,
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => undefined,
+      },
+      clock: { now: () => 0 },
+    });
+    open.push(built);
+    await expect(built.transport.get('/other')).rejects.toMatchObject({
+      category: 'refused',
+    });
+    expect(built.calls()).toEqual([]);
   });
 });

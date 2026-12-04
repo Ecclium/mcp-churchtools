@@ -20,6 +20,12 @@
  * only in its closures, and an answer outside 2xx is a failure: a
  * redirect as everywhere, any other status the failure `status`.
  *
+ * A fourth purpose since ADR 0074: the transport to the sign-in service of
+ * the OAuth mode sends only a GET without body, query and Authorization
+ * header to the paths fixed when it is built, the places of the metadata
+ * or the one path of the keys, with short limits and one connection. An
+ * answer outside 2xx is a failure, as for the ping.
+ *
  * Only `compose.ts` and `compose-mock.ts` use this module. Its build path
  * takes a dispatcher, a socket and limits, which the factories never take
  * from a caller.
@@ -178,6 +184,34 @@ export interface PingTransport {
   destroy(): Promise<void>;
 }
 
+/** What a read from the sign-in service takes. */
+export interface OAuthRequestOptions {
+  /** Aborts the read. Its reason never leaves the transport. */
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * The outbound path to the sign-in service of the OAuth mode (ADR 0074).
+ * It reads only the paths fixed when it is built: the places of the
+ * metadata, or the one path of the keys from `jwks_uri`. Only a GET
+ * without body, query and Authorization header. Built only by the
+ * composition root, like the other transports.
+ */
+export interface OAuthTransport {
+  /**
+   * Reads one of its paths and gives the whole answer 2xx.
+   *
+   * @throws {HttpTransportError} For every failure, with a fixed category:
+   *   `refused` for a path it was not built for, `redirect` for a 3xx and
+   *   `status` for any other answer outside 2xx.
+   */
+  get(path: string, options?: OAuthRequestOptions): Promise<HttpResponse>;
+  /** Lets a running read finish, then closes every connection. */
+  close(): Promise<void>;
+  /** Closes every connection at once and aborts a running read. */
+  destroy(): Promise<void>;
+}
+
 /** The limits of a transport, all in milliseconds or bytes. */
 export interface TransportLimits {
   /** Time to open a connection, TLS included. */
@@ -256,6 +290,26 @@ export const pingTransportLimits: TransportLimits = Object.freeze({
   keepAliveMs: 10_000,
   connections: 1,
   maxResponseBytes: 64 * 1024,
+  maxHeaderBytes: 16 * 1024,
+  maxRequestBytes: 0,
+});
+
+/**
+ * The limits of the transport to the sign-in service (ADR 0074). Its
+ * metadata and its keys are a few KiB of JSON; a set of 32 keys of RSA
+ * with 4096 bits stays below 64 KiB, so 256 KiB leave room. The start
+ * waits for them and a request waits for a refetch of the keys, so each
+ * read ends after ten seconds, and one connection suffices, as the cache
+ * reads the keys one at a time.
+ */
+export const oauthTransportLimits: TransportLimits = Object.freeze({
+  connectMs: 5_000,
+  headersMs: 5_000,
+  bodyMs: 5_000,
+  totalMs: 10_000,
+  keepAliveMs: 10_000,
+  connections: 1,
+  maxResponseBytes: 256 * 1024,
   maxHeaderBytes: 16 * 1024,
   maxRequestBytes: 0,
 });
@@ -438,6 +492,15 @@ export interface PingTransportSettings extends TransportBaseSettings {
    * transport sends to it and to it with `/fail`, to no other.
    */
   readonly path: string;
+}
+
+/** What the transport to the sign-in service is built from (ADR 0074). */
+export interface OAuthTransportSettings extends TransportBaseSettings {
+  /**
+   * The paths the transport may read, as the composition root checked
+   * them, each a path the parser keeps as it is. It reads no other.
+   */
+  readonly paths: readonly string[];
 }
 
 // The Authorization header of a purpose: its scheme and its secret.
@@ -969,6 +1032,71 @@ export function createPingTransport(
         maxResponseBytes: limits.maxResponseBytes,
       });
     },
+    close: async (): Promise<void> => {
+      await dispatcher.close();
+    },
+    destroy: async (): Promise<void> => {
+      await dispatcher.destroy();
+    },
+  });
+}
+
+/**
+ * Builds the transport to the sign-in service of the OAuth mode on a
+ * dispatcher (ADR 0074). It sends only a GET without body, query and
+ * Authorization header to one of the paths of its settings, through the
+ * same checks as the other transports, and takes only an answer 2xx. Any
+ * other path and any other method are refused before a socket opens, a
+ * 3xx is `redirect`, any other answer outside 2xx the failure `status`.
+ *
+ * @param dispatcher - Sends the requests to the origin.
+ * @param settings - Origin, paths, User-Agent, logger, clock and limits.
+ * @returns The transport, frozen. It holds the dispatcher only in its
+ *   closures.
+ * @example
+ * ```ts
+ * const transport = createOAuthTransport(
+ *   createAgent(oauthTransportLimits),
+ *   settings,
+ * );
+ * const answer = await transport.get('/.well-known/openid-configuration');
+ * ```
+ */
+export function createOAuthTransport(
+  dispatcher: Dispatcher,
+  settings: OAuthTransportSettings,
+): OAuthTransport {
+  const { origin, limits } = settings;
+  const paths: readonly string[] = Object.freeze([...settings.paths]);
+  const send = createSend(
+    dispatcher,
+    settings,
+    Object.freeze({
+      authorization: undefined,
+      // The transport has only get, so the target alone decides: exactly
+      // one of the paths, which hold no query.
+      allows: (_method: HttpMethod, target: string): boolean =>
+        paths.includes(target),
+      // The metadata and the keys come with 200; any other status means
+      // that the place holds none (ADR 0074).
+      answers: (status: number): boolean => status >= 200 && status <= 299,
+      fields: Object.freeze({ purpose: 'oauth' }),
+    }),
+  );
+  // Built once from the settings; the check of every call reads a fresh
+  // copy of each. A path it was not built for goes to the root of the
+  // origin, which no list of paths the composition root checked holds, so
+  // that the check refuses it before a socket opens.
+  const targets: ReadonlyMap<string, URL> = new Map(
+    paths.map((path) => [path, new URL(path, origin)]),
+  );
+  const unknown = new URL(origin);
+  return Object.freeze({
+    get: (path: string, options: OAuthRequestOptions = {}) =>
+      send('GET', targets.get(path) ?? unknown, {
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        maxResponseBytes: limits.maxResponseBytes,
+      }),
     close: async (): Promise<void> => {
       await dispatcher.close();
     },

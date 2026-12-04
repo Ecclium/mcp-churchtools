@@ -94,6 +94,13 @@ export {
   type MockedPingTransport,
   type PingDoubleOptions,
 } from './http-double/index.js';
+export {
+  createOAuthServiceDouble,
+  doubleOAuthOrigin,
+  type MockedOAuthTransport,
+  type OAuthServiceDoubleOptions,
+  type OAuthTransport,
+} from './http-double/index.js';
 export { assertOnlyReads } from './http-double/index.js';
 export {
   exampleEchoTool,

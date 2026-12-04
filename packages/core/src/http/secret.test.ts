@@ -325,13 +325,18 @@ describe('revealSecret', () => {
     }
     expect(Object.keys(http)).toEqual([
       'HttpTransportError',
+      'isOAuthPath',
       'maxEndpointPathLength',
+      'maxOAuthIssuerPathLength',
+      'maxOAuthPathLength',
       'maxPingPathLength',
       'maxProxyLength',
       'originCodes',
       'parseChurchToolsOrigin',
       'parseEgressProxy',
       'parseModelEndpoint',
+      'parseOAuthIssuer',
+      'parseOAuthKeysAddress',
       'parsePingUrl',
       'Secret',
     ]);

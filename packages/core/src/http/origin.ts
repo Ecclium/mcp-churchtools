@@ -295,3 +295,183 @@ export function parsePingUrl(input: string): EndpointResult {
   }
   return checked;
 }
+
+/** The longest path of the issuer of the OAuth mode (ADR 0074). */
+export const maxOAuthIssuerPathLength = 256;
+
+/**
+ * The longest path the transport to the sign-in service reads: a place of
+ * the metadata with the path of the longest issuer, with room to spare.
+ */
+export const maxOAuthPathLength = 512;
+
+/** The checked issuer of the OAuth mode, or the reason to refuse it. */
+export type OAuthIssuerResult =
+  | {
+      readonly ok: true;
+      /** The issuer exactly as given, which `iss` must equal byte by byte. */
+      readonly issuer: string;
+      /** The origin, checked as that of an instance. */
+      readonly origin: string;
+      /**
+       * The path without the slash at the end, as RFC 8414 inserts it into
+       * the places of the metadata, or empty for an issuer without one.
+       */
+      readonly path: string;
+    }
+  | { readonly ok: false; readonly code: OriginCode };
+
+// Whether a path has a segment that is empty, a dot or two dots, which the
+// parser would remove or a server could read as a step up.
+const hasOddSegment = (path: string): boolean =>
+  path
+    .slice(1)
+    .split('/')
+    .some((segment) => segment === '' || segment === '.' || segment === '..');
+
+/**
+ * Tells whether a value is a path the transport to the sign-in service may
+ * read (ADR 0074): a slash and at least one more character, at most
+ * {@link maxOAuthPathLength}, only letters, digits, `-`, `.`, `_`, `~` and
+ * `/`, without an empty segment, a dot segment, a slash at the end, an
+ * escape, a query or a fragment.
+ *
+ * @param value - Any value.
+ * @returns Whether it is one.
+ * @example
+ * ```ts
+ * isOAuthPath('/.well-known/oauth-authorization-server/realms/ecclium'); // true
+ * isOAuthPath('/certs?x=1'); // false
+ * ```
+ */
+export function isOAuthPath(value: unknown): value is string {
+  if (
+    typeof value !== 'string' ||
+    value.length < 2 ||
+    value.length > maxOAuthPathLength ||
+    !value.startsWith('/') ||
+    value.endsWith('/')
+  ) {
+    return false;
+  }
+  for (let index = 0; index < value.length; index += 1) {
+    if (!isPathCharacter(value.charCodeAt(index))) return false;
+  }
+  return !hasOddSegment(value);
+}
+
+/** The most paths one transport to the sign-in service may read. */
+export const maxOAuthTransportPaths = 4;
+
+/**
+ * Tells whether a value is a list of paths one transport to the sign-in
+ * service may read: one to {@link maxOAuthTransportPaths} paths, each one
+ * {@link isOAuthPath} takes and each once. The factory of the transport
+ * and the one on a MockAgent both ask it, so that a test cannot build what
+ * production refuses.
+ *
+ * @param value - Any value.
+ * @returns Whether it is one.
+ * @example
+ * ```ts
+ * isOAuthPathList(['/.well-known/openid-configuration']); // true
+ * isOAuthPathList([]); // false
+ * ```
+ */
+export function isOAuthPathList(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= maxOAuthTransportPaths &&
+    value.every(isOAuthPath) &&
+    new Set(value).size === value.length
+  );
+}
+
+/**
+ * Checks the issuer of the OAuth mode (ADR 0074): https, the origin by the
+ * rules of the address of an instance, and a path of at most
+ * {@link maxOAuthIssuerPathLength} characters without an escape, an empty
+ * or dot segment, a query or a fragment. A slash at the end may stand, as
+ * some services set it; then it belongs to the issuer that `iss` must
+ * equal, and RFC 8414 removes it before it inserts the path into the
+ * places of the metadata. Only the canonical form passes, so that the
+ * issuer the server compares is the one the operator wrote.
+ *
+ * @param input - The issuer as configured.
+ * @returns The issuer with its origin and path, or the code of the broken
+ *   rule. Never the input of a refusal.
+ * @throws {TypeError} When the input is not a string.
+ * @example
+ * ```ts
+ * parseOAuthIssuer('https://login.example.org/realms/ecclium');
+ * // { ok: true, issuer: 'https://login.example.org/realms/ecclium',
+ * //   origin: 'https://login.example.org', path: '/realms/ecclium' }
+ * ```
+ */
+export function parseOAuthIssuer(input: string): OAuthIssuerResult {
+  if (typeof input !== 'string') {
+    throw new TypeError('An issuer must be a string.');
+  }
+  if (input.length > maxLength + maxOAuthIssuerPathLength) {
+    return refuse('url_too_long');
+  }
+  const url = URL.parse(input);
+  if (url === null) return refuse('url_invalid');
+  if (url.protocol !== 'https:') return refuse('url_not_https');
+  if (url.username !== '' || url.password !== '') {
+    return refuse('url_credentials');
+  }
+  const full = url.pathname;
+  const path = full.endsWith('/') ? full.slice(0, -1) : full;
+  if (
+    input.includes('?') ||
+    input.includes('#') ||
+    path.length > maxOAuthIssuerPathLength ||
+    (path !== '' && !isOAuthPath(path))
+  ) {
+    return refuse('url_path');
+  }
+  const checked = parseChurchToolsOrigin(url.origin);
+  if (!checked.ok) return refuse(checked.code);
+  // Capitals, the default port, an escaped letter, a backslash or a dot
+  // segment the parser removed make the input differ. Without a path the
+  // parser adds a slash, which the input may leave out.
+  if (
+    input !== `${checked.origin}${full}` &&
+    !(full === '/' && input === checked.origin)
+  ) {
+    return refuse('url_not_canonical');
+  }
+  return Object.freeze({
+    __proto__: null,
+    ok: true,
+    issuer: input,
+    origin: checked.origin,
+    path,
+  });
+}
+
+/**
+ * Checks the address of the keys of the sign-in service, `jwks_uri` from
+ * its metadata (ADR 0074). It gets the rules of the endpoint of a model:
+ * https, the origin by the rules of the address of an instance, a path of
+ * at most {@link maxEndpointPathLength} characters without an escape, an
+ * empty segment, a slash at the end, a query or a fragment, and only the
+ * canonical form, so that the transport to the keys reads exactly the
+ * path the metadata named. Such a path always passes {@link isOAuthPath}.
+ *
+ * @param input - `jwks_uri` as the metadata give it.
+ * @returns Origin, path and host, or the code of the broken rule. Never
+ *   the input itself.
+ * @throws {TypeError} When the input is not a string.
+ * @example
+ * ```ts
+ * parseOAuthKeysAddress(
+ *   'https://login.example.org/realms/ecclium/protocol/openid-connect/certs',
+ * );
+ * ```
+ */
+export function parseOAuthKeysAddress(input: string): EndpointResult {
+  return parseModelEndpoint(input);
+}

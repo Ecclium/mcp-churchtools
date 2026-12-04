@@ -6,8 +6,9 @@
  * dispatcher answers from interceptors instead of a server. The MockAgent
  * is built here, refuses every connection to the network and never leaves
  * this module, so no caller can switch the network back on. The same holds
- * for the transport to the endpoint of a model (ADR 0033) and for the
- * transport to the ping of the runner (ADR 0009).
+ * for the transport to the endpoint of a model (ADR 0033), for the
+ * transport to the ping of the runner (ADR 0009) and for the transport to
+ * the sign-in service of the OAuth mode (ADR 0074).
  *
  * @packageDocumentation
  */
@@ -15,6 +16,7 @@ import type { Clock, Logger } from '@ecclium/mcp-churchtools-plugin-api';
 import { MockAgent, type MockCallHistory, type MockPool } from 'undici';
 
 import {
+  isOAuthPathList,
   parseChurchToolsOrigin,
   parseModelEndpoint,
   parsePingUrl,
@@ -22,12 +24,15 @@ import {
 import { revealSecret, type Secret } from './secret.js';
 import {
   createModelTransport,
+  createOAuthTransport,
   createPingTransport,
   createTransport,
   type HttpTransport,
   isUserAgent,
   modelTransportLimits,
   type ModelTransport,
+  type OAuthTransport,
+  oauthTransportLimits,
   pingTransportLimits,
   type PingTransport,
   transportLimits,
@@ -39,6 +44,8 @@ export type {
   HttpTransport,
   HttpWriteOptions,
   ModelTransport,
+  OAuthRequestOptions,
+  OAuthTransport,
   PingKind,
   PingOptions,
   PingTransport,
@@ -327,6 +334,89 @@ export function createMockedPingTransport(
       logger,
       clock,
       limits: pingTransportLimits,
+    }),
+    ...mock.steering,
+  });
+}
+
+/**
+ * What a mocked transport to the sign-in service is built from (ADR
+ * 0074).
+ */
+export interface MockedOAuthTransportOptions {
+  /** The origin the transport and its interceptors serve. */
+  readonly origin: string;
+  /** The paths the transport may read, each a checked path. */
+  readonly paths: readonly string[];
+  /** The User-Agent the transport sends. */
+  readonly userAgent: string;
+  /** The logger of the transport. */
+  readonly logger: Logger;
+  /** The clock for the duration in the log. */
+  readonly clock: Clock;
+}
+
+/**
+ * A transport to the sign-in service on a MockAgent and the means to
+ * steer and read it.
+ */
+export interface MockedOAuthTransport extends Omit<
+  MockedHttpTransport,
+  'transport'
+> {
+  /** The transport, as the code under test gets it. */
+  readonly transport: OAuthTransport;
+}
+
+/**
+ * Builds a transport to the sign-in service of the OAuth mode on a
+ * MockAgent that refuses every connection to the network, with the limits
+ * of ADR 0074. Each transport has its own MockAgent, so that closing one,
+ * as the start does with the transport of the metadata, leaves the others
+ * open.
+ *
+ * @param options - Origin, paths, User-Agent, logger and clock.
+ * @returns The transport and the means to steer and read its MockAgent.
+ * @throws {TypeError} When the origin is not a canonical https origin, the
+ *   paths are not a list `isOAuthPathList` takes, or the User-Agent is not
+ *   printable ASCII.
+ * @example
+ * ```ts
+ * const mocked = createMockedOAuthTransport({
+ *   origin: 'https://login.example.org',
+ *   paths: ['/.well-known/oauth-authorization-server'],
+ *   userAgent: 'Ecclium/0.0.0-test',
+ *   logger,
+ *   clock,
+ * });
+ * mocked
+ *   .intercept({ path: '/.well-known/oauth-authorization-server', method: 'GET' })
+ *   .reply(200, '{}');
+ * ```
+ */
+export function createMockedOAuthTransport(
+  options: MockedOAuthTransportOptions,
+): MockedOAuthTransport {
+  const { origin, paths, userAgent, logger, clock } = options;
+  const checked = parseChurchToolsOrigin(origin);
+  if (!checked.ok || checked.origin !== origin) {
+    throw new TypeError('The origin of a transport must be canonical.');
+  }
+  if (!isOAuthPathList(paths)) {
+    throw new TypeError('The paths of a transport must be checked paths.');
+  }
+  if (!isUserAgent(userAgent)) {
+    throw new TypeError('The User-Agent of a transport must be printable.');
+  }
+  const mock = mockAgentFor(origin);
+  return Object.freeze({
+    transport: createOAuthTransport(mock.agent, {
+      origin,
+      paths,
+      userAgent,
+      logger,
+      clock,
+      limits: oauthTransportLimits,
     }),
     ...mock.steering,
   });
