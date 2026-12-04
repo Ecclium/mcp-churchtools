@@ -86,7 +86,7 @@ Vor dem Port liest der Server die Metadaten des Anmeldediensts an den Orten, die
 
 Im Betrieb hält der Server die Schlüssel höchstens eine Stunde und holt sie dann neu. Nennt ein JWT einen Schlüssel, den er nicht kennt, holt er sie höchstens alle fünf Minuten neu, nach einem gescheiterten Abruf frühestens 30 Sekunden später. Scheitert ein Abruf, gelten die bisherigen Schlüssel bis zum Ende ihrer Stunde. Danach erhält jede Anfrage mit einem JWT, dessen Form, Algorithmus und Typ passen, 503 mit `Retry-After: 30`, bis ein Abruf wieder gelingt: Ein Client behält so seine Anmeldung und versucht es später, statt die Person zu einer neuen Anmeldung bei einem Dienst zu schicken, der vielleicht ebenfalls ausgefallen ist. Diese Antwort zählt nicht als Fehlversuch und schreibt keine Zeile ins Audit. Bearer-Tokens gelten weiter, und `/readyz` meldet weiter nur, ob ChurchTools antwortet. Jeden Abruf melden die Logzeilen `oauth_keys_fetched` und `oauth_keys_not_fetched` ([Logzeilen](../log-events.md)) und der Zähler `ecclium_http_oauth_key_fetches_total` unter `/metrics`.
 
-Die Metadaten nach RFC 9728, auf die eine Antwort 401 verweist, und die Anleitung für Keycloak bringt der nächste Schritt dieser Phase; bis dahin findet ein Client wie claude.ai den Anmeldedienst nicht von selbst.
+Im OAuth-Modus antwortet der Server ohne Anmeldung unter `/.well-known/oauth-protected-resource/mcp` und `/.well-known/oauth-protected-resource` mit seinen Metadaten nach RFC 9728: der Adresse aus `ECCLIUM_OAUTH_RESOURCE`, dem Aussteller und den Scopes, den für das Schreiben nur, wenn der Server Schreib-Tools anbietet. Jede Antwort 401 verweist in `WWW-Authenticate` mit `resource_metadata` darauf und nennt in `scope` dieselben Scopes, für jeden Grund gleich, auch für ein Bearer-Token. Ein Aufruf eines Schreib-Tools mit einem JWT ohne den Scope für das Schreiben erhält 403 mit diesem Scope des Anmeldediensts, etwa `scope="ecclium:write"`, und demselben Verweis. So findet ein Client wie claude.ai den Anmeldedienst von selbst. Wie Sie Keycloak dafür einrichten und die Connectoren von claude.ai und ChatGPT anlegen, steht in [OAuth-Modus mit Keycloak](oauth.md), dort auch eine Tabelle der Gründe einer Abweisung für die Fehlersuche.
 
 ### Beenden
 
@@ -185,7 +185,7 @@ Alle Zähler beginnen beim Start bei 0 und nennen weder Tokens noch Adressen, Pf
 
 ## Grenzen dieser Version
 
-- Im OAuth-Modus fehlen noch die Metadaten nach RFC 9728 und der Verweis darauf in der Antwort 401, mit denen claude.ai und ChatGPT den Anmeldedienst finden, und die Anleitung für Keycloak. Beides bringt der nächste Schritt dieser Phase.
+- Der OAuth-Modus ist an claude.ai und ChatGPT noch nicht geprüft; das tut der Test mit den Clients in dieser Phase ([OAuth-Modus mit Keycloak](oauth.md)).
 - Ein Mandant, `default`, wie über stdio.
 - Last: Jeder Aufruf eines Tools mit besonderen Personendaten, etwa `ct_persons_get`, hält den Server einige Millisekunden an, weil er den Zähler des Lesebudgets sicher auf die Platte schreibt, bevor er ChurchTools fragt. 20 Tokens, die je so viel senden, wie das Rate-Limit voreingestellt erlaubt, trug der Server in einer Messung mit grosser Reserve; ohne Pause war er bei etwa 116 solchen Aufrufen je Sekunde unter macOS und etwa 240 unter Linux ausgelastet, was mit den Voreinstellungen mehr als 58 Tokens zugleich verlangt ([ADR 0073](../adr/0073-betrieb-ueber-http.md), «Messung unter Last»). Das Rate-Limit gilt je Token. Wer `ECCLIUM_HTTP_REQUESTS_PER_MINUTE` hebt oder viele Tokens zugleich arbeiten lässt, beobachtet `ecclium_http_tool_calls_total` unter `/metrics`.
 
@@ -195,7 +195,7 @@ Nach jeder gelungenen Anmeldung hält der Server den UTC-Tag fest, an dem das To
 
 ## Audit
 
-Jeder Aufruf eines Tools steht wie über stdio zuerst in der Audit-Datei unter `ECCLIUM_STATE_DIR/audit` und danach als Kopie auf stderr, mit dem Akteur `bearer:<Name>` des Tokens. Frist, Löschung, Kette und Anker gelten wie über stdio, ebenso `ecclium audit verify` und `ecclium audit show` (siehe «Audit-Datei» in [Betrieb über stdio](stdio.md)).
+Jeder Aufruf eines Tools steht wie über stdio zuerst in der Audit-Datei unter `ECCLIUM_STATE_DIR/audit` und danach als Kopie auf stderr, mit dem Akteur `bearer:<Name>` des Tokens oder `oauth:<Subjekt>` des JWT. Frist, Löschung, Kette und Anker gelten wie über stdio, ebenso `ecclium audit verify` und `ecclium audit show` (siehe «Audit-Datei» in [Betrieb über stdio](stdio.md)).
 
 ### Fehlversuche im Audit
 
