@@ -72,6 +72,20 @@ export const configProblemCodes = Object.freeze([
   'metrics_allowed_hosts_invalid',
   'http_metrics_address_needs_allowed_hosts',
   'http_metrics_port_taken',
+  // The OAuth mode of the server over HTTP (ADR 0074): the form of each of
+  // its values, two equal names of scopes, a value of the mode without the
+  // issuer, the issuer without the address of the server, and an address
+  // whose host the server does not answer for. Last, a server over HTTP
+  // with neither the file of the tokens nor the OAuth mode.
+  'oauth_issuer_invalid',
+  'oauth_resource_invalid',
+  'oauth_algorithms_invalid',
+  'oauth_scope_invalid',
+  'oauth_scopes_same',
+  'oauth_issuer_required',
+  'oauth_resource_required',
+  'oauth_resource_host_not_allowed',
+  'http_sign_in_required',
   // The file with the address of the ping of the runner (ADR 0009).
   ...pingUrlFileCodes,
   // The proxy of outbound connections and the switch for the runner

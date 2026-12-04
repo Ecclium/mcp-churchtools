@@ -13,8 +13,10 @@ import {
   maxProxyLength,
   parseChurchToolsOrigin,
   parseEgressProxy,
+  parseOAuthIssuer,
 } from '../http/index.js';
 import { logLevels } from '../logger/index.js';
+import { defaultOAuthAlgorithms, isOAuthScopeName } from '../oauth/index.js';
 import {
   isToolsetName,
   type ToolsetName,
@@ -26,6 +28,14 @@ import {
   maxAllowedHostsLength,
   parseAllowedHosts,
 } from './allowed-hosts.js';
+import {
+  maxOAuthAlgorithmsLength,
+  maxOAuthIssuerLength,
+  maxOAuthResourceLength,
+  maxOAuthScopeLength,
+  parseOAuthResource,
+  readOAuthAlgorithmList,
+} from './oauth.js';
 import {
   isNormalizedAbsolutePath,
   maxKeysDirLength,
@@ -80,6 +90,12 @@ export const variableNames = Object.freeze([
   'ECCLIUM_HTTP_METRICS_PORT',
   'ECCLIUM_HTTP_METRICS_ADDRESS',
   'ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS',
+  'ECCLIUM_OAUTH_ISSUER',
+  'ECCLIUM_OAUTH_RESOURCE',
+  'ECCLIUM_OAUTH_ALGORITHMS',
+  'ECCLIUM_OAUTH_ALLOW_JWT_TYP',
+  'ECCLIUM_OAUTH_SCOPE_READ',
+  'ECCLIUM_OAUTH_SCOPE_WRITE',
   'ECCLIUM_STDIO_SUBJECT',
   'ECCLIUM_LOG_LEVEL',
 ] as const);
@@ -327,7 +343,11 @@ export type VariableKind =
   | 'zone'
   | 'address'
   | 'hosts'
-  | 'ranges';
+  | 'ranges'
+  | 'issuer'
+  | 'resource'
+  | 'algorithms'
+  | 'scope';
 
 /** The range of the requests per minute to ChurchTools (ADR 0057). */
 export const requestsPerMinuteRange = Object.freeze({ min: 1, max: 500 });
@@ -1186,6 +1206,74 @@ export const variables: readonly Variable[] = Object.freeze([
     stdioOnly: false,
     runner: false,
   }),
+  // The OAuth mode of the server over HTTP (ADR 0074): the issuer switches
+  // it on, together with the address of the server, which `aud` of every
+  // token must name. The algorithms, the switch for the type `JWT` and the
+  // names of the two scopes have defaults. None holds a secret. A start
+  // over stdio checks their form alone, the server over HTTP refuses each
+  // but the issuer without it, and the runner never serves over HTTP.
+  row({
+    name: 'ECCLIUM_OAUTH_ISSUER',
+    kind: 'issuer',
+    maxLength: maxOAuthIssuerLength,
+    choices: [],
+    defaultValue: undefined,
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
+    name: 'ECCLIUM_OAUTH_RESOURCE',
+    kind: 'resource',
+    maxLength: maxOAuthResourceLength,
+    choices: [],
+    defaultValue: undefined,
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
+    name: 'ECCLIUM_OAUTH_ALGORITHMS',
+    kind: 'algorithms',
+    maxLength: maxOAuthAlgorithmsLength,
+    // Choices are for booleans and choices; the list of the OAuth mode
+    // holds the names (oauth/keys.ts).
+    choices: [],
+    defaultValue: defaultOAuthAlgorithms.join(','),
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
+    name: 'ECCLIUM_OAUTH_ALLOW_JWT_TYP',
+    kind: 'boolean',
+    maxLength: 5,
+    choices: ['true', 'false'],
+    defaultValue: 'false',
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
+    name: 'ECCLIUM_OAUTH_SCOPE_READ',
+    kind: 'scope',
+    maxLength: maxOAuthScopeLength,
+    choices: [],
+    defaultValue: 'ecclium:read',
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
+    name: 'ECCLIUM_OAUTH_SCOPE_WRITE',
+    kind: 'scope',
+    maxLength: maxOAuthScopeLength,
+    choices: [],
+    defaultValue: 'ecclium:write',
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
   row({
     name: 'ECCLIUM_STDIO_SUBJECT',
     kind: 'subject',
@@ -1383,6 +1471,27 @@ export const variableSchemas: Readonly<
     .string()
     .max(maxAllowedHostsLength)
     .refine((value) => parseAllowedHosts(value).ok),
+  ECCLIUM_OAUTH_ISSUER: z
+    .string()
+    .max(maxOAuthIssuerLength)
+    .refine((value) => parseOAuthIssuer(value).ok),
+  ECCLIUM_OAUTH_RESOURCE: z
+    .string()
+    .max(maxOAuthResourceLength)
+    .refine((value) => parseOAuthResource(value) !== undefined),
+  ECCLIUM_OAUTH_ALGORITHMS: z
+    .string()
+    .max(maxOAuthAlgorithmsLength)
+    .refine((value) => readOAuthAlgorithmList(value) !== undefined),
+  ECCLIUM_OAUTH_ALLOW_JWT_TYP: choiceOf('ECCLIUM_OAUTH_ALLOW_JWT_TYP'),
+  ECCLIUM_OAUTH_SCOPE_READ: z
+    .string()
+    .max(maxOAuthScopeLength)
+    .refine((value) => isOAuthScopeName(value)),
+  ECCLIUM_OAUTH_SCOPE_WRITE: z
+    .string()
+    .max(maxOAuthScopeLength)
+    .refine((value) => isOAuthScopeName(value)),
   ECCLIUM_STDIO_SUBJECT: z.string().max(32).regex(stdioSubjectPattern),
   ECCLIUM_LOG_LEVEL: choiceOf('ECCLIUM_LOG_LEVEL'),
 });
@@ -1446,6 +1555,14 @@ export const environmentSchema = z.strictObject({
     variableSchemas.ECCLIUM_HTTP_METRICS_ADDRESS.optional(),
   ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS:
     variableSchemas.ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS.optional(),
+  ECCLIUM_OAUTH_ISSUER: variableSchemas.ECCLIUM_OAUTH_ISSUER.optional(),
+  ECCLIUM_OAUTH_RESOURCE: variableSchemas.ECCLIUM_OAUTH_RESOURCE.optional(),
+  ECCLIUM_OAUTH_ALGORITHMS: variableSchemas.ECCLIUM_OAUTH_ALGORITHMS.optional(),
+  ECCLIUM_OAUTH_ALLOW_JWT_TYP:
+    variableSchemas.ECCLIUM_OAUTH_ALLOW_JWT_TYP.optional(),
+  ECCLIUM_OAUTH_SCOPE_READ: variableSchemas.ECCLIUM_OAUTH_SCOPE_READ.optional(),
+  ECCLIUM_OAUTH_SCOPE_WRITE:
+    variableSchemas.ECCLIUM_OAUTH_SCOPE_WRITE.optional(),
   ECCLIUM_STDIO_SUBJECT: variableSchemas.ECCLIUM_STDIO_SUBJECT.optional(),
   ECCLIUM_LOG_LEVEL: variableSchemas.ECCLIUM_LOG_LEVEL.optional(),
 });

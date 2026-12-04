@@ -427,6 +427,15 @@ const memoryFolder = (
 
 const httpTokensPath = '/path/to/http-tokens.yaml';
 
+// The OAuth mode (ADR 0074): placeholder names of the project (RFC 2606),
+// an address of loopback that the server takes without a list of hosts.
+const oauthIssuer = 'https://login.example.org/realms/ecclium';
+const loopbackResource = 'http://127.0.0.1:8765/mcp';
+const oauthPair = Object.freeze({
+  ECCLIUM_OAUTH_ISSUER: oauthIssuer,
+  ECCLIUM_OAUTH_RESOURCE: loopbackResource,
+});
+
 /**
  * Loads the environment. Over HTTP it adds the folder of state and the
  * file of the tokens, which the server over HTTP needs, unless the
@@ -665,10 +674,12 @@ describe('loadConfig with a good configuration', () => {
       httpMetricsPort: undefined,
       httpMetricsAddress: '127.0.0.1',
       metricsAllowedHosts: undefined,
+      oauth: undefined,
       stdioSubject: 'local-stdio',
       logLevel: 'info',
     });
     expect(Object.hasOwn(result.config, 'stateDir')).toBe(true);
+    expect(Object.hasOwn(result.config, 'oauth')).toBe(true);
     expect(Object.hasOwn(result.config, 'allowedHosts')).toBe(true);
     expect(Object.hasOwn(result.config, 'httpMetricsPort')).toBe(true);
     expect(Object.hasOwn(result.config, 'metricsAllowedHosts')).toBe(true);
@@ -815,6 +826,32 @@ describe('loadConfig with a good configuration', () => {
         'ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS',
         'unset',
         { kind: 'none' },
+      ],
+      ['oauthIssuer', 'ECCLIUM_OAUTH_ISSUER', 'unset', { kind: 'none' }],
+      ['oauthResource', 'ECCLIUM_OAUTH_RESOURCE', 'unset', { kind: 'none' }],
+      [
+        'oauthAlgorithms',
+        'ECCLIUM_OAUTH_ALGORITHMS',
+        'default',
+        { kind: 'list', values: ['ES256', 'EdDSA'] },
+      ],
+      [
+        'oauthAllowJwtType',
+        'ECCLIUM_OAUTH_ALLOW_JWT_TYP',
+        'default',
+        { kind: 'boolean', value: false },
+      ],
+      [
+        'oauthScopeRead',
+        'ECCLIUM_OAUTH_SCOPE_READ',
+        'default',
+        { kind: 'choice', value: 'ecclium:read' },
+      ],
+      [
+        'oauthScopeWrite',
+        'ECCLIUM_OAUTH_SCOPE_WRITE',
+        'default',
+        { kind: 'choice', value: 'ecclium:write' },
       ],
       [
         'stdioSubject',
@@ -4163,6 +4200,38 @@ describe('loadConfig and its problems', () => {
       ),
     http_metrics_port_taken: () =>
       load({ ...valid(), ECCLIUM_HTTP_METRICS_PORT: '8765' }, 'http'),
+    // The OAuth mode of the server over HTTP (ADR 0074).
+    oauth_issuer_invalid: () =>
+      load({ ...valid(), ECCLIUM_OAUTH_ISSUER: 'http://login.example.org' }),
+    oauth_resource_invalid: () =>
+      load({
+        ...valid(),
+        ECCLIUM_OAUTH_RESOURCE: 'https://mcp.example.org/mcp/',
+      }),
+    oauth_algorithms_invalid: () =>
+      load({ ...valid(), ECCLIUM_OAUTH_ALGORITHMS: 'HS256' }),
+    oauth_scope_invalid: () =>
+      load({ ...valid(), ECCLIUM_OAUTH_SCOPE_READ: 'ecclium read' }),
+    oauth_scopes_same: () =>
+      load(
+        { ...valid(), ...oauthPair, ECCLIUM_OAUTH_SCOPE_WRITE: 'ecclium:read' },
+        'http',
+      ),
+    oauth_issuer_required: () =>
+      load({ ...valid(), ECCLIUM_OAUTH_RESOURCE: loopbackResource }, 'http'),
+    oauth_resource_required: () =>
+      load({ ...valid(), ECCLIUM_OAUTH_ISSUER: oauthIssuer }, 'http'),
+    oauth_resource_host_not_allowed: () =>
+      load(
+        {
+          ...valid(),
+          ECCLIUM_OAUTH_ISSUER: oauthIssuer,
+          ECCLIUM_OAUTH_RESOURCE: 'https://mcp.example.org/mcp',
+        },
+        'http',
+      ),
+    http_sign_in_required: () =>
+      load({ ...valid(), ECCLIUM_HTTP_TOKENS_FILE: undefined }, 'http'),
     // The targets in the local network (ADR 0035).
     egress_allow_lan_invalid: () =>
       load({ ...valid(), ECCLIUM_EGRESS_ALLOW_LAN: 'x' }),
@@ -6018,7 +6087,7 @@ describe('loadConfig and the settings of the server over HTTP', () => {
       'http',
     );
     expect(problems(result)).toEqual([
-      ['http_tokens_file_required', 'ECCLIUM_HTTP_TOKENS_FILE'],
+      ['http_sign_in_required', 'ECCLIUM_HTTP_TOKENS_FILE'],
     ]);
     expect(setting(result, 'httpTokensFile')?.origin).toBe('missing');
     expect(setting(load(valid()), 'httpTokensFile')?.origin).toBe('unset');
@@ -6444,5 +6513,300 @@ describe('loadConfig and renamed variables', () => {
     ['no version', [{ old: 'ECCLIUM_X', current: 'ECCLIUM_LOG_LEVEL' }]],
   ])('refuses a table with %s', (_name, table) => {
     expect(() => withRenamed(valid(), 'stdio', table)).toThrow(TypeError);
+  });
+});
+
+describe('loadConfig and the OAuth mode', () => {
+  const oauthNames = [
+    'ECCLIUM_OAUTH_ISSUER',
+    'ECCLIUM_OAUTH_RESOURCE',
+    'ECCLIUM_OAUTH_ALGORITHMS',
+    'ECCLIUM_OAUTH_ALLOW_JWT_TYP',
+    'ECCLIUM_OAUTH_SCOPE_READ',
+    'ECCLIUM_OAUTH_SCOPE_WRITE',
+  ] as const;
+  // A good value for each, the defaults written out.
+  const oauthValues: Readonly<Record<(typeof oauthNames)[number], string>> = {
+    ECCLIUM_OAUTH_ISSUER: oauthIssuer,
+    ECCLIUM_OAUTH_RESOURCE: loopbackResource,
+    ECCLIUM_OAUTH_ALGORITHMS: 'ES256,EdDSA',
+    ECCLIUM_OAUTH_ALLOW_JWT_TYP: 'false',
+    ECCLIUM_OAUTH_SCOPE_READ: 'ecclium:read',
+    ECCLIUM_OAUTH_SCOPE_WRITE: 'ecclium:write',
+  };
+
+  it('starts over HTTP with the issuer and the address alone', () => {
+    const result = load(
+      { ...valid(), ...oauthPair, ECCLIUM_HTTP_TOKENS_FILE: undefined },
+      'http',
+    );
+    expect(problems(result)).toEqual([]);
+    if (!result.ok) throw new Error('not loaded');
+    expect(result.config.httpTokensFile).toBeUndefined();
+    expect(result.config.oauth).toEqual({
+      issuer: oauthIssuer,
+      issuerOrigin: 'https://login.example.org',
+      resource: loopbackResource,
+      algorithms: ['ES256', 'EdDSA'],
+      allowJwtType: false,
+      scopes: { read: 'ecclium:read', write: 'ecclium:write' },
+    });
+    expect(Object.isFrozen(result.config.oauth)).toBe(true);
+    expect(Object.isFrozen(result.config.oauth?.scopes)).toBe(true);
+    expect(setting(result, 'httpTokensFile')?.origin).toBe('unset');
+    expect(setting(result, 'oauthIssuer')).toMatchObject({
+      origin: 'environment',
+      shown: { kind: 'issuer', value: oauthIssuer },
+    });
+    expect(setting(result, 'oauthResource')).toMatchObject({
+      origin: 'environment',
+      shown: {
+        kind: 'resource',
+        scheme: 'http',
+        host: '127.0.0.1',
+        port: '8765',
+      },
+    });
+    expect(setting(result, 'oauthAlgorithms')).toMatchObject({
+      origin: 'default',
+      shown: { kind: 'list', values: ['ES256', 'EdDSA'] },
+    });
+    expect(setting(result, 'oauthAllowJwtType')).toMatchObject({
+      origin: 'default',
+      shown: { kind: 'boolean', value: false },
+    });
+    expect(setting(result, 'oauthScopeWrite')).toMatchObject({
+      origin: 'default',
+      shown: { kind: 'choice', value: 'ecclium:write' },
+    });
+  });
+
+  it('starts over HTTP with the file of the tokens and the OAuth mode together', () => {
+    const result = load({ ...valid(), ...oauthPair }, 'http');
+    expect(problems(result)).toEqual([]);
+    if (!result.ok) throw new Error('not loaded');
+    expect(result.config.httpTokensFile).toBe(httpTokensPath);
+    expect(result.config.oauth?.issuer).toBe(oauthIssuer);
+  });
+
+  it('takes every value of the mode as given', () => {
+    const result = load(
+      {
+        ...valid(),
+        ECCLIUM_OAUTH_ISSUER: `${oauthIssuer}/`,
+        ECCLIUM_OAUTH_RESOURCE: 'https://mcp.example.org:8443/mcp',
+        ECCLIUM_ALLOWED_HOSTS: 'mcp.example.org:8443',
+        ECCLIUM_OAUTH_ALGORITHMS: 'RS256,ES256',
+        ECCLIUM_OAUTH_ALLOW_JWT_TYP: 'true',
+        ECCLIUM_OAUTH_SCOPE_READ: 'mcp.read',
+        ECCLIUM_OAUTH_SCOPE_WRITE: 'mcp.write',
+      },
+      'http',
+    );
+    expect(problems(result)).toEqual([]);
+    if (!result.ok) throw new Error('not loaded');
+    expect(result.config.oauth).toEqual({
+      issuer: `${oauthIssuer}/`,
+      issuerOrigin: 'https://login.example.org',
+      resource: 'https://mcp.example.org:8443/mcp',
+      algorithms: ['RS256', 'ES256'],
+      allowJwtType: true,
+      scopes: { read: 'mcp.read', write: 'mcp.write' },
+    });
+    expect(setting(result, 'oauthResource')?.shown).toEqual({
+      kind: 'resource',
+      scheme: 'https',
+      host: 'mcp.example.org',
+      port: '8443',
+    });
+  });
+
+  it('has no OAuth mode over stdio and checks only the form there', () => {
+    const paired = load({ ...valid(), ...oauthPair });
+    expect(problems(paired)).toEqual([]);
+    expect(paired.ok && paired.config.oauth).toBeUndefined();
+    // Without the issuer the others are only checked for their form.
+    const alone = load({
+      ...valid(),
+      ...oauthValues,
+      ECCLIUM_OAUTH_ISSUER: undefined,
+      ECCLIUM_OAUTH_SCOPE_WRITE: 'ecclium:read',
+    });
+    expect(problems(alone)).toEqual([]);
+    expect(setting(alone, 'oauthResource')?.origin).toBe('environment');
+    expect(
+      problems(load({ ...valid(), ECCLIUM_OAUTH_ALGORITHMS: 'HS256' })),
+    ).toEqual([['oauth_algorithms_invalid', 'ECCLIUM_OAUTH_ALGORITHMS']]);
+  });
+
+  it('refuses every variable of the mode for the runner', () => {
+    for (const name of oauthNames) {
+      const result = asRunner({ extra: { [name]: oauthValues[name] } });
+      expect(problems(result), name).toEqual([['runner_stdio_only', name]]);
+    }
+  });
+
+  it('refuses each other value of the mode without the issuer over HTTP', () => {
+    const result = load(
+      { ...valid(), ...oauthValues, ECCLIUM_OAUTH_ISSUER: undefined },
+      'http',
+    );
+    expect(problems(result)).toEqual(
+      oauthNames.slice(1).map((name) => ['oauth_issuer_required', name]),
+    );
+    expect(setting(result, 'oauthIssuer')?.origin).toBe('unset');
+    expect(setting(result, 'oauthResource')?.origin).toBe('environment');
+    // Without any of them the tokens file alone holds, as before.
+    expect(problems(load(valid(), 'http'))).toEqual([]);
+  });
+
+  it('needs the address with the issuer over HTTP', () => {
+    const result = load(
+      { ...valid(), ECCLIUM_OAUTH_ISSUER: oauthIssuer },
+      'http',
+    );
+    expect(problems(result)).toEqual([
+      ['oauth_resource_required', 'ECCLIUM_OAUTH_RESOURCE'],
+    ]);
+    expect(setting(result, 'oauthResource')?.origin).toBe('missing');
+    expect(setting(load(valid(), 'http'), 'oauthResource')?.origin).toBe(
+      'unset',
+    );
+  });
+
+  it('needs neither the file of the tokens nor reports it while the issuer is refused', () => {
+    const result = load(
+      {
+        ...valid(),
+        ECCLIUM_HTTP_TOKENS_FILE: undefined,
+        ECCLIUM_OAUTH_ISSUER: 'https://login.example.org/realms/a?b',
+        ECCLIUM_OAUTH_RESOURCE: loopbackResource,
+      },
+      'http',
+    );
+    expect(problems(result)).toEqual([
+      ['oauth_issuer_invalid', 'ECCLIUM_OAUTH_ISSUER'],
+    ]);
+    expect(result.ok).toBe(false);
+    expect(setting(result, 'httpTokensFile')?.origin).toBe('unset');
+  });
+
+  it('takes only an address whose host and port the server takes in Host', () => {
+    const hostCase = (extra: Environment) =>
+      codes(
+        load(
+          { ...valid(), ECCLIUM_OAUTH_ISSUER: oauthIssuer, ...extra },
+          'http',
+        ),
+      );
+    const notAllowed = ['oauth_resource_host_not_allowed'];
+    expect(
+      hostCase({ ECCLIUM_OAUTH_RESOURCE: 'http://localhost:8765/mcp' }),
+    ).toEqual([]);
+    expect(
+      hostCase({ ECCLIUM_OAUTH_RESOURCE: 'http://127.0.0.1:9000/mcp' }),
+    ).toEqual(notAllowed);
+    expect(
+      hostCase({
+        ECCLIUM_OAUTH_RESOURCE: 'http://127.0.0.1:9000/mcp',
+        ECCLIUM_HTTP_PORT: '9000',
+      }),
+    ).toEqual([]);
+    expect(
+      hostCase({ ECCLIUM_OAUTH_RESOURCE: 'https://mcp.example.org/mcp' }),
+    ).toEqual(notAllowed);
+    expect(
+      hostCase({
+        ECCLIUM_OAUTH_RESOURCE: 'https://mcp.example.org/mcp',
+        ECCLIUM_ALLOWED_HOSTS: 'mcp.example.org',
+      }),
+    ).toEqual([]);
+    expect(
+      hostCase({
+        ECCLIUM_OAUTH_RESOURCE: 'https://mcp.example.org/mcp',
+        ECCLIUM_ALLOWED_HOSTS: 'mcp.example.org:8443',
+      }),
+    ).toEqual(notAllowed);
+    expect(
+      hostCase({
+        ECCLIUM_OAUTH_RESOURCE: 'http://127.0.0.1:8765/mcp',
+        ECCLIUM_ALLOWED_HOSTS: 'mcp.example.org',
+      }),
+    ).toEqual(notAllowed);
+    // A list or a port that is refused reports only its own problem.
+    expect(
+      hostCase({
+        ECCLIUM_OAUTH_RESOURCE: 'https://mcp.example.org/mcp',
+        ECCLIUM_ALLOWED_HOSTS: '127.1',
+      }),
+    ).toEqual(['allowed_hosts_invalid']);
+    expect(
+      hostCase({
+        ECCLIUM_OAUTH_RESOURCE: 'https://mcp.example.org/mcp',
+        ECCLIUM_HTTP_PORT: '0',
+      }),
+    ).toEqual(['http_port_invalid']);
+  });
+
+  it('refuses two equal scopes over HTTP', () => {
+    const result = load(
+      {
+        ...valid(),
+        ...oauthPair,
+        ECCLIUM_OAUTH_SCOPE_READ: 'mcp',
+        ECCLIUM_OAUTH_SCOPE_WRITE: 'mcp',
+      },
+      'http',
+    );
+    expect(problems(result)).toEqual([
+      ['oauth_scopes_same', 'ECCLIUM_OAUTH_SCOPE_WRITE'],
+    ]);
+  });
+
+  it('refuses a value of each kind that has another form, and names none', () => {
+    const marker = 'zz-marker-zz';
+    const result = load(
+      {
+        ...valid(),
+        ECCLIUM_OAUTH_ISSUER: `http://${marker}.example.org`,
+        ECCLIUM_OAUTH_RESOURCE: `https://${marker}.example.org/mcp/`,
+        ECCLIUM_OAUTH_ALGORITHMS: `ES256,${marker}`,
+        ECCLIUM_OAUTH_ALLOW_JWT_TYP: 'yes',
+        ECCLIUM_OAUTH_SCOPE_READ: `${marker} read`,
+        ECCLIUM_OAUTH_SCOPE_WRITE: `${marker}"`,
+      },
+      'http',
+    );
+    expect(problems(result)).toEqual([
+      ['oauth_issuer_invalid', 'ECCLIUM_OAUTH_ISSUER'],
+      ['oauth_resource_invalid', 'ECCLIUM_OAUTH_RESOURCE'],
+      ['oauth_algorithms_invalid', 'ECCLIUM_OAUTH_ALGORITHMS'],
+      ['invalid_choice', 'ECCLIUM_OAUTH_ALLOW_JWT_TYP'],
+      ['oauth_scope_invalid', 'ECCLIUM_OAUTH_SCOPE_READ'],
+      ['oauth_scope_invalid', 'ECCLIUM_OAUTH_SCOPE_WRITE'],
+    ]);
+    expect(JSON.stringify(result.report)).not.toContain(marker);
+    for (const name of oauthNames) {
+      expect(
+        result.report.settings.find((entry) => entry.variable === name)?.origin,
+        name,
+      ).toBe('invalid');
+    }
+  });
+
+  it('refuses an empty value and one over the longest length', () => {
+    // An issuer that is set, even empty, asks for the address as well.
+    expect(
+      problems(load({ ...valid(), ECCLIUM_OAUTH_ISSUER: '' }, 'http')),
+    ).toEqual([
+      ['empty_value', 'ECCLIUM_OAUTH_ISSUER'],
+      ['oauth_resource_required', 'ECCLIUM_OAUTH_RESOURCE'],
+    ]);
+    expect(
+      codes(load({ ...valid(), ECCLIUM_OAUTH_SCOPE_READ: 'a'.repeat(129) })),
+    ).toEqual(['value_too_long']);
+    expect(
+      codes(load({ ...valid(), ECCLIUM_OAUTH_SCOPE_READ: 'a'.repeat(128) })),
+    ).toEqual([]);
   });
 });

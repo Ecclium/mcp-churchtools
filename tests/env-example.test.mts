@@ -36,7 +36,11 @@ import { environmentSchema } from '../packages/core/src/config/variables.ts';
 // default because without one there are no metrics, and its list of
 // hosts, whose entries name the installation too (ADR 0073). The zone
 // of the texts has no default either: a copied zone that is not the one of
-// the installation would refuse the wrong times as whole days.
+// the installation would refuse the wrong times as whole days. The
+// variables of the OAuth mode stand only in comments as well, although
+// four of them have defaults: without the issuer, which names the
+// sign-in service of the installation, each of them stops a start over
+// HTTP (ADR 0074).
 
 const commentedOnly: readonly string[] = [
   tokenVariableName,
@@ -62,6 +66,12 @@ const commentedOnly: readonly string[] = [
   'ECCLIUM_TRUSTED_PROXIES',
   'ECCLIUM_HTTP_METRICS_PORT',
   'ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS',
+  'ECCLIUM_OAUTH_ISSUER',
+  'ECCLIUM_OAUTH_RESOURCE',
+  'ECCLIUM_OAUTH_ALGORITHMS',
+  'ECCLIUM_OAUTH_ALLOW_JWT_TYP',
+  'ECCLIUM_OAUTH_SCOPE_READ',
+  'ECCLIUM_OAUTH_SCOPE_WRITE',
 ];
 
 const text = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
@@ -149,7 +159,10 @@ describe('.env.example', () => {
 
   it('gives the defaults of the table and the placeholder address', () => {
     for (const variable of variables) {
-      if (variable.defaultValue !== undefined) {
+      if (
+        variable.defaultValue !== undefined &&
+        !commentedOnly.includes(variable.name)
+      ) {
         expect(values[variable.name], variable.name).toBe(
           variable.defaultValue,
         );

@@ -198,6 +198,14 @@ const metricsAllowedHosts = quote('ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS');
 // Without a port of the metrics the server offers none (ADR 0073).
 const noMetrics =
   'oder entfernen Sie die Variable, dann bietet der Server keine Metriken an.';
+// The OAuth mode of the server over HTTP (ADR 0074).
+const oauthIssuer = quote('ECCLIUM_OAUTH_ISSUER');
+const oauthResource = quote('ECCLIUM_OAUTH_RESOURCE');
+const oauthAlgorithms = quote('ECCLIUM_OAUTH_ALGORITHMS');
+const oauthScopeRead = quote('ECCLIUM_OAUTH_SCOPE_READ');
+const oauthScopeWrite = quote('ECCLIUM_OAUTH_SCOPE_WRITE');
+const exampleIssuer = '‹https://login.example.org/realms/ecclium›';
+const exampleResource = '‹https://mcp.example.org/mcp›';
 const egressProxy = quote('ECCLIUM_EGRESS_PROXY');
 const egress = quote('ECCLIUM_EGRESS');
 const allowLan = quote('ECCLIUM_EGRESS_ALLOW_LAN');
@@ -738,6 +746,62 @@ const problems: Readonly<
       `${name} nennt denselben Port, an dem der Server über HTTP MCP anbietet.`,
       'MCP und Metriken brauchen je einen eigenen Port: MCP antwortet nur mit einem Bearer-Token, die Metriken antworten ohne Anmeldung, und ein Port lässt sich nur einmal belegen.',
       `Wählen Sie für ${name} einen anderen Port als den des Servers aus ${httpPort}, ${noMetrics}`,
+    ),
+  // The OAuth mode of the server over HTTP (ADR 0074). The report names
+  // the variable, never its value.
+  oauth_issuer_invalid: (name = oauthIssuer) =>
+    message(
+      `Der Wert in ${name} ist kein Aussteller, den Ecclium annimmt.`,
+      'Der Aussteller beginnt mit ‹https://› und nennt einen Namen mit Punkt, keine IP-Adresse und nicht ‹localhost›, allenfalls einen Port und einen Pfad ohne Query, Fragment und kodierte Zeichen, alles in seiner eindeutigen Form. Der Server vergleicht ihn Zeichen für Zeichen mit dem Aussteller jedes Tokens.',
+      `Setzen Sie ${name} genau auf den Wert ‹issuer› aus den Metadaten Ihres Anmeldediensts, bei Keycloak etwa ${exampleIssuer}.`,
+    ),
+  oauth_resource_invalid: (name = oauthResource) =>
+    message(
+      `Der Wert in ${name} ist keine Adresse des Servers, die Ecclium annimmt.`,
+      'Die Adresse besteht genau aus ‹https://›, dem Host mit oder ohne Port und ‹/mcp›, in Kleinbuchstaben, ohne den Port 443 und ohne Schrägstrich am Ende. Mit ‹http://› gilt sie nur für ‹localhost›, ‹127.0.0.1› und ‹[::1]›. Jedes Token muss genau diese Adresse als Audience nennen.',
+      `Setzen Sie ${name} auf die Adresse, die Sie im Connector des Clients eintragen, etwa ${exampleResource}.`,
+    ),
+  oauth_algorithms_invalid: (name = oauthAlgorithms) =>
+    message(
+      `Die Liste in ${name} ist keine gültige Liste von Algorithmen.`,
+      'Erlaubt sind nur die Algorithmen mit öffentlichem Schlüssel, die ‹docs/configuration.md› nennt, etwa ‹ES256›, ‹EdDSA› und ‹RS256›, jeder höchstens einmal und mit Komma ohne Leerzeichen getrennt. Einen Algorithmus mit gemeinsamem Geheimnis wie ‹HS256› und ‹none› nimmt der Server nie an.',
+      'Nennen Sie die Algorithmen, mit denen Ihr Anmeldedienst signiert, etwa ‹ES256› oder ‹RS256›, oder entfernen Sie die Variable, dann gilt ‹ES256,EdDSA›.',
+    ),
+  oauth_scope_invalid: (name = oauthScopeRead) =>
+    message(
+      `Der Wert in ${name} ist kein Name eines Scopes.`,
+      'Ein Scope hat 1 bis 128 Zeichen aus ASCII ohne Leerzeichen, Anführungszeichen und Backslash, wie es OAuth 2.0 festlegt. Der Server sucht ihn im Claim ‹scope› jedes Tokens.',
+      `Setzen Sie den Namen, den Ihr Anmeldedienst vergibt, etwa ‹ecclium:read› für ${oauthScopeRead} und ‹ecclium:write› für ${oauthScopeWrite}, oder entfernen Sie die Variable für diese Voreinstellung.`,
+    ),
+  oauth_scopes_same: (name = oauthScopeWrite) =>
+    message(
+      `${oauthScopeRead} und ${name} nennen denselben Scope.`,
+      'Der Scope zum Schreiben schaltet die Schreib-Tools frei. Mit demselben Namen dürfte jedes Token schreiben, das nur lesen soll.',
+      'Geben Sie den beiden Variablen verschiedene Namen, etwa ‹ecclium:read› und ‹ecclium:write›.',
+    ),
+  oauth_issuer_required: (name = oauthResource) =>
+    message(
+      `${name} ist gesetzt, aber ${oauthIssuer} nicht.`,
+      'Erst der Aussteller schaltet den OAuth-Modus ein. Ohne ihn bliebe diese Einstellung ohne Wirkung, und Ecclium lässt keine Einstellung unbemerkt wirkungslos.',
+      `Setzen Sie ${oauthIssuer} und ${oauthResource}, wenn sich Clients über einen Anmeldedienst anmelden sollen, sonst entfernen Sie ${name}.`,
+    ),
+  oauth_resource_required: (name = oauthResource) =>
+    message(
+      `${oauthIssuer} ist gesetzt, aber ${name} nicht.`,
+      'Der Server nimmt nur Tokens an, deren Audience genau seine Adresse nennt, damit ein Token für einen anderen Dienst bei ihm nichts öffnet.',
+      `Setzen Sie ${name} auf die Adresse, die Sie im Connector des Clients eintragen, etwa ${exampleResource}.`,
+    ),
+  oauth_resource_host_not_allowed: (name = oauthResource) =>
+    message(
+      `Host und Port der Adresse in ${name} nimmt der Server über HTTP nicht an.`,
+      `Der Server antwortet nur auf Anfragen, deren Kopfzeile ‹Host› genau einem Eintrag in ${allowedHosts} gleicht, ohne die Liste nur ‹localhost›, ‹127.0.0.1› und ‹[::1]› mit dem Port aus ${httpPort}. Ein Client, der sich unter dieser Adresse verbindet, erhielte 403.`,
+      `Nehmen Sie den Host der Adresse genau so in ${allowedHosts} auf, mit dem Port, wenn die Adresse einen nennt, oder korrigieren Sie die Adresse.`,
+    ),
+  http_sign_in_required: (name = httpTokensFile) =>
+    message(
+      `Weder ${name} noch ${oauthIssuer} ist gesetzt.`,
+      'Ohne Anmeldung gibt es keinen Server über HTTP. Clients melden sich mit einem Bearer-Token aus dieser Datei an, im OAuth-Modus mit einem JWT eines Anmeldediensts, oder auf beide Arten.',
+      `Setzen Sie ${name} auf den absoluten Pfad der Datei der Tokens, etwa ‹/config/http-tokens.yaml›, die ‹ecclium token create› anlegt, oder ${oauthIssuer} und ${oauthResource} für den OAuth-Modus.`,
     ),
   // The proxy of outbound connections and the switch for a runner without
   // one (ADR 0035).

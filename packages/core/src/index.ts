@@ -33,6 +33,7 @@ export {
   defaultHttpRequestsPerMinute,
   defaultStdioSubject,
   type EccliumConfig,
+  type OAuthSettings,
   environmentProxyVariableNames,
   formatIpAddress,
   failedSignInsPerMinuteRange,

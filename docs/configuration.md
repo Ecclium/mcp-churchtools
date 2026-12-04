@@ -48,6 +48,12 @@ Die Spalte «Server nur über stdio» sagt, ob der Server die Variable nur im Be
 | `ECCLIUM_HTTP_METRICS_PORT` | ganze Zahl von 1 bis 65'535 | keine | nein | nein | nein |
 | `ECCLIUM_HTTP_METRICS_ADDRESS` | IP-Adresse wie `127.0.0.1` oder `::1` | `127.0.0.1` | nein | nein | nein |
 | `ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS` | Liste aus Hosts mit oder ohne Port wie `mcp.example.org:8443`, mit Komma getrennt | keine | nein | nein | nein |
+| `ECCLIUM_OAUTH_ISSUER` | Adresse mit `https` wie `https://login.example.org/realms/ecclium` | keine | nein | nein | nein |
+| `ECCLIUM_OAUTH_RESOURCE` | Adresse wie `https://mcp.example.org/mcp` | keine | nein | nein | nein |
+| `ECCLIUM_OAUTH_ALGORITHMS` | Liste aus `ES256`, `ES384`, `ES512`, `EdDSA`, `Ed25519`, `RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, mit Komma getrennt | `ES256,EdDSA` | nein | nein | nein |
+| `ECCLIUM_OAUTH_ALLOW_JWT_TYP` | `true`, `false` | `false` | nein | nein | nein |
+| `ECCLIUM_OAUTH_SCOPE_READ` | Name eines Scopes mit höchstens 128 Zeichen | `ecclium:read` | nein | nein | nein |
+| `ECCLIUM_OAUTH_SCOPE_WRITE` | Name eines Scopes mit höchstens 128 Zeichen | `ecclium:write` | nein | nein | nein |
 | `ECCLIUM_STDIO_SUBJECT` | Bezeichnung mit höchstens 32 Zeichen | `local-stdio` | nein | ja | nein |
 | `ECCLIUM_LOG_LEVEL` | `debug`, `info`, `warn`, `error` | `info` | nein | nein | ja |
 
@@ -165,7 +171,7 @@ Ziele im lokalen Netz für die Grenze im Netz des Runners, als Liste aus höchst
 
 ## `ECCLIUM_HTTP_TOKENS_FILE`
 
-Absoluter Pfad der Datei mit den Bearer-Tokens, mit denen sich Clients am Server über HTTP anmelden, etwa `/config/http-tokens.yaml`. Die Datei hält je Token nur seinen Namen, den SHA-256 des Tokens, die Scopes `read` oder `read` und `write` und die Tage, an denen es entstand und zuletzt gilt, nie das Token selbst. `ecclium token create`, `rotate` und `revoke` schreiben sie und legen sie mit den Rechten 600 an, `ecclium token list` zeigt, was darin steht. Die Datei muss dem Benutzer gehören, unter dem Ecclium läuft, und Gruppe und andere Benutzer dürfen sie nicht ändern, weil darin steht, wer den Server benutzen darf. Pflicht für `ecclium serve-http`, für den Runner nicht erlaubt.
+Absoluter Pfad der Datei mit den Bearer-Tokens, mit denen sich Clients am Server über HTTP anmelden, etwa `/config/http-tokens.yaml`. Die Datei hält je Token nur seinen Namen, den SHA-256 des Tokens, die Scopes `read` oder `read` und `write` und die Tage, an denen es entstand und zuletzt gilt, nie das Token selbst. `ecclium token create`, `rotate` und `revoke` schreiben sie und legen sie mit den Rechten 600 an, `ecclium token list` zeigt, was darin steht. Die Datei muss dem Benutzer gehören, unter dem Ecclium läuft, und Gruppe und andere Benutzer dürfen sie nicht ändern, weil darin steht, wer den Server benutzen darf. Pflicht für `ecclium serve-http`, ausser im OAuth-Modus mit `ECCLIUM_OAUTH_ISSUER`; mit beiden gelten Bearer-Tokens und JWT zugleich. Für den Runner nicht erlaubt.
 
 ## `ECCLIUM_HTTP_ADDRESS`
 
@@ -189,7 +195,7 @@ Wie viele Anfragen `ecclium serve-http` je Token und Minute annimmt ([ADR 0073](
 
 ## `ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE`
 
-Wie viele gescheiterte Anmeldungen `ecclium serve-http` je Adresse eines Clients und Minute mit 401 beantwortet ([ADR 0073](adr/0073-betrieb-ueber-http.md)). Jeder weitere Fehlversuch im selben Fenster von 60 Sekunden erhält 429 mit `Retry-After`; ein gültiges Token geht auch dann durch. Eine Anfrage ohne Token oder mit einem anderen Schema als `Bearer` zählt nicht, ebenso wenig eine Abweisung, weil die Datei der Tokens fehlt oder ungültig ist oder die Prüfung scheiterte. Eine IPv6-Adresse zählt mit ihrem ganzen `/64`. Kein Wert schaltet die Grenze ab. Für den Runner nicht erlaubt.
+Wie viele gescheiterte Anmeldungen `ecclium serve-http` je Adresse eines Clients und Minute mit 401 beantwortet ([ADR 0073](adr/0073-betrieb-ueber-http.md)). Jeder weitere Fehlversuch im selben Fenster von 60 Sekunden erhält 429 mit `Retry-After`; ein gültiges Token geht auch dann durch. Eine Anfrage ohne Token oder mit einem anderen Schema als `Bearer` zählt nicht, ebenso wenig ein JWT, das nur abgelaufen ist, und eine Abweisung, weil die Datei der Tokens fehlt oder ungültig ist, die Schlüssel des Anmeldediensts fehlen oder die Prüfung scheiterte. Eine IPv6-Adresse zählt mit ihrem ganzen `/64`. Kein Wert schaltet die Grenze ab. Für den Runner nicht erlaubt.
 
 ## `ECCLIUM_HTTP_METRICS_PORT`
 
@@ -202,6 +208,30 @@ Die Adresse, an die der Port aus `ECCLIUM_HTTP_METRICS_PORT` bindet, als ausgesc
 ## `ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS`
 
 Die Hosts, unter denen eine Überwachung wie Prometheus den Port aus `ECCLIUM_HTTP_METRICS_PORT` erreicht, als Liste mit Komma in derselben Form wie `ECCLIUM_ALLOWED_HOSTS`, etwa der Name des Containers in einem Netz von Docker mit seinem Port wie `ecclium:9464`. Der Port der Metriken vergleicht die Kopfzeile `Host` jeder Anfrage genau mit diesen Einträgen und weist eine Anfrage mit `Origin` immer ab. Pflicht mit einer Adresse ausserhalb von Loopback in `ECCLIUM_HTTP_METRICS_ADDRESS`. Ohne `ECCLIUM_HTTP_METRICS_PORT` wirkt die Variable nicht, ihre Form prüft jeder Start trotzdem. Für den Runner nicht erlaubt. Nicht gesetzt: nur `localhost`, `127.0.0.1` und `[::1]` mit dem Port der Metriken.
+
+## `ECCLIUM_OAUTH_ISSUER`
+
+Der Aussteller des Anmeldediensts im OAuth-Modus von `ecclium serve-http`, genau so, wie ihn der Dienst in seinen Metadaten unter `issuer` nennt, etwa `https://login.example.org/realms/ecclium` ([ADR 0074](adr/0074-bearer-tokens-und-oauth-pruefung.md), `docs/betrieb/http.md`). Gesetzt schaltet er den OAuth-Modus ein: Beim Start liest der Server die Metadaten und die Schlüssel des Dienstes, danach meldet sich ein Client mit einem JWT dieses Dienstes an. Nur mit `https`, einem Namen mit Punkt, keiner IP-Adresse und nicht `localhost`, ohne Query und Fragment und in seiner eindeutigen Form; ein `/` am Ende gehört dazu, wenn der Dienst es setzt. Der Server muss den Dienst unter diesem Namen erreichen, auch die Adresse seiner Schlüssel. Zusammen mit `ECCLIUM_HTTP_TOKENS_FILE` gelten beide Wege der Anmeldung. Pflicht zusammen mit `ECCLIUM_OAUTH_RESOURCE`. Für den Runner nicht erlaubt. Nicht gesetzt: kein OAuth-Modus.
+
+## `ECCLIUM_OAUTH_RESOURCE`
+
+Die Adresse des Servers im OAuth-Modus, genau so, wie sie im Connector des Clients steht, etwa `https://mcp.example.org/mcp`. Jedes JWT muss sie in `aud` nennen, Zeichen für Zeichen, damit ein Token für einen anderen Dienst bei diesem Server nichts öffnet. Nur `https`, der Host mit oder ohne Port und `/mcp`, in Kleinbuchstaben, ohne den Port 443 und ohne Schrägstrich am Ende; `http` nur für `localhost`, `127.0.0.1` und `[::1]`. Host und Port müssen genau einem Eintrag in `ECCLIUM_ALLOWED_HOSTS` gleichen, ohne die Liste einem Namen von Loopback mit dem Port aus `ECCLIUM_HTTP_PORT`, sonst bricht der Start ab. Pflicht mit `ECCLIUM_OAUTH_ISSUER`, ohne ihn nicht erlaubt. Für den Runner nicht erlaubt.
+
+## `ECCLIUM_OAUTH_ALGORITHMS`
+
+Die Algorithmen, mit denen ein JWT im OAuth-Modus signiert sein darf, als Liste mit Komma ohne Leerzeichen, etwa `ES256,RS256`. Nur Algorithmen mit öffentlichem Schlüssel: `none` und Algorithmen mit gemeinsamem Geheimnis wie `HS256` nimmt der Server nie an, und der Algorithmus im Kopf eines Tokens wählt nie selbst. Keycloak signiert voreingestellt mit `RS256`; setzen Sie dann `RS256`, oder legen Sie im Realm einen Schlüssel für `ES256` an. Nur mit `ECCLIUM_OAUTH_ISSUER`. Für den Runner nicht erlaubt.
+
+## `ECCLIUM_OAUTH_ALLOW_JWT_TYP`
+
+Ob ein JWT im OAuth-Modus statt des Typs `at+jwt` nach RFC 9068 auch den Typ `JWT` tragen darf. Setzen Sie `true` nur, wenn Ihr Anmeldedienst `at+jwt` nicht setzt; Keycloak setzt es nur mit einem Schalter je Client. Nur mit `ECCLIUM_OAUTH_ISSUER`. Für den Runner nicht erlaubt.
+
+## `ECCLIUM_OAUTH_SCOPE_READ`
+
+Der Scope des Anmeldediensts, mit dem ein JWT lesen darf. Der Server sucht ihn im Claim `scope` des Tokens und weist ein Token ohne einen der beiden Scopes ab. Nur mit `ECCLIUM_OAUTH_ISSUER`. Für den Runner nicht erlaubt.
+
+## `ECCLIUM_OAUTH_SCOPE_WRITE`
+
+Der Scope des Anmeldediensts, mit dem ein JWT lesen und schreiben darf, wie ein Bearer-Token mit dem Scope `write`. Er muss sich vom Scope zum Lesen unterscheiden. Vergeben Sie ihn im Anmeldedienst nur Personen, die über Ecclium schreiben sollen. Nur mit `ECCLIUM_OAUTH_ISSUER`. Für den Runner nicht erlaubt.
 
 ## `ECCLIUM_STDIO_SUBJECT`
 
