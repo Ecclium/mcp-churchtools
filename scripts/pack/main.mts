@@ -22,6 +22,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -228,11 +229,16 @@ if (stdioChunk === undefined || mainChunk === undefined) {
 } else {
   problems.push(...stdioProblems(stdioChunk, modules));
 }
-const bundledIndex = readFileSync(join(productDir, 'dist', 'docs-index.json'));
-const builtIndex = readFileSync(
-  join(root, 'packages', 'docs-index', 'dist', 'docs-index.json'),
-);
-if (!bundledIndex.equals(builtIndex)) {
+// A missing docs index is already a problem of the files.
+const bundledIndexPath = join(productDir, 'dist', 'docs-index.json');
+if (
+  existsSync(bundledIndexPath) &&
+  !readFileSync(bundledIndexPath).equals(
+    readFileSync(
+      join(root, 'packages', 'docs-index', 'dist', 'docs-index.json'),
+    ),
+  )
+) {
   problems.push('product: dist/docs-index.json gleicht nicht dem Bau.');
 }
 

@@ -222,7 +222,7 @@ describe('imports of the bundle', () => {
       importProblems(
         bundle({
           'bin.js':
-            'import "./a-1.js"; import "node:fs"; import "fs"; import { z } from "zod"; import "zod/v4"; import "@ecclium/mcp-churchtools-plugin-api";',
+            'import "./a-1.js"; import "node:fs"; import "fs"; import { z } from "zod"; import "zod/v4"; import "node:sqlite"; import "@ecclium/mcp-churchtools-plugin-api";',
           'a-1.js': 'const m = __require("node:util");',
         }),
       ),
@@ -237,6 +237,8 @@ describe('imports of the bundle', () => {
     ['another package by require', '__require("hono");'],
     ['a computed import', 'await import(name);'],
     ['a computed require', 'require(name);'],
+    ['a built-in name without its prefix', 'import "sqlite";'],
+    ['a package that only looks like zod', 'import "zod-extra";'],
     [
       'the sources of the plugin API',
       'import "@ecclium/mcp-churchtools-plugin-api/src";',

@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 import { lstatSync, readdirSync } from 'node:fs';
+import { builtinModules } from 'node:module';
 import { join, posix } from 'node:path';
 
 import {
@@ -15,7 +16,7 @@ import {
 } from '@ecclium/mcp-churchtools-docs-index';
 import { parseAst } from 'rolldown/parseAst';
 
-import { isExternal, pluginApiName } from './bundle.mts';
+import { pluginApiName } from './bundle.mts';
 import { binPath, type Manifest } from './manifest.mts';
 
 /** Which of the two packages a check looks at. */
@@ -266,6 +267,27 @@ export function importSpecifiers(code: string, file: string): Specifiers {
 }
 
 /**
+ * Whether the bundle may load a module by a bare name: a built-in module of
+ * Node.js, zod with its subpaths or the plugin API, the two packages the
+ * product manifest names. This list is kept apart from the one the bundle
+ * is built with, so that a package left outside by mistake fails here.
+ *
+ * @param specifier - The name the code loads.
+ * @returns Whether it may stay outside the bundle.
+ */
+function mayStayOutside(specifier: string): boolean {
+  // Some modules, such as node:sqlite, exist only with the prefix.
+  return (
+    builtinModules.includes(specifier) ||
+    (specifier.startsWith('node:') &&
+      builtinModules.includes(specifier.slice(5))) ||
+    specifier === 'zod' ||
+    specifier.startsWith('zod/') ||
+    specifier === pluginApiName
+  );
+}
+
+/**
  * Checks that every module of the bundle loads only other chunks of the
  * bundle, built-in modules of Node.js, zod and the plugin API, and never a
  * module whose name it computes.
@@ -292,7 +314,7 @@ export function importProblems(
             `product: dist/${file} lädt ein Modul ausserhalb des Bündels.`,
           );
         }
-      } else if (!isExternal(specifier)) {
+      } else if (!mayStayOutside(specifier)) {
         problems.push(
           `product: dist/${file} lädt ${specifier}, das weder in Node.js noch im Bündel liegt.`,
         );
