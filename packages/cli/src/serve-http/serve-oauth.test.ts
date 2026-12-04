@@ -878,6 +878,23 @@ describe('ecclium serve-http in the OAuth mode', () => {
     await session.stop();
   });
 
+  it.each(['http://localhost:8765/mcp', 'http://[::1]:8765/mcp'])(
+    'starts with the address %s on loopback and names it in the metadata',
+    async (address) => {
+      const issuer = createTestIssuer('ES256');
+      const session = start(
+        environmentOf({ ECCLIUM_OAUTH_RESOURCE: address }),
+        serviceWith(issuer.jwks),
+      );
+      const app = await session.bound;
+      const document = (await (
+        await getPath(app, resourcePaths[0] ?? '')
+      ).json()) as Json;
+      expect(document['resource']).toBe(address);
+      await expect(session.stop()).resolves.toBe(exitCodes.terminated);
+    },
+  );
+
   it('counts a refused JWT by its reason with a line in the audit and limits it by address, while one only past its time neither counts nor stands there', async () => {
     const issuer = createTestIssuer('ES256');
     const session = start(environmentOf(), serviceWith(issuer.jwks));

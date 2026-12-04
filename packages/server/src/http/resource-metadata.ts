@@ -13,7 +13,10 @@
  *
  * @packageDocumentation
  */
-import { isOAuthScopeName } from '@ecclium/mcp-churchtools-core';
+import {
+  isOAuthScopeName,
+  parseAllowedHost,
+} from '@ecclium/mcp-churchtools-core';
 
 /**
  * The path of the metadata of the protected resource at the root (RFC 9728,
@@ -62,26 +65,21 @@ export interface OAuthAnswers {
 // The longest issuer the place takes, well above what the loader allows.
 const maxIssuerLength = 1024;
 
-// A host as the grammar of the allowed hosts writes it: labels of small
-// letters, digits and hyphens, or an IPv6 address in brackets, with or
-// without a port. The parser of URLs takes a quote or a comma in a host,
-// which would break the challenge, so the place checks the host itself.
-const hostPattern =
-  /^(?:[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})*|\[[0-9a-f:.]{2,45}\])(?::[0-9]{1,5})?$/;
-
 // Whether the address has the one form the loader gives: scheme, host and
 // the path of MCP, without user, query, fragment or a slash at the end.
 // The parser lowercases the host and drops a default port, so any other
-// spelling differs from the form it builds; with the grammar of the host
-// this keeps a quote, a comma, a backslash and a line break out of the
-// headers.
+// spelling differs from the form it builds. The parser of URLs takes a
+// quote or a comma in a host, which would break the challenge, so the host
+// must also fit the grammar of the allowed hosts, the same the loader
+// checks it with; that keeps a quote, a comma, a backslash and a line
+// break out of the headers.
 const isResource = (value: unknown, mcpPath: string): value is string => {
   if (typeof value !== 'string') return false;
   const url = URL.parse(value);
   return (
     url !== null &&
     (url.protocol === 'https:' || url.protocol === 'http:') &&
-    hostPattern.test(url.host) &&
+    parseAllowedHost(url.host) !== undefined &&
     value === `${url.protocol}//${url.host}${mcpPath}`
   );
 };
