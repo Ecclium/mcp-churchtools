@@ -11,6 +11,7 @@ import {
   failedSignInsPerMinuteRange,
   httpPortRange,
   httpRequestsPerMinuteRange,
+  oauthAlgorithms,
   type RenamedVariable,
   renamedVariables,
   requestsPerMinuteRange,
@@ -62,6 +63,14 @@ const valuesOf = (variable: Variable): string => {
       return `Liste aus Hosts mit oder ohne Port wie ${code('mcp.example.org:8443')}, mit Komma getrennt`;
     case 'ranges':
       return `Liste aus IP-Adressen und Bereichen wie ${code('10.0.0.0/8')}, mit Komma getrennt`;
+    case 'issuer':
+      return `Adresse mit ${code('https')} wie ${code('https://login.example.org/realms/ecclium')}`;
+    case 'resource':
+      return `Adresse wie ${code('https://mcp.example.org/mcp')}`;
+    case 'algorithms':
+      return `Liste aus ${oauthAlgorithms.map(code).join(', ')}, mit Komma getrennt`;
+    case 'scope':
+      return `Name eines Scopes mit höchstens ${String(variable.maxLength)} Zeichen`;
     case 'boolean':
     case 'choice':
       return variable.choices.map(code).join(', ');

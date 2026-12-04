@@ -208,11 +208,83 @@ describe('renderConfigReport', () => {
         'Metriken: Hosts',
         'nur Loopback (‹ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS› ist nicht gesetzt)',
       ),
+      row(
+        'OAuth-Aussteller',
+        'kein OAuth-Modus (‹ECCLIUM_OAUTH_ISSUER› ist nicht gesetzt)',
+      ),
+      row(
+        'OAuth-Adresse',
+        'keine (‹ECCLIUM_OAUTH_RESOURCE› ist nicht gesetzt)',
+      ),
+      row('OAuth-Algorithmen', '‹ES256›, ‹EdDSA› (Voreinstellung)'),
+      row('OAuth-Typ JWT', 'nein (Voreinstellung)'),
+      row('Scope zum Lesen', '‹ecclium:read› (Voreinstellung)'),
+      row('Scope zum Schreiben', '‹ecclium:write› (Voreinstellung)'),
       row('Subjekt über stdio', '‹local-stdio› (Voreinstellung)'),
       row('Stufe des Logs', '‹info› (Voreinstellung)'),
       hostNote,
       valid,
     ]);
+  });
+
+  // The issuer can name the parish with its host and the name of its
+  // realm, the address of the server with its host, so both are masked;
+  // a name of loopback names no machine (ADR 0074).
+  it('masks the issuer and the address of the OAuth mode, and shows them on request', () => {
+    const environment = {
+      ...minimal(),
+      ECCLIUM_OAUTH_ISSUER: 'https://login.example.org/realms/gemeinde',
+      ECCLIUM_OAUTH_RESOURCE: 'https://mcp.example.org:8443/mcp',
+      ECCLIUM_OAUTH_ALGORITHMS: 'RS256',
+      ECCLIUM_OAUTH_ALLOW_JWT_TYP: 'true',
+    };
+    const masked = render(environment);
+    expect(masked).toContain(
+      row('OAuth-Aussteller', '[verborgen] (aus ‹ECCLIUM_OAUTH_ISSUER›)'),
+    );
+    expect(masked).toContain(
+      row(
+        'OAuth-Adresse',
+        'https://[verborgen]:8443/mcp (aus ‹ECCLIUM_OAUTH_RESOURCE›)',
+      ),
+    );
+    expect(masked).toContain(
+      row('OAuth-Algorithmen', '‹RS256› (aus ‹ECCLIUM_OAUTH_ALGORITHMS›)'),
+    );
+    expect(masked).toContain(
+      row('OAuth-Typ JWT', 'ja (aus ‹ECCLIUM_OAUTH_ALLOW_JWT_TYP›)'),
+    );
+    expect(masked).toContain(
+      'Verborgen sind der Host und der Aussteller des OAuth-Modus, damit Sie die Ausgabe ohne Bearbeitung weitergeben können. Mit ‹--show-values› zeigt der Befehl beide.',
+    );
+    const text = masked.join('\n');
+    expect(text).not.toContain('example.org');
+    expect(text).not.toContain('gemeinde');
+    const shown = render(environment, true);
+    expect(shown).toContain(
+      row(
+        'OAuth-Aussteller',
+        '‹https://login.example.org/realms/gemeinde› (aus ‹ECCLIUM_OAUTH_ISSUER›)',
+      ),
+    );
+    expect(shown).toContain(
+      row(
+        'OAuth-Adresse',
+        '‹https://mcp.example.org:8443/mcp› (aus ‹ECCLIUM_OAUTH_RESOURCE›)',
+      ),
+    );
+    // An address of loopback stays visible.
+    expect(
+      render({
+        ...minimal(),
+        ECCLIUM_OAUTH_RESOURCE: 'http://127.0.0.1:8765/mcp',
+      }),
+    ).toContain(
+      row(
+        'OAuth-Adresse',
+        '‹http://127.0.0.1:8765/mcp› (aus ‹ECCLIUM_OAUTH_RESOURCE›)',
+      ),
+    );
   });
 
   it('masks the folder of state unless asked to show it', () => {
@@ -1389,7 +1461,7 @@ describe('the settings of the server over HTTP in the report', () => {
       ),
     );
     expect(masked.join('\n')).not.toContain('10.0.0.2');
-    expect(masked.join('\n')).not.toContain('ecclium:');
+    expect(masked.join('\n')).not.toContain('ecclium:9464');
     expect(masked).toContain(hostNote);
     const shown = render(environment, true);
     expect(shown).toContain(

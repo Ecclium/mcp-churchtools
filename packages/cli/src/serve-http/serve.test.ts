@@ -622,9 +622,9 @@ describe('ecclium serve-http', () => {
       'ECCLIUM_STATE_DIR',
     ],
     [
-      'without the file of the tokens',
+      'without the file of the tokens and without the OAuth mode',
       { ECCLIUM_HTTP_TOKENS_FILE: undefined },
-      'http_tokens_file_required',
+      'http_sign_in_required',
       'ECCLIUM_HTTP_TOKENS_FILE',
     ],
     [

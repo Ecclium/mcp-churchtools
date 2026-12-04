@@ -21,10 +21,16 @@ import {
   parseChurchToolsOrigin,
   parseEgressProxy,
   parseModelEndpoint,
+  parseOAuthIssuer,
   Secret,
 } from '../http/index.js';
 import type { KeyMaterial } from '../keys/index.js';
 import type { LogLevel } from '../logger/index.js';
+import {
+  defaultOAuthAlgorithms,
+  type OAuthAlgorithm,
+  type OAuthScopeNames,
+} from '../oauth/index.js';
 import { defaultPolicy } from '../policy/check.js';
 import { type PolicyFileSystem, readPolicyFile } from '../policy/file.js';
 import type { Policy } from '../policy/schema.js';
@@ -40,6 +46,11 @@ import {
 } from './allowed-hosts.js';
 import type { ConfigProblemCode, ConfigWarningCode } from './codes.js';
 import { readMarkerKeyFile } from './marker-key-file.js';
+import {
+  oauthResourceHostAllowed,
+  parseOAuthResource,
+  readOAuthAlgorithmList,
+} from './oauth.js';
 import { readPingUrlFile } from './ping-url-file.js';
 import { readPseudonymKeyFile } from './pseudonym-key-file.js';
 import {
@@ -337,8 +348,37 @@ export interface EccliumConfig {
    * (ADR 0073). Without a port of the metrics it is unused.
    */
   readonly metricsAllowedHosts: readonly AllowedHost[] | undefined;
+  /**
+   * The OAuth mode of the server over HTTP, or undefined when it is off
+   * (ADR 0074). Only a start over HTTP sets it, and only with the issuer
+   * and the address of the server; every other start checks the form of
+   * its variables alone.
+   */
+  readonly oauth: OAuthSettings | undefined;
   readonly stdioSubject: string;
   readonly logLevel: LogLevel;
+}
+
+/** The OAuth mode of the server over HTTP, as the loader checked it. */
+export interface OAuthSettings {
+  /**
+   * The issuer from `ECCLIUM_OAUTH_ISSUER`, as written, which `iss` and the
+   * `issuer` of the metadata must equal byte by byte.
+   */
+  readonly issuer: string;
+  /** The origin of the issuer, where the metadata are read. */
+  readonly issuerOrigin: string;
+  /**
+   * The address of the server from `ECCLIUM_OAUTH_RESOURCE`, which `aud`
+   * of every token must name exactly.
+   */
+  readonly resource: string;
+  /** The algorithms a token may be signed with, in the order given. */
+  readonly algorithms: readonly OAuthAlgorithm[];
+  /** Whether a token with the type `JWT` passes besides `at+jwt`. */
+  readonly allowJwtType: boolean;
+  /** The names of the scopes of the sign-in service for read and write. */
+  readonly scopes: OAuthScopeNames;
 }
 
 /** A setting of the configuration, as the report lists it. */
@@ -380,6 +420,12 @@ export type SettingKey =
   | 'httpMetricsPort'
   | 'httpMetricsAddress'
   | 'metricsAllowedHosts'
+  | 'oauthIssuer'
+  | 'oauthResource'
+  | 'oauthAlgorithms'
+  | 'oauthAllowJwtType'
+  | 'oauthScopeRead'
+  | 'oauthScopeWrite'
   | 'stdioSubject'
   | 'logLevel';
 
@@ -424,6 +470,19 @@ export type ShownValue =
    * canonical form of the grammar.
    */
   | { readonly kind: 'ranges'; readonly values: readonly string[] }
+  /** The issuer of the OAuth mode, as checked, with its path. */
+  | { readonly kind: 'issuer'; readonly value: string }
+  /**
+   * The address of the server in the OAuth mode, whose path is always
+   * `/mcp`: its scheme, its host in lower case, an IPv6 address in
+   * brackets, and its port, or empty for none.
+   */
+  | {
+      readonly kind: 'resource';
+      readonly scheme: 'https' | 'http';
+      readonly host: string;
+      readonly port: string;
+    }
   | { readonly kind: 'hidden' }
   | { readonly kind: 'none' };
 
@@ -2276,16 +2335,19 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   }
 
   // The file of the bearer tokens (ADR 0074): only the form of its path
-  // here. The runner refuses the variable through its row.
+  // here. The runner refuses the variable through its row. Over HTTP the
+  // issuer of the OAuth mode is the other way to sign in, so with it the
+  // file may stay unset.
   const httpTokensName = 'ECCLIUM_HTTP_TOKENS_FILE';
   const httpTokensRead = read(row(httpTokensName));
+  const oauthIssuerGiven = given.has('ECCLIUM_OAUTH_ISSUER');
   let httpTokensFile: string | undefined;
   let httpTokensValid = true;
   if (httpTokensRead.state === 'unset') {
     setting(
       'httpTokensFile',
       httpTokensName,
-      transport === 'http' ? 'missing' : 'unset',
+      transport === 'http' && !oauthIssuerGiven ? 'missing' : 'unset',
       shownNone,
     );
   } else if (
@@ -2307,10 +2369,15 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     setting('httpTokensFile', httpTokensName, 'invalid', shownNone);
   }
 
-  // The server over HTTP needs the file of its tokens: there is no way in
-  // without a sign-in (ADR 0037). `ecclium token` reports it alike.
-  if (transport === 'http' && httpTokensRead.state === 'unset') {
-    report('http_tokens_file_required', httpTokensName);
+  // The server over HTTP needs the file of its tokens or the OAuth mode:
+  // there is no way in without a sign-in (ADR 0037, ADR 0074). An issuer
+  // that is set but refused reports its own problem.
+  if (
+    transport === 'http' &&
+    httpTokensRead.state === 'unset' &&
+    !oauthIssuerGiven
+  ) {
+    report('http_sign_in_required', httpTokensName);
     httpTokensValid = false;
   }
 
@@ -2619,6 +2686,186 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     }
   }
 
+  // The OAuth mode of the server over HTTP (ADR 0074). Every start checks
+  // the form of its values; only the start over HTTP uses them and checks
+  // whether they fit together: the issuer and the address of the server
+  // only as a pair, no other value of the mode without the issuer, so that
+  // none stays without effect unnoticed, two different scopes, and an
+  // address whose host and port the server takes in Host, so that a typo
+  // ends the start and not the first sign-in with 403. The runner refuses
+  // them through their rows.
+  const issuerName = 'ECCLIUM_OAUTH_ISSUER';
+  const issuerRead = read(row(issuerName));
+  const parsedIssuer =
+    issuerRead.state === 'set' && fitsVariable(issuerName, issuerRead.value)
+      ? parseOAuthIssuer(issuerRead.value)
+      : undefined;
+  let issuer: { readonly value: string; readonly origin: string } | undefined;
+  if (issuerRead.state === 'unset') {
+    setting('oauthIssuer', issuerName, 'unset', shownNone);
+  } else if (parsedIssuer?.ok === true) {
+    issuer = { value: parsedIssuer.issuer, origin: parsedIssuer.origin };
+    setting(
+      'oauthIssuer',
+      issuerName,
+      'environment',
+      record({ kind: 'issuer', value: parsedIssuer.issuer }),
+    );
+  } else {
+    if (issuerRead.state === 'set') {
+      report('oauth_issuer_invalid', issuerName);
+    }
+    setting('oauthIssuer', issuerName, 'invalid', shownNone);
+  }
+
+  const resourceName = 'ECCLIUM_OAUTH_RESOURCE';
+  const resourceRead = read(row(resourceName));
+  const resource =
+    resourceRead.state === 'set' &&
+    fitsVariable(resourceName, resourceRead.value)
+      ? parseOAuthResource(resourceRead.value)
+      : undefined;
+  if (resourceRead.state === 'unset') {
+    setting(
+      'oauthResource',
+      resourceName,
+      transport === 'http' && issuerRead.state !== 'unset'
+        ? 'missing'
+        : 'unset',
+      shownNone,
+    );
+  } else if (resource !== undefined) {
+    setting(
+      'oauthResource',
+      resourceName,
+      'environment',
+      record({
+        kind: 'resource',
+        scheme: resource.scheme,
+        host: resource.host.name,
+        port:
+          resource.host.port === undefined ? '' : String(resource.host.port),
+      }),
+    );
+  } else {
+    if (resourceRead.state === 'set') {
+      report('oauth_resource_invalid', resourceName);
+    }
+    setting('oauthResource', resourceName, 'invalid', shownNone);
+  }
+
+  const algorithmsName = 'ECCLIUM_OAUTH_ALGORITHMS';
+  const algorithmsRead = read(row(algorithmsName));
+  let algorithms:
+    | {
+        readonly value: readonly OAuthAlgorithm[];
+        readonly origin: ValueOrigin;
+      }
+    | undefined;
+  if (algorithmsRead.state === 'unset') {
+    algorithms = { value: defaultOAuthAlgorithms, origin: 'default' };
+  } else if (algorithmsRead.state === 'set') {
+    // The schema asks the same reading; it runs here only for the list.
+    const list = fitsVariable(algorithmsName, algorithmsRead.value)
+      ? readOAuthAlgorithmList(algorithmsRead.value)
+      : undefined;
+    if (list === undefined) {
+      report('oauth_algorithms_invalid', algorithmsName);
+    } else {
+      algorithms = { value: list, origin: 'environment' };
+    }
+  }
+  setting(
+    'oauthAlgorithms',
+    algorithmsName,
+    algorithms === undefined ? 'invalid' : algorithms.origin,
+    algorithms === undefined
+      ? shownNone
+      : record({ kind: 'list', values: algorithms.value }),
+  );
+
+  const allowJwtTypeName = 'ECCLIUM_OAUTH_ALLOW_JWT_TYP';
+  const allowJwtType = choose(allowJwtTypeName);
+  show('oauthAllowJwtType', allowJwtTypeName, allowJwtType, 'boolean');
+
+  // A name of a scope is shown as it is: it names a right of the sign-in
+  // service, never a person or an installation.
+  const scopeOf = (
+    name: 'ECCLIUM_OAUTH_SCOPE_READ' | 'ECCLIUM_OAUTH_SCOPE_WRITE',
+    key: 'oauthScopeRead' | 'oauthScopeWrite',
+  ): Chosen | undefined => {
+    const variable = row(name);
+    const result = read(variable);
+    let chosen: Chosen | undefined;
+    if (result.state === 'unset') {
+      chosen =
+        variable.defaultValue === undefined
+          ? undefined
+          : { value: variable.defaultValue, origin: 'default' };
+    } else if (result.state === 'set') {
+      if (fitsVariable(name, result.value)) {
+        chosen = { value: result.value, origin: 'environment' };
+      } else {
+        report('oauth_scope_invalid', name);
+      }
+    }
+    show(key, name, chosen, 'choice');
+    return chosen;
+  };
+  const scopeRead = scopeOf('ECCLIUM_OAUTH_SCOPE_READ', 'oauthScopeRead');
+  const scopeWrite = scopeOf('ECCLIUM_OAUTH_SCOPE_WRITE', 'oauthScopeWrite');
+
+  let oauth: OAuthSettings | undefined;
+  if (transport === 'http') {
+    if (issuerRead.state === 'unset') {
+      for (const name of [
+        resourceName,
+        algorithmsName,
+        allowJwtTypeName,
+        'ECCLIUM_OAUTH_SCOPE_READ',
+        'ECCLIUM_OAUTH_SCOPE_WRITE',
+      ] as const) {
+        if (given.has(name)) report('oauth_issuer_required', name);
+      }
+    } else if (resourceRead.state === 'unset') {
+      report('oauth_resource_required', resourceName);
+    }
+    // The check of a JWT could not tell the two scopes apart.
+    if (
+      scopeRead !== undefined &&
+      scopeWrite !== undefined &&
+      scopeRead.value === scopeWrite.value
+    ) {
+      report('oauth_scopes_same', 'ECCLIUM_OAUTH_SCOPE_WRITE');
+    }
+    // A refused list of hosts or port reports its own problem.
+    if (
+      resource !== undefined &&
+      httpPort !== undefined &&
+      hostsValid &&
+      !oauthResourceHostAllowed(resource.host, allowedHosts, httpPort.value)
+    ) {
+      report('oauth_resource_host_not_allowed', resourceName);
+    }
+    if (
+      issuer !== undefined &&
+      resource !== undefined &&
+      algorithms !== undefined &&
+      allowJwtType !== undefined &&
+      scopeRead !== undefined &&
+      scopeWrite !== undefined
+    ) {
+      oauth = record({
+        issuer: issuer.value,
+        issuerOrigin: issuer.origin,
+        resource: resource.resource,
+        algorithms: algorithms.value,
+        allowJwtType: allowJwtType.value === 'true',
+        scopes: record({ read: scopeRead.value, write: scopeWrite.value }),
+      });
+    }
+  }
+
   // The subject must fit the pattern, and the placeholder of the audit is
   // refused although it fits.
   const subjectName = 'ECCLIUM_STDIO_SUBJECT';
@@ -2750,6 +2997,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       httpMetricsPort,
       httpMetricsAddress: httpMetricsAddress.value,
       metricsAllowedHosts,
+      oauth,
       stdioSubject: subject.value,
       logLevel: logLevel.value as LogLevel,
     }),

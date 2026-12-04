@@ -2,7 +2,7 @@
 
 **In Entwicklung.** Es gibt noch keine veröffentlichte Version. Diese Seite beschreibt, wie Sie Ecclium aus dem Quellcode als Server über HTTP starten und Claude Code mit einem Bearer-Token anbinden. Über HTTP läuft der Server als eigener, langlebiger Prozess, und Clients verbinden sich mit ihm über eine Adresse wie `http://127.0.0.1:8765/mcp`.
 
-Ohne weitere Angaben liest der Server über HTTP nur. Wie er schreibt, steht unter «Schreiben über HTTP». Ein Image, eine Vorlage für Docker Compose und den Weg über einen Reverse-Proxy bringen spätere Schritte dieser Phase.
+Ohne weitere Angaben liest der Server über HTTP nur. Wie er schreibt, steht unter «Schreiben über HTTP». Neben den Bearer-Tokens nimmt er im OAuth-Modus auch JWT eines Anmeldediensts an, den Sie betreiben (siehe «OAuth-Modus»). Ein Image, eine Vorlage für Docker Compose und den Weg über einen Reverse-Proxy bringen spätere Schritte dieser Phase.
 
 Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.
 
@@ -33,7 +33,7 @@ Der Name ist neutral, nie der Name einer Person: Er steht im Audit als Akteur `b
 - `ecclium token rotate <Name>` legt ein neues Token mit denselben Scopes an. Die bisherigen gelten noch höchstens sieben Tage, damit Sie den Client in Ruhe umstellen können.
 - `ecclium token revoke <Name>` entfernt jedes Token dieses Namens. Der Server liest die Datei bei jeder Anfrage neu, ein Widerruf wirkt deshalb ab der nächsten Anfrage, ohne Neustart.
 
-Ist die Datei im Betrieb ungültig oder nicht lesbar, etwa nach einer Änderung von Hand, endet jede Anmeldung mit 401, bis sie wieder gilt. So hebt eine beschädigte Datei nie einen Widerruf auf.
+Ist die Datei im Betrieb ungültig oder nicht lesbar, etwa nach einer Änderung von Hand, endet jede Anmeldung mit einem Bearer-Token mit 401, bis sie wieder gilt; ein JWT im OAuth-Modus gilt weiter. So hebt eine beschädigte Datei nie einen Widerruf auf.
 
 ## Starten
 
@@ -47,7 +47,7 @@ ecclium serve-http
 
 Ohne weitere Angaben bindet der Server an `127.0.0.1` und den Port `8765` und nimmt in den Kopfzeilen `Host` und `Origin` nur die Namen von Loopback mit diesem Port an. Die übrigen Variablen, etwa `ECCLIUM_TOOLSETS` und `ECCLIUM_REDACTION`, gelten wie über stdio ([Konfiguration](../configuration.md)).
 
-Bevor der Server einen Port belegt, prüft er die Konfiguration, die Datei der Tokens, die Audit-Datei und den Ordner der Zähler. Jede dieser Prüfungen beendet den Start mit 78 und einem Satz auf Deutsch, der sagt, was fehlt. Ebenso endet der Start mit 78, wenn der Port belegt ist oder das System die Adresse nicht zulässt. Mit `ECCLIUM_EGRESS_PROXY` prüft er zuerst einen Tunnel zu ChurchTools und endet mit 69, wenn der Proxy keinen gibt. Hält die Datei kein Token, das heute gilt, startet der Server trotzdem und sagt, dass jede Anmeldung mit 401 enden wird.
+Ohne `ECCLIUM_HTTP_TOKENS_FILE` startet der Server nur im OAuth-Modus. Bevor der Server einen Port belegt, prüft er die Konfiguration, die Datei der Tokens, die Audit-Datei und den Ordner der Zähler. Jede dieser Prüfungen beendet den Start mit 78 und einem Satz auf Deutsch, der sagt, was fehlt. Ebenso endet der Start mit 78, wenn der Port belegt ist oder das System die Adresse nicht zulässt. Mit `ECCLIUM_EGRESS_PROXY` prüft er zuerst einen Tunnel zu ChurchTools und endet mit 69, wenn der Proxy keinen gibt. Hält die Datei kein Token, das heute gilt, startet der Server trotzdem und sagt, dass jede Anmeldung mit einem Bearer-Token mit 401 enden wird. Im OAuth-Modus liest er vor dem Port die Metadaten und die Schlüssel des Anmeldediensts (siehe «OAuth-Modus»).
 
 Läuft der Server, schreibt er auf stderr, unter welcher Adresse er Anfragen annimmt, und mit einem Port für die Metriken, wo sie stehen. Danach folgen nur noch Zeilen des Logs und die Kopie des Audits, je eine Zeile JSON.
 
@@ -65,12 +65,28 @@ Der Server begrenzt Anfragen in Fenstern von 60 Sekunden ([ADR 0073](../adr/0073
 
 - Je Token nimmt er höchstens `ECCLIUM_HTTP_REQUESTS_PER_MINUTE` Anfragen an, voreingestellt 120. Jede weitere erhält 429 mit `Retry-After`, der Zahl der Sekunden bis zum Ende des Fensters, bevor der Server ihren Körper liest.
 - Je Adresse eines Clients beantwortet er höchstens `ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE` gescheiterte Anmeldungen mit 401, voreingestellt 10, danach mit 429. Ein gültiges Token geht auch von dieser Adresse durch: Der Server prüft das Token zuerst, so dass die Fehlversuche einer fremden Person niemanden aussperren, der dieselbe Adresse teilt.
-- Als Fehlversuch zählt ein Token in falscher Form, mit falscher Prüfsumme, unbekannt, widerrufen, abgelaufen oder noch nicht gültig, im OAuth-Modus auch ein JWT, das eine Prüfung nicht besteht. Eine Anfrage ohne Token oder mit einem anderen Verfahren als `Bearer` zählt nicht, ebenso wenig ein JWT, dessen Signatur, Aussteller und Audience stimmen und das abgelaufen ist, weil ein Client es mit einer neuen Anmeldung ersetzt, und eine Abweisung, weil die Datei der Tokens oder die Schlüssel des Anmeldediensts fehlen, nicht lesbar oder ungültig sind oder die Prüfung selbst scheiterte.
+- Als Fehlversuch zählt ein Token in falscher Form, mit falscher Prüfsumme, unbekannt, widerrufen, abgelaufen oder noch nicht gültig, im OAuth-Modus auch ein JWT, das eine Prüfung nicht besteht. Eine Anfrage ohne Token oder mit einem anderen Verfahren als `Bearer` zählt nicht, ebenso wenig ein JWT, dessen Signatur, Aussteller und Audience stimmen und das abgelaufen ist, weil ein Client es mit einer neuen Anmeldung ersetzt, und eine Abweisung, weil die gesetzte Datei der Tokens oder die Schlüssel des Anmeldediensts fehlen, nicht lesbar oder ungültig sind oder die Prüfung selbst scheiterte. Ohne `ECCLIUM_HTTP_TOKENS_FILE` zählt ein Token mit dem Präfix `ecclium_mcp_` als Fehlversuch.
 - Eine IPv6-Adresse zählt mit ihrem ganzen `/64`, weil ein Rechner meist ein ganzes solches Netz hat. Kommen in einer Minute Fehlversuche von mehr als 10'000 Adressen, zählt jede weitere in einem gemeinsamen Zähler.
 
 Kein Wert schaltet die Grenzen ab. Die Logzeilen `http_requests_limited` und `http_sign_ins_limited` stehen einmal je Token oder Adresse und Fenster, ohne Token und ohne Adresse ([Logzeilen](../log-events.md)). Ein Neustart setzt die Zähler zurück.
 
 Hinter einem Reverse-Proxy sieht der Server nur dessen Adresse. Nennen Sie den Proxy in `ECCLIUM_TRUSTED_PROXIES`, etwa `10.0.0.0/8`, wenn das Netz Ihres Reverse-Proxys darin liegt; das Netz eines Containers zeigt `docker network inspect`. Nur einer Verbindung von dort glaubt der Server die Kopfzeile `X-Forwarded-For`. Er liest sie von rechts, höchstens 20 Einträge, und es zählt die erste Adresse, die selbst kein vertrauter Proxy ist, oder die linke der gelesenen, wenn alle vertraut sind. Fehlt die Kopfzeile oder ist ein gelesener Eintrag keine blosse Adresse, etwa eine mit Port, zählt die Adresse der Verbindung. Ohne die Liste zählen die Fehlversuche aller Clients hinter dem Proxy zusammen, und ein Start ausserhalb von Loopback warnt deshalb. Läuft der Reverse-Proxy auf demselben Rechner und der Server auf Loopback, warnt der Start nicht; nennen Sie dann `127.0.0.1` und `::1`. `Forwarded` und `X-Real-IP` liest der Server nicht.
+
+### OAuth-Modus
+
+Im OAuth-Modus meldet sich ein Client mit einem JWT an, das Ihr Anmeldedienst ausgestellt hat, etwa Keycloak ([ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md)). Ihn schalten zwei Variablen zusammen ein: `ECCLIUM_OAUTH_ISSUER` mit dem Aussteller genau so, wie der Dienst ihn in seinen Metadaten unter `issuer` nennt, und `ECCLIUM_OAUTH_RESOURCE` mit der Adresse, die Sie im Connector des Clients eintragen, etwa `https://mcp.example.org/mcp`. Host und Port dieser Adresse müssen in `ECCLIUM_ALLOWED_HOSTS` stehen, ohne die Liste ist nur eine Adresse auf Loopback mit dem Port des Servers möglich. Algorithmen, Typ und Scopes stellen `ECCLIUM_OAUTH_ALGORITHMS`, `ECCLIUM_OAUTH_ALLOW_JWT_TYP`, `ECCLIUM_OAUTH_SCOPE_READ` und `ECCLIUM_OAUTH_SCOPE_WRITE` ein ([Konfiguration](../configuration.md)). Mit `ECCLIUM_HTTP_TOKENS_FILE` zusammen gelten beide Wege: Ein Token mit dem Präfix `ecclium_mcp_` prüft der Server gegen die Datei, jedes andere als JWT.
+
+```sh
+export ECCLIUM_OAUTH_ISSUER=https://login.example.org/realms/ecclium
+export ECCLIUM_OAUTH_RESOURCE=https://mcp.example.org/mcp
+export ECCLIUM_ALLOWED_HOSTS=mcp.example.org
+```
+
+Vor dem Port liest der Server die Metadaten des Anmeldediensts an den Orten, die die MCP-Spezifikation nennt, und danach die Schlüssel unter der Adresse aus `jwks_uri`, beide über den ausgehenden Weg und mit `ECCLIUM_EGRESS_PROXY` über den Proxy. Der Anmeldedienst und die Adresse seiner Schlüssel brauchen einen Namen mit Punkt, unter dem der Server sie erreicht, keine IP-Adresse und nicht `localhost`. Erreicht der Server den Dienst nicht, liefert kein Ort Metadaten oder gibt der Dienst die Schlüssel nicht heraus, endet der Start mit 69. Ist eine Antwort nicht lesbar, nennen die Metadaten einen anderen Aussteller oder keine Adresse der Schlüssel, die Ecclium annimmt, oder passt kein Schlüssel zu den eingestellten Algorithmen, endet er mit 78; ein innerer Fehler endet mit 70. Gelingt der Start, sagt er, wie viele Schlüssel der Server benutzen kann. Keycloak signiert voreingestellt mit `RS256`; setzen Sie dann `ECCLIUM_OAUTH_ALGORITHMS=RS256`, oder legen Sie im Realm einen Schlüssel für `ES256` an und stellen Sie `ES256` als voreingestellten Algorithmus des Realms ein. Ein Schlüssel allein genügt nicht: Keycloak signiert dann weiter mit `RS256`, und jedes JWT scheitert am Algorithmus.
+
+Im Betrieb hält der Server die Schlüssel höchstens eine Stunde und holt sie dann neu. Nennt ein JWT einen Schlüssel, den er nicht kennt, holt er sie höchstens alle fünf Minuten neu, nach einem gescheiterten Abruf frühestens 30 Sekunden später. Scheitert ein Abruf, gelten die bisherigen Schlüssel bis zum Ende ihrer Stunde. Danach erhält jede Anfrage mit einem JWT, dessen Form, Algorithmus und Typ passen, 503 mit `Retry-After: 30`, bis ein Abruf wieder gelingt: Ein Client behält so seine Anmeldung und versucht es später, statt die Person zu einer neuen Anmeldung bei einem Dienst zu schicken, der vielleicht ebenfalls ausgefallen ist. Diese Antwort zählt nicht als Fehlversuch und schreibt keine Zeile ins Audit. Bearer-Tokens gelten weiter, und `/readyz` meldet weiter nur, ob ChurchTools antwortet. Jeden Abruf melden die Logzeilen `oauth_keys_fetched` und `oauth_keys_not_fetched` ([Logzeilen](../log-events.md)) und der Zähler `ecclium_http_oauth_key_fetches_total` unter `/metrics`.
+
+Die Metadaten nach RFC 9728, auf die eine Antwort 401 verweist, und die Anleitung für Keycloak bringt der nächste Schritt dieser Phase; bis dahin findet ein Client wie claude.ai den Anmeldedienst nicht von selbst.
 
 ### Beenden
 
@@ -152,14 +168,16 @@ ecclium_http_requests_total{status="200"} 42
 ecclium_http_sign_ins_refused_total{reason="unknown"} 3
 ecclium_http_rate_limited_total{limit="sign_ins"} 0
 ecclium_http_auth_lines_total{outcome="recorded"} 3
+ecclium_http_oauth_key_fetches_total{outcome="fetched"} 1
 ecclium_http_tool_calls_total{result="ok"} 40
 ecclium_http_ready 1
 ```
 
 - `ecclium_http_requests_total`: Antworten auf dem Port für MCP je Status, `/healthz` und `/readyz` eingeschlossen. Ein Status ausserhalb der Liste zählt als `other`.
-- `ecclium_http_sign_ins_refused_total`: abgewiesene Anmeldungen je Grund, auch die über der Grenze einer Adresse.
+- `ecclium_http_sign_ins_refused_total`: abgewiesene Anmeldungen je Grund, auch die über der Grenze einer Adresse und die mit 503 beantworteten ohne Schlüssel des Anmeldediensts (`keys`).
 - `ecclium_http_rate_limited_total`: Antworten 429 je Grenze, `requests` je Token und `sign_ins` je Adresse.
 - `ecclium_http_auth_lines_total`: was aus der Zeile vom Typ `auth` eines Fehlversuchs wurde: `recorded` steht in der Audit-Datei, `failed` hat sie nicht angenommen, `limited` fiel über der Grenze von 60 je Minute weg.
+- `ecclium_http_oauth_key_fetches_total`: Abrufe der Schlüssel des Anmeldediensts im OAuth-Modus je Ausgang, der erste beim Start eingeschlossen: `fetched` brachte einen Satz, den der Server benutzen kann, `failed` nicht. Ohne OAuth-Modus bleiben beide bei 0.
 - `ecclium_http_tool_calls_total`: Aufrufe von Tools je Ergebnis, `ok`, `question` für einen Schreibvorgang, der auf eine Antwort wartet, sonst der Fehlercode.
 - `ecclium_http_ready`: 1, wenn ChurchTools bei der letzten Frage von `/readyz` antwortete, sonst 0. Solange niemand gefragt hat, fehlt der Wert; die Abfrage von `/metrics` fragt ChurchTools nie.
 
@@ -167,7 +185,7 @@ Alle Zähler beginnen beim Start bei 0 und nennen weder Tokens noch Adressen, Pf
 
 ## Grenzen dieser Version
 
-- Nur statische Bearer-Tokens. Den OAuth-Modus, mit dem sich claude.ai und ChatGPT anmelden, bringt ein späterer Schritt dieser Phase.
+- Im OAuth-Modus fehlen noch die Metadaten nach RFC 9728 und der Verweis darauf in der Antwort 401, mit denen claude.ai und ChatGPT den Anmeldedienst finden, und die Anleitung für Keycloak. Beides bringt der nächste Schritt dieser Phase.
 - Ein Mandant, `default`, wie über stdio.
 - Last: Jeder Aufruf eines Tools mit besonderen Personendaten, etwa `ct_persons_get`, hält den Server einige Millisekunden an, weil er den Zähler des Lesebudgets sicher auf die Platte schreibt, bevor er ChurchTools fragt. 20 Tokens, die je so viel senden, wie das Rate-Limit voreingestellt erlaubt, trug der Server in einer Messung mit grosser Reserve; ohne Pause war er bei etwa 116 solchen Aufrufen je Sekunde unter macOS und etwa 240 unter Linux ausgelastet, was mit den Voreinstellungen mehr als 58 Tokens zugleich verlangt ([ADR 0073](../adr/0073-betrieb-ueber-http.md), «Messung unter Last»). Das Rate-Limit gilt je Token. Wer `ECCLIUM_HTTP_REQUESTS_PER_MINUTE` hebt oder viele Tokens zugleich arbeiten lässt, beobachtet `ecclium_http_tool_calls_total` unter `/metrics`.
 
@@ -186,7 +204,7 @@ Jede gescheiterte Anmeldung, die als Fehlversuch zählt (siehe «Rate-Limit und 
 - Die Zeile nennt den Grund in `authReason`: `form`, `checksum`, `unknown` (auch widerrufen), `expired` oder `not_yet_valid`, im OAuth-Modus auch `algorithm`, `type`, `key`, `signature`, `issuer`, `audience`, `subject` oder `scope`.
 - Akteur ist `bearer:<Name>`, wenn der Server den Eintrag des Tokens fand und nur dessen Tage nicht gelten, also bei einem abgelaufenen oder noch nicht gültigen Token. Sonst ist der Akteur `unauthenticated`.
 - Die Zeile nennt nie die Adresse des Clients und nie das Token oder einen Teil davon.
-- Eine Anfrage ohne Token, eine mit einem anderen Verfahren als `Bearer`, ein JWT, dessen Signatur, Aussteller und Audience stimmen und das abgelaufen ist, und eine Abweisung, weil die Datei der Tokens oder die Schlüssel des Anmeldediensts fehlen, nicht lesbar oder ungültig sind oder die Prüfung selbst scheiterte, ergeben keine Zeile. Sie stehen nur im Log als `http_auth_refused`, mit ihrem Grund.
+- Eine Anfrage ohne Token, eine mit einem anderen Verfahren als `Bearer`, ein JWT, dessen Signatur, Aussteller und Audience stimmen und das abgelaufen ist, und eine Abweisung, weil die gesetzte Datei der Tokens oder die Schlüssel des Anmeldediensts fehlen, nicht lesbar oder ungültig sind oder die Prüfung selbst scheiterte, ergeben keine Zeile. Sie stehen nur im Log als `http_auth_refused`, mit ihrem Grund.
 - Ist eine Adresse über ihrer Grenze und erhält 429, schreibt der Server für sie keine Zeile mehr.
 - Im ganzen Prozess schreibt der Server höchstens 60 dieser Zeilen je Minute. Darüber schreibt er keine weitere bis zum Ende des Fensters, das mit der ersten Zeile begann, und einmal je Fenster die Logzeile `audit_auth_lines_limited`. So lassen Fehlversuche von vielen Adressen das Audit nicht ohne Grenze wachsen; die übrigen Fehlversuche stehen dann nur im Log.
 

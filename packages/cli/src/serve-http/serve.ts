@@ -1,16 +1,20 @@
 /**
  * `ecclium serve-http` (ADR 0073, ADR 0074): the server over HTTP with
- * static bearer tokens, as one process that runs until a signal.
+ * static bearer tokens, the OAuth mode or both, as one process that runs
+ * until a signal.
  *
  * The start runs in this order, and every check comes before the port:
  * the configuration over HTTP, which requires the folder of state and the
- * file of the tokens, and for a server that writes the folders of keys and
- * of the kill switches (78), the catalog of tools (70 for a refusal of the
- * registry or a docs index that cannot be read), the file of the tokens,
- * the audit file, the folder of the counters and, for writes, the folders
- * of the day keys, the snapshots and the queue (78), the proxy (69). Only
- * then come the stderr writer, the pipeline and the binding; an error of
- * the binding ends with 78 as well.
+ * file of the tokens or the OAuth mode, and for a server that writes the
+ * folders of keys and of the kill switches (78), the catalog of tools (70
+ * for a refusal of the registry or a docs index that cannot be read), the
+ * file of the tokens when it is set, the audit file, the folder of the
+ * counters and, for writes, the folders of the day keys, the snapshots and
+ * the queue (78), the proxy (69). Then come the stderr writer and, in the
+ * OAuth mode, the metadata and the keys of the sign-in service (69 when it
+ * does not answer, 78 when its answer does not fit, 70 for a fault), and
+ * only then the pipeline and the binding; an error of the binding ends
+ * with 78 as well.
  *
  * A server that writes confirms each write as its configuration says, by
  * default with a question in the client or in the queue of approvals,
@@ -21,7 +25,8 @@
  *
  * Every failed sign-in that counts against the address of a client and
  * stays under its limit writes a line of the type auth into the audit
- * file, at most 60 per minute in the process (ADR 0074).
+ * file, at most 60 per minute in the process (ADR 0074). A JWT while the
+ * server holds no keys of the sign-in service gets 503 instead.
  *
  * `/healthz` answers without a sign-in and asks nothing; `/readyz` asks
  * ChurchTools for the account of the server at most once a minute and
@@ -48,7 +53,9 @@ import {
   type ConfigResult,
   type ConfigSources,
   createBearerSignIn,
+  createHttpSignIn,
   createHttpTenantResolver,
+  type JwtCheck,
   loadConfig,
   pruneBearerLastUses,
   readBearerTokensFile,
@@ -73,6 +80,8 @@ import {
 import {
   type HttpTransport,
   type HttpTransportOptions,
+  type OAuthHttpTransportOptions,
+  type OAuthTransport,
   type ProxyProbe,
   type ProxyProbeOptions,
   probeEgressProxy,
@@ -120,10 +129,12 @@ import {
 import { tokensFileText } from '../token/texts.js';
 import { version } from '../version.js';
 import { countedPipeline } from './counted-pipeline.js';
+import { startOAuth } from './oauth.js';
 import {
   bindText,
   listeningText,
   metricsListeningText,
+  oauthText,
   serveHttpTexts,
   tokensText,
   writingText,
@@ -173,6 +184,13 @@ export interface ServeHttpOptions {
   readonly writeSync?: WriteSyncFn;
   /** Replaces the factory of the transport, such as with a double. */
   readonly createTransport?: (options: HttpTransportOptions) => HttpTransport;
+  /**
+   * Replaces the factory of the transport to the sign-in service of the
+   * OAuth mode, such as with a double (ADR 0074).
+   */
+  readonly createOAuthTransport?: (
+    options: OAuthHttpTransportOptions,
+  ) => OAuthTransport;
   /** Replaces the binding, such as with one on a port the system picks. */
   readonly listen?: (options: HttpListenOptions) => Promise<HttpListener>;
   /** Replaces the process for signals, faults and the exit. */
@@ -311,9 +329,10 @@ const dayOf = (clock: Clock): string =>
  * @param options - Environment, output, and replacements for tests.
  * @returns The exit code: 143 after SIGTERM, 130 after SIGINT, 78 for an
  *   invalid configuration, a file of the tokens, an audit file or a folder
- *   that cannot be used, or an address and port it cannot bind, 69 for a
- *   proxy without a tunnel to ChurchTools, 70 for a refusal of the
- *   registry or a fault after the start notices.
+ *   that cannot be used, an address and port it cannot bind, or metadata
+ *   or keys of the sign-in service that do not fit, 69 for a proxy without
+ *   a tunnel to ChurchTools or a sign-in service that does not answer, 70
+ *   for a refusal of the registry or a fault after the start notices.
  * @throws {TypeError} For an internal error before the stderr writer,
  *   which the command line turns into 70.
  * @example
@@ -337,9 +356,13 @@ export async function runServeHttp(
   for (const code of loaded.report.warnings) output.stderr(warningText(code));
   if (!loaded.ok) return exitCodes.invalidConfig;
   const { config } = loaded;
-  const { stateDir, httpTokensFile } = config;
-  // The loader requires both over HTTP; this holds the types to it.
-  if (stateDir === undefined || httpTokensFile === undefined) {
+  const { stateDir, httpTokensFile, oauth } = config;
+  // The loader requires the folder of state and a way to sign in over
+  // HTTP; this holds the types to it.
+  if (
+    stateDir === undefined ||
+    (httpTokensFile === undefined && oauth === undefined)
+  ) {
     return exitCodes.invalidConfig;
   }
 
@@ -372,27 +395,29 @@ export async function runServeHttp(
     }
   }
 
-  // The file of the tokens must be valid at the start, so that a typo does
-  // not wait for the first client. While the server runs it reads the file
-  // anew for every request (ADR 0074).
-  const tokens = readBearerTokensFile(httpTokensFile);
-  if (!tokens.ok) {
-    output.stderr(tokensFileText(tokens.code, tokens.field, tokens.line));
-    return exitCodes.invalidConfig;
+  // The file of the tokens, when it is set, must be valid at the start, so
+  // that a typo does not wait for the first client. While the server runs
+  // it reads the file anew for every request (ADR 0074).
+  if (httpTokensFile !== undefined) {
+    const tokens = readBearerTokensFile(httpTokensFile);
+    if (!tokens.ok) {
+      output.stderr(tokensFileText(tokens.code, tokens.field, tokens.line));
+      return exitCodes.invalidConfig;
+    }
+    const today = dayOf(clock);
+    const valid = tokens.entries.filter(
+      (entry) => entry.createdAt <= today && today <= entry.expiresAt,
+    );
+    output.stderr(
+      valid.length === 0
+        ? serveHttpTexts.noToken
+        : tokensText(
+            valid.length,
+            valid.filter((entry) => entry.scopes.includes('write')).length,
+            config.readOnly,
+          ),
+    );
   }
-  const today = dayOf(clock);
-  const valid = tokens.entries.filter(
-    (entry) => entry.createdAt <= today && today <= entry.expiresAt,
-  );
-  output.stderr(
-    valid.length === 0
-      ? serveHttpTexts.noToken
-      : tokensText(
-          valid.length,
-          valid.filter((entry) => entry.scopes.includes('write')).length,
-          config.readOnly,
-        ),
-  );
   output.stderr(
     config.readOnly
       ? serveHttpTexts.readOnly
@@ -538,6 +563,8 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
   };
 
   let transport: HttpTransport | undefined;
+  // The transport to the keys of the sign-in service, in the OAuth mode.
+  let keysTransport: OAuthTransport | undefined;
   let dayTimer: ReturnType<typeof setTimeout> | undefined;
   // Set once the close begins, so that a look of the timer that was still
   // running then arms no new one.
@@ -552,12 +579,50 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
       // The process ends either way, and the reason names nothing an
       // operator could act on.
     }
+    try {
+      await keysTransport?.close();
+    } catch {
+      // As for the transport to ChurchTools.
+    }
     processLogger.info('audit_file_closed', {
       count: Math.min(auditFile.counts().failed, maxCount),
     });
     auditFile.close();
   };
+  // The counters of the process, also without a port for the metrics,
+  // only numbers per kind of event; a restart resets them (ADR 0073). They
+  // come first, so that the first fetch of the keys counts as well.
+  const metrics = createHttpMetrics();
+  let jwtCheck: JwtCheck | undefined;
   try {
+    // The OAuth mode: the metadata and the keys of the sign-in service,
+    // before anything else of the server runs, so that a service without
+    // a usable key stops the start (ADR 0074).
+    if (config.oauth !== undefined) {
+      const started = await startOAuth({
+        oauth: config.oauth,
+        proxy: config.egressProxy,
+        logger,
+        clock,
+        onFetch: (outcome) => {
+          metrics.countKeyFetch(outcome);
+        },
+        ...(parts.createOAuthTransport === undefined
+          ? {}
+          : { createTransport: parts.createOAuthTransport }),
+      });
+      if (!started.ok) {
+        output.stderr(started.text);
+        await closeAll();
+        removeListeners();
+        return started.code;
+      }
+      keysTransport = started.transport;
+      jwtCheck = started.check;
+      output.stderr(
+        oauthText(started.keys, config.httpTokensFile !== undefined),
+      );
+    }
     auditFile.sweep();
     // Transport, keys, audit sink, counters and pipeline, as for every
     // command that talks to ChurchTools (ADR 0056).
@@ -621,10 +686,22 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
     };
     armDayTimer();
 
-    const signIn = createBearerSignIn({
-      tokensFile: config.httpTokensFile ?? '',
-      clock,
-      ...(quota === undefined ? {} : { lastUse: { store: quota, logger } }),
+    // The ways of the sign-in the configuration sets, at least one: the
+    // bearer tokens of the file and the JWT of the sign-in service, by the
+    // prefix of the token (ADR 0074).
+    const signIn = createHttpSignIn({
+      ...(config.httpTokensFile === undefined
+        ? {}
+        : {
+            bearer: createBearerSignIn({
+              tokensFile: config.httpTokensFile,
+              clock,
+              ...(quota === undefined
+                ? {}
+                : { lastUse: { store: quota, logger } }),
+            }),
+          }),
+      ...(jwtCheck === undefined ? {} : { jwt: jwtCheck }),
     });
     // The lines of the failed sign-ins, through the one audit sink of the
     // process into the audit file, at most 60 per minute (ADR 0074). The
@@ -634,9 +711,6 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
       clock,
       logger,
     });
-    // The counters of the process, also without a port for the metrics,
-    // only numbers per kind of event; a restart resets them (ADR 0073).
-    const metrics = createHttpMetrics();
     listener = await (parts.listen ?? listenHttp)({
       catalog,
       // Each call over HTTP counts by its result (ADR 0073).
@@ -728,7 +802,12 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
     return bind === undefined ? exitCodes.internal : exitCodes.invalidConfig;
   }
 
-  output.stderr(listeningText(listener));
+  output.stderr(
+    listeningText(listener, {
+      bearer: config.httpTokensFile !== undefined,
+      oauth: config.oauth !== undefined,
+    }),
+  );
   if (listener.metrics !== undefined) {
     output.stderr(metricsListeningText(listener.metrics));
   }

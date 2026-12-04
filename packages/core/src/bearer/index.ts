@@ -26,6 +26,8 @@ export {
   type BearerSignIn,
   type BearerSignInOptions,
   createBearerSignIn,
+  createHttpSignIn,
+  type HttpSignInOptions,
   pruneBearerLastUses,
   readBearerLastUse,
 } from './sign-in.js';

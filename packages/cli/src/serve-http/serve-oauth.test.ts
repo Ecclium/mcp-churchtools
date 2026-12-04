@@ -1,0 +1,757 @@
+import { Buffer } from 'node:buffer';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  createBearerToken,
+  hashBearerToken,
+  serializeBearerTokens,
+} from '@ecclium/mcp-churchtools-core';
+import type {
+  HttpTransportOptions,
+  OAuthHttpTransportOptions,
+  OAuthTransport,
+} from '@ecclium/mcp-churchtools-core/http';
+import {
+  createHttpApp,
+  type HttpApp,
+  type HttpListenOptions,
+  mcpPath,
+} from '@ecclium/mcp-churchtools-server/http';
+import {
+  createChurchToolsDouble,
+  createOAuthServiceDouble,
+  createTestIssuer,
+  doubleOrigin,
+  makeCanaries,
+  type MockedHttpTransport,
+  type MockedOAuthTransport,
+  type TestIssuer,
+} from '@ecclium/mcp-churchtools-testkit';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+
+import { exitCodes } from '../exit-codes.js';
+import { problemText } from '../messages/index.js';
+import { createOutput } from '../output/index.js';
+import {
+  runServeHttp,
+  type ServeHttpHost,
+  type ServeHttpOptions,
+} from './serve.js';
+import {
+  listeningText,
+  oauthKeysText,
+  oauthMetadataText,
+  oauthText,
+} from './texts.js';
+
+// The OAuth mode at the real start of `ecclium serve-http` (ADR 0074): the
+// metadata and the keys of the sign-in service come from doubles on a
+// MockAgent, one per transport the start builds, the tokens from a test
+// issuer that signs with node:crypto alone, and a binding builds the
+// application without a port, so that the requests reach it in process.
+// The clock moves only when a test moves it. Every token comes into being
+// at run time.
+
+type Json = Readonly<Record<string, unknown>>;
+
+const startedAt = Date.UTC(2026, 11, 4, 12);
+const minute = 60_000;
+
+// Placeholder names (RFC 2606), other than the example of the texts, so
+// that a test can tell whether a text names the configured service.
+const issuerUrl = 'https://auth.example.net/realms/gemeinde';
+const issuerOrigin = 'https://auth.example.net';
+const metadataPaths = [
+  '/.well-known/oauth-authorization-server/realms/gemeinde',
+  '/.well-known/openid-configuration/realms/gemeinde',
+  '/realms/gemeinde/.well-known/openid-configuration',
+];
+const keysPath = '/realms/gemeinde/protocol/openid-connect/certs';
+const named = /example\.net|gemeinde/;
+const resource = 'http://127.0.0.1:8765/mcp';
+const canary = makeCanaries();
+
+const base = mkdtempSync(join(tmpdir(), 'ecclium-serve-oauth-'));
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+let made = 0;
+const privateDir = (name: string): string => {
+  made += 1;
+  const path = join(base, `${name}-${String(made)}`);
+  mkdirSync(path, { mode: 0o700 });
+  chmodSync(path, 0o700);
+  return path;
+};
+const privateFile = (path: string, text: string): string => {
+  writeFileSync(path, text, { mode: 0o600 });
+  chmodSync(path, 0o600);
+  return path;
+};
+
+/** What the sign-in service answers, as a test sets it. */
+interface Answer {
+  status: number;
+  body: unknown;
+}
+
+/** The sign-in service behind the doubles. */
+interface Service {
+  /** The answer at every place of the metadata, or a failure of the network. */
+  metadata: Answer | 'down';
+  /** The answer at the path of the keys. */
+  keys: Answer;
+  /** The options of each transport the start built, in order. */
+  readonly built: OAuthHttpTransportOptions[];
+  /** The double of each transport, in the same order. */
+  readonly doubles: MockedOAuthTransport[];
+  /** How often each transport was closed and destroyed, in the same order. */
+  readonly ends: { closed: number; destroyed: number }[];
+  /** Throws instead of building the transport of this call, from 1. */
+  throwOnCall?: number;
+}
+
+const json = Object.freeze({
+  headers: { 'content-type': 'application/json' },
+});
+
+const serviceWith = (keys: TestIssuer['jwks']): Service => ({
+  metadata: {
+    status: 200,
+    body: { issuer: issuerUrl, jwks_uri: `${issuerOrigin}${keysPath}` },
+  },
+  keys: { status: 200, body: keys },
+  built: [],
+  doubles: [],
+  ends: [],
+});
+
+const opened: { close: () => Promise<void> }[] = [];
+afterEach(async () => {
+  await Promise.all(
+    opened.splice(0).map((double) => double.close().catch(() => undefined)),
+  );
+});
+
+// The factory of the transports to the sign-in service: a double for each,
+// with the paths the start gave it, that answers from the state of the
+// service at the time of each request.
+const oauthTransportFor =
+  (service: Service) =>
+  (options: OAuthHttpTransportOptions): OAuthTransport => {
+    if (service.throwOnCall === service.built.length + 1) {
+      service.built.push(options);
+      throw new TypeError('broken factory');
+    }
+    const double = createOAuthServiceDouble({
+      origin: options.origin,
+      paths: options.paths,
+      logger: options.logger,
+      clock: options.clock,
+    });
+    for (const path of options.paths) {
+      const interceptor = double.intercept({ path, method: 'GET' });
+      if (path !== keysPath && service.metadata === 'down') {
+        interceptor.replyWithError(new Error('down')).persist();
+        continue;
+      }
+      interceptor
+        .reply(() => {
+          const answer =
+            path === keysPath ? service.keys : (service.metadata as Answer);
+          return {
+            statusCode: answer.status,
+            data: JSON.stringify(answer.body),
+            responseOptions: json,
+          };
+        })
+        .persist();
+    }
+    service.built.push(options);
+    service.doubles.push(double);
+    opened.push(double);
+    // The transport as the start gets it, which records how it ends.
+    const ends = { closed: 0, destroyed: 0 };
+    service.ends.push(ends);
+    return Object.freeze({
+      get: (path: string) => double.transport.get(path),
+      close: async () => {
+        ends.closed += 1;
+        await double.transport.close();
+      },
+      destroy: async () => {
+        ends.destroyed += 1;
+        await double.transport.destroy();
+      },
+    });
+  };
+
+// The calls each double of the service saw.
+const keyFetches = (service: Service): number =>
+  service.doubles
+    .flatMap((double) => double.calls())
+    .filter((call) => call.path === keysPath).length;
+
+const ctTransport = (settings: HttpTransportOptions) => {
+  const double: MockedHttpTransport = createChurchToolsDouble({
+    token: settings.token,
+    origin: settings.origin,
+    logger: settings.logger,
+  });
+  opened.push(double);
+  return double.transport;
+};
+
+/** A file of bearer tokens with one token that may read. */
+const tokensFileWith = (folder: string, token: string): string =>
+  privateFile(
+    join(folder, 'http-tokens.yaml'),
+    serializeBearerTokens([
+      {
+        name: 'claude-code-office',
+        sha256: hashBearerToken(token),
+        scopes: ['read'],
+        createdAt: '2026-12-01',
+        expiresAt: '2027-05-30',
+      },
+    ]),
+  );
+
+// The environment of one installation in the OAuth mode, with or without
+// the file of the tokens.
+const environmentOf = (
+  extra: Readonly<Record<string, string | undefined>> = {},
+): Readonly<Record<string, string | undefined>> => {
+  const folder = privateDir('case');
+  return {
+    ECCLIUM_CHURCHTOOLS_URL: doubleOrigin,
+    ECCLIUM_CHURCHTOOLS_TOKEN_FILE: privateFile(
+      join(folder, 'ct-token'),
+      `${canary.token.value}\n`,
+    ),
+    ECCLIUM_STATE_DIR: privateDir('state'),
+    ECCLIUM_OAUTH_ISSUER: issuerUrl,
+    ECCLIUM_OAUTH_RESOURCE: resource,
+    ...extra,
+  };
+};
+
+// One start with a clock the test moves, a process that only records and
+// a binding without a port.
+const start = (
+  environment: Readonly<Record<string, string | undefined>>,
+  service: Service,
+  probeProxy?: ServeHttpOptions['probeProxy'],
+) => {
+  const time = { now: startedAt };
+  const clock = Object.freeze({ now: () => time.now });
+  const text: string[] = [];
+  const writeSync = (
+    _fd: number,
+    buffer: Uint8Array,
+    offset?: number,
+    length?: number,
+  ): number => {
+    const from = offset ?? 0;
+    const to = from + (length ?? buffer.length - from);
+    text.push(Buffer.from(buffer).subarray(from, to).toString('utf8'));
+    return to - from;
+  };
+  const signals = new Map<string, () => void>();
+  const host: ServeHttpHost = Object.freeze({
+    onSignal: (signal: 'SIGINT' | 'SIGTERM', listener: () => void) => {
+      signals.set(signal, listener);
+      return () => {
+        signals.delete(signal);
+      };
+    },
+    onFault: () => () => undefined,
+    exit: vi.fn(),
+  });
+  let bind: (app: HttpApp) => void = () => undefined;
+  const bound = new Promise<HttpApp>((resolve) => {
+    bind = resolve;
+  });
+  const listened: HttpListenOptions[] = [];
+  const run = runServeHttp({
+    environment,
+    execArgv: [],
+    output: createOutput({ writeSync }),
+    writeSync,
+    clock,
+    host,
+    createTransport: ctTransport,
+    createOAuthTransport: oauthTransportFor(service),
+    ...(probeProxy === undefined ? {} : { probeProxy }),
+    listen: (settings) => {
+      listened.push(settings);
+      const app = createHttpApp(settings);
+      bind(app);
+      return Promise.resolve(
+        Object.freeze({
+          address: '127.0.0.1',
+          port: settings.port,
+          close: () => app.close(),
+        }),
+      );
+    },
+  });
+  const lines = (): readonly string[] =>
+    text
+      .join('')
+      .split('\n')
+      .filter((line) => line !== '');
+  return {
+    run,
+    bound,
+    listened,
+    time,
+    signalsLeft: () => signals.size,
+    text: () => text.join(''),
+    notices: () => lines().filter((line) => !line.startsWith('{')),
+    logLines: (): readonly Json[] =>
+      lines()
+        .filter((line) => line.startsWith('{'))
+        .map((line) => JSON.parse(line) as Json),
+    stop: async (): Promise<number> => {
+      signals.get('SIGTERM')?.();
+      return run;
+    },
+  };
+};
+
+// The list of tools of the 2025 era, as claude.ai sends it, with the token
+// in the header Authorization.
+const listTools = (app: HttpApp, token: string): Promise<Response> =>
+  app.fetch(
+    new Request(`http://127.0.0.1:8765${mcpPath}`, {
+      method: 'POST',
+      headers: {
+        host: '127.0.0.1:8765',
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${token}`,
+        'mcp-protocol-version': '2025-11-25',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/list',
+        params: {},
+      }),
+    }),
+    { localPort: 8765 },
+  );
+
+const statusesOf = async (
+  app: HttpApp,
+  tokens: readonly string[],
+): Promise<number[]> => {
+  const seen: number[] = [];
+  for (const token of tokens) seen.push((await listTools(app, token)).status);
+  return seen;
+};
+
+// A token of the test issuer for this server, valid for two hours from the
+// start.
+const tokenOf = (
+  issuer: TestIssuer,
+  claims: Readonly<Record<string, unknown>> = {},
+): string =>
+  issuer.sign({
+    iss: issuerUrl,
+    aud: resource,
+    sub: '0a6c3e1f-2b4d-4e8f-9a1b-3c5d7e9f1a2b',
+    scope: 'openid ecclium:read',
+    iat: Math.floor(startedAt / 1000),
+    exp: Math.floor(startedAt / 1000) + 2 * 60 * 60,
+    ...claims,
+  });
+
+const authLines = (session: ReturnType<typeof start>): readonly Json[] =>
+  session.logLines().filter((line) => line['type'] === 'auth');
+
+describe('ecclium serve-http in the OAuth mode', () => {
+  it('starts with the issuer and the address alone, says so in numbers and signs a JWT in', async () => {
+    const issuer = createTestIssuer('ES256');
+    const service = serviceWith(issuer.jwks);
+    const session = start(environmentOf(), service);
+    const app = await session.bound;
+    // The metadata come from the first place, through a transport with
+    // their places alone; the keys through one with the path of jwks_uri.
+    expect(
+      service.built.map(({ origin, paths, proxy }) => ({
+        origin,
+        paths,
+        proxy,
+      })),
+    ).toEqual([
+      { origin: issuerOrigin, paths: metadataPaths, proxy: undefined },
+      { origin: issuerOrigin, paths: [keysPath], proxy: undefined },
+    ]);
+    expect(
+      service.doubles[0]?.calls().map(({ method, path }) => [method, path]),
+    ).toEqual([['GET', metadataPaths[0]]]);
+    expect(keyFetches(service)).toBe(1);
+    // The transport of the metadata ends with the start, the one of the
+    // keys lives with the server.
+    expect(service.ends).toEqual([
+      { closed: 0, destroyed: 1 },
+      { closed: 0, destroyed: 0 },
+    ]);
+    expect(session.notices()).toContain(oauthText(1, false));
+
+    const response = await listTools(app, tokenOf(issuer));
+    expect(response.status).toBe(200);
+    const listed = (await response.json()) as {
+      result: { tools: { name: string }[] };
+    };
+    expect(listed.result.tools.map((tool) => tool.name)).toContain('ct_whoami');
+    // The line of the binding comes once the binding has returned.
+    expect(session.notices()).toContain(
+      listeningText(
+        { address: '127.0.0.1', port: 8765 },
+        { bearer: false, oauth: true },
+      ),
+    );
+    // Neither the notices nor the log name the issuer or the address of
+    // the keys.
+    expect(session.text()).not.toMatch(named);
+    expect(session.listened[0]?.metrics.render(undefined)).toContain(
+      'ecclium_http_oauth_key_fetches_total{outcome="fetched"} 1',
+    );
+    await expect(session.stop()).resolves.toBe(exitCodes.terminated);
+    expect(service.ends[1]).toEqual({ closed: 1, destroyed: 0 });
+  });
+
+  it.each([
+    [
+      'the service does not answer',
+      (service: Service) => {
+        service.metadata = 'down';
+      },
+      exitCodes.unavailable,
+      oauthMetadataText('unreachable'),
+    ],
+    [
+      'no place has the metadata',
+      (service: Service) => {
+        service.metadata = { status: 404, body: {} };
+      },
+      exitCodes.unavailable,
+      oauthMetadataText('missing'),
+    ],
+    [
+      'the metadata name another issuer',
+      (service: Service) => {
+        service.metadata = {
+          status: 200,
+          body: {
+            issuer: 'https://auth.example.net/realms/other',
+            jwks_uri: `${issuerOrigin}${keysPath}`,
+          },
+        };
+      },
+      exitCodes.invalidConfig,
+      oauthMetadataText('issuer'),
+    ],
+    [
+      'the keys cannot be fetched',
+      (service: Service) => {
+        service.keys = { status: 500, body: {} };
+      },
+      exitCodes.unavailable,
+      oauthKeysText('unreachable'),
+    ],
+    [
+      'no key fits the algorithms',
+      (service: Service) => {
+        service.keys = { status: 200, body: createTestIssuer('RS256').jwks };
+      },
+      exitCodes.invalidConfig,
+      oauthKeysText('none'),
+    ],
+    [
+      'the metadata are no JSON object',
+      (service: Service) => {
+        service.metadata = { status: 200, body: 'metadata' };
+      },
+      exitCodes.invalidConfig,
+      oauthMetadataText('form'),
+    ],
+    [
+      'the address of the keys has no https',
+      (service: Service) => {
+        service.metadata = {
+          status: 200,
+          body: {
+            issuer: issuerUrl,
+            jwks_uri: `http://auth.example.net${keysPath}`,
+          },
+        };
+      },
+      exitCodes.invalidConfig,
+      oauthMetadataText('keys_address'),
+    ],
+    [
+      'the keys are no set of keys',
+      (service: Service) => {
+        service.keys = { status: 200, body: ['key'] };
+      },
+      exitCodes.invalidConfig,
+      oauthKeysText('form'),
+    ],
+  ] as const)(
+    'does not start when %s, with its code and text, binds nothing and closes what it opened',
+    async (_, breakIt, code, notice) => {
+      const service = serviceWith(createTestIssuer('ES256').jwks);
+      breakIt(service);
+      const session = start(environmentOf(), service);
+      await expect(session.run).resolves.toBe(code);
+      expect(session.listened).toEqual([]);
+      expect(session.notices()).toContain(notice);
+      expect(session.text()).not.toMatch(named);
+      // Every transport it built is gone, and so are the audit file and
+      // the listeners of the signals.
+      for (const ends of service.ends) expect(ends.destroyed).toBe(1);
+      expect(
+        session
+          .logLines()
+          .filter((line) => line['event'] === 'audit_file_closed'),
+      ).toHaveLength(1);
+      expect(session.signalsLeft()).toBe(0);
+    },
+  );
+
+  it.each([
+    [1, oauthMetadataText('internal')],
+    [2, oauthKeysText('internal')],
+  ] as const)(
+    'ends with 70 when building transport %i throws, and closes what it opened',
+    async (call, notice) => {
+      const service = serviceWith(createTestIssuer('ES256').jwks);
+      service.throwOnCall = call;
+      const session = start(environmentOf(), service);
+      await expect(session.run).resolves.toBe(exitCodes.internal);
+      expect(session.listened).toEqual([]);
+      expect(session.notices()).toContain(notice);
+      expect(service.ends).toEqual(
+        call === 1 ? [] : [{ closed: 0, destroyed: 1 }],
+      );
+      expect(session.signalsLeft()).toBe(0);
+    },
+  );
+
+  it('reads metadata and keys through the proxy of the configuration', async () => {
+    const proxy = 'http://egress:3128';
+    const issuer = createTestIssuer('ES256');
+    const service = serviceWith(issuer.jwks);
+    const probed: unknown[] = [];
+    const session = start(
+      environmentOf({ ECCLIUM_EGRESS_PROXY: proxy }),
+      service,
+      (options) => {
+        probed.push(options.proxy);
+        return Promise.resolve({ ok: true });
+      },
+    );
+    await session.bound;
+    expect(probed).toEqual([proxy]);
+    expect(service.built.map((options) => options.proxy)).toEqual([
+      proxy,
+      proxy,
+    ]);
+    await session.stop();
+  });
+
+  it('does not start over HTTP with a value of the mode but neither the issuer nor the file of the tokens', async () => {
+    const service = serviceWith(createTestIssuer('ES256').jwks);
+    const session = start(
+      environmentOf({ ECCLIUM_OAUTH_ISSUER: undefined }),
+      service,
+    );
+    await expect(session.run).resolves.toBe(exitCodes.invalidConfig);
+    expect(session.listened).toEqual([]);
+    expect(service.built).toEqual([]);
+    expect(session.notices()).toEqual(
+      expect.arrayContaining([
+        problemText({
+          code: 'http_sign_in_required',
+          variable: 'ECCLIUM_HTTP_TOKENS_FILE',
+        }),
+        problemText({
+          code: 'oauth_issuer_required',
+          variable: 'ECCLIUM_OAUTH_RESOURCE',
+        }),
+      ]),
+    );
+  });
+
+  it('takes a new key after a rotation and fetches for an unknown key at most once in five minutes', async () => {
+    const first = createTestIssuer('ES256', 'key-1');
+    const second = createTestIssuer('ES256', 'key-2');
+    const service = serviceWith(first.jwks);
+    const session = start(environmentOf(), service);
+    const app = await session.bound;
+    // The service rotates: both keys from now on.
+    service.keys = {
+      status: 200,
+      body: { keys: [first.jwk, second.jwk] },
+    };
+    session.time.now = startedAt + minute;
+    expect(await statusesOf(app, [tokenOf(first)])).toEqual([200]);
+    // Within five minutes of the last fetch a key the server does not know
+    // fetches nothing, however many tokens name it.
+    expect(
+      await statusesOf(app, [
+        tokenOf(second),
+        tokenOf(second),
+        tokenOf(second),
+      ]),
+    ).toEqual([401, 401, 401]);
+    expect(keyFetches(service)).toBe(1);
+    // A millisecond before five minutes still nothing.
+    session.time.now = startedAt + 5 * minute - 1;
+    expect(await statusesOf(app, [tokenOf(second)])).toEqual([401]);
+    expect(keyFetches(service)).toBe(1);
+    // Five minutes after the start of the last fetch, one fetch takes it.
+    session.time.now = startedAt + 5 * minute;
+    expect(
+      await statusesOf(app, [tokenOf(second), tokenOf(second), tokenOf(first)]),
+    ).toEqual([200, 200, 200]);
+    expect(keyFetches(service)).toBe(2);
+    // An unknown key right after waits for the next five minutes again.
+    const third = createTestIssuer('ES256', 'key-3');
+    session.time.now = startedAt + 10 * minute - 1;
+    expect(await statusesOf(app, [tokenOf(third), tokenOf(third)])).toEqual([
+      401, 401,
+    ]);
+    expect(keyFetches(service)).toBe(2);
+    await session.stop();
+  });
+
+  it('answers a JWT with 503 after an hour without a fetch that worked, never 429, while a bearer token still works', async () => {
+    const issuer = createTestIssuer('ES256');
+    const service = serviceWith(issuer.jwks);
+    const bearer = createBearerToken();
+    const environment = environmentOf();
+    const session = start(
+      {
+        ...environment,
+        ECCLIUM_HTTP_TOKENS_FILE: tokensFileWith(privateDir('tokens'), bearer),
+      },
+      service,
+    );
+    const app = await session.bound;
+    expect(session.notices()).toContain(oauthText(1, true));
+    // The service goes down; the keys hold for the rest of their hour.
+    service.keys = { status: 503, body: {} };
+    session.time.now = startedAt + 59 * minute;
+    expect(await statusesOf(app, [tokenOf(issuer)])).toEqual([200]);
+    expect(session.notices()).toContain(
+      listeningText(
+        { address: '127.0.0.1', port: 8765 },
+        { bearer: true, oauth: true },
+      ),
+    );
+    // Past the hour every JWT gets 503, also past the limit of failed
+    // sign-ins of the address, and none counts or stands in the audit.
+    session.time.now = startedAt + 61 * minute;
+    const tokens = Array.from({ length: 12 }, () => tokenOf(issuer));
+    const response = await listTools(app, tokens[0] ?? '');
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBe('30');
+    expect(response.headers.get('www-authenticate')).toBeNull();
+    expect(await statusesOf(app, tokens.slice(1))).toEqual(
+      new Array<number>(11).fill(503),
+    );
+    expect(authLines(session)).toEqual([]);
+    // A bearer token goes on.
+    expect(await statusesOf(app, [bearer])).toEqual([200]);
+    // One fetch failed; the pause of 30 seconds held every other request.
+    expect(keyFetches(service)).toBe(2);
+    // Back up, after the pause, the next JWT fetches and passes.
+    service.keys = { status: 200, body: issuer.jwks };
+    session.time.now = startedAt + 61 * minute + 31_000;
+    expect(await statusesOf(app, [tokenOf(issuer)])).toEqual([200]);
+    expect(keyFetches(service)).toBe(3);
+    const metrics = session.listened[0]?.metrics.render(undefined) ?? '';
+    expect(metrics).toContain(
+      'ecclium_http_oauth_key_fetches_total{outcome="fetched"} 2',
+    );
+    expect(metrics).toContain(
+      'ecclium_http_oauth_key_fetches_total{outcome="failed"} 1',
+    );
+    expect(metrics).toContain(
+      'ecclium_http_sign_ins_refused_total{reason="keys"} 12',
+    );
+    expect(
+      session
+        .logLines()
+        .filter((line) => line['event'] === 'oauth_keys_not_fetched'),
+    ).toHaveLength(1);
+    await session.stop();
+  });
+
+  it('refuses a bearer token without the file of the tokens with a counted reason and a line in the audit', async () => {
+    const issuer = createTestIssuer('ES256');
+    const session = start(environmentOf(), serviceWith(issuer.jwks));
+    const app = await session.bound;
+    const bearer = createBearerToken();
+    expect(await statusesOf(app, [bearer, 'ecclium_mcp_short'])).toEqual([
+      401, 401,
+    ]);
+    expect(authLines(session)).toMatchObject([
+      { outcome: 'denied', authReason: 'unknown' },
+      { outcome: 'denied', authReason: 'form' },
+    ]);
+    // It counts against the address: the eleventh failure gets 429.
+    expect(
+      await statusesOf(
+        app,
+        Array.from({ length: 9 }, () => createBearerToken()),
+      ),
+    ).toEqual([...new Array<number>(8).fill(401), 429]);
+    // A valid JWT still passes from that address.
+    expect(await statusesOf(app, [tokenOf(issuer)])).toEqual([200]);
+    expect(session.text()).not.toContain(bearer);
+    await session.stop();
+  });
+
+  it('refuses a JWT at a server without the OAuth mode with a counted reason', async () => {
+    const issuer = createTestIssuer('ES256');
+    const bearer = createBearerToken();
+    const service = serviceWith(issuer.jwks);
+    const session = start(
+      {
+        ...environmentOf({
+          ECCLIUM_OAUTH_ISSUER: undefined,
+          ECCLIUM_OAUTH_RESOURCE: undefined,
+        }),
+        ECCLIUM_HTTP_TOKENS_FILE: tokensFileWith(privateDir('tokens'), bearer),
+      },
+      service,
+    );
+    const app = await session.bound;
+    expect(service.built).toEqual([]);
+    expect(await statusesOf(app, [tokenOf(issuer), bearer])).toEqual([
+      401, 200,
+    ]);
+    expect(authLines(session)).toMatchObject([
+      { outcome: 'denied', authReason: 'form' },
+    ]);
+    expect(session.listened[0]?.metrics.render(undefined)).toContain(
+      'ecclium_http_oauth_key_fetches_total{outcome="fetched"} 0',
+    );
+    await session.stop();
+  });
+});

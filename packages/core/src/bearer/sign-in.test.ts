@@ -11,9 +11,9 @@ import {
 import { createMemoryQuotaStore } from '@ecclium/mcp-churchtools-testkit';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
-import { signInRefusals } from '../identity/refusals.js';
+import { isFailedSignIn, signInRefusals } from '../identity/refusals.js';
 import { serializeBearerTokens } from './file.js';
-import { createBearerSignIn } from './sign-in.js';
+import { createBearerSignIn, createHttpSignIn } from './sign-in.js';
 import {
   type BearerTokenEntry,
   createBearerToken,
@@ -463,3 +463,124 @@ describe('createBearerSignIn', () => {
     expect(() => createBearerSignIn(options as never)).toThrow(TypeError);
   });
 });
+
+// Both ways of the sign-in over HTTP at once (ADR 0074): the header is
+// read once and the token goes by its prefix. The checks are fakes that
+// record what they get; the real ones have their own tests, and the start
+// of the server tests them together.
+describe('createHttpSignIn', () => {
+  const identity = (source: 'bearer' | 'oauth') =>
+    Object.freeze({
+      ok: true as const,
+      identity: Object.freeze({
+        source,
+        subject: 'person-id-1',
+        scopes: ['read'] as const,
+      }),
+    });
+  const fakes = () => {
+    const bearer = vi.fn<NonNullable<BearerCheck>>(() =>
+      Promise.resolve(identity('bearer')),
+    );
+    const jwt = vi.fn<NonNullable<JwtCheckFake>>(() =>
+      Promise.resolve(identity('oauth')),
+    );
+    return { bearer, jwt };
+  };
+  // Three parts of base64url, as a JWT has, signed by nobody.
+  const jwtText = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln';
+
+  it('sends a bearer token to the bearer tokens and any other to the check of a JWT', async () => {
+    const { bearer, jwt } = fakes();
+    const signIn = createHttpSignIn({ bearer, jwt });
+    const token = createBearerToken();
+    await expect(signIn(`Bearer ${token}`)).resolves.toMatchObject({
+      identity: { source: 'bearer' },
+    });
+    expect(bearer).toHaveBeenCalledWith(`Bearer ${token}`);
+    expect(jwt).not.toHaveBeenCalled();
+    await expect(signIn(`bearer   ${jwtText}`)).resolves.toMatchObject({
+      identity: { source: 'oauth' },
+    });
+    expect(jwt).toHaveBeenCalledWith(jwtText);
+    expect(bearer).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a request without a token or with another scheme before any check', async () => {
+    const { bearer, jwt } = fakes();
+    const signIn = createHttpSignIn({ bearer, jwt });
+    await expect(signIn(null)).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+    await expect(signIn(undefined)).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+    await expect(signIn('')).resolves.toEqual({ ok: false, reason: 'missing' });
+    await expect(signIn(`Basic ${jwtText}`)).resolves.toEqual({
+      ok: false,
+      reason: 'scheme',
+    });
+    expect(bearer).not.toHaveBeenCalled();
+    expect(jwt).not.toHaveBeenCalled();
+  });
+
+  it('gives a counted reason to a bearer token without the file of the tokens, never tokens_file', async () => {
+    const { jwt } = fakes();
+    const signIn = createHttpSignIn({ jwt });
+    const token = createBearerToken();
+    const broken = `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`;
+    const results = [
+      await signIn(`Bearer ${token}`),
+      await signIn(`Bearer ${broken}`),
+      await signIn('Bearer ecclium_mcp_short'),
+    ];
+    expect(results).toEqual([
+      { ok: false, reason: 'unknown' },
+      { ok: false, reason: 'checksum' },
+      { ok: false, reason: 'form' },
+    ]);
+    for (const result of results) {
+      expect(!result.ok && isFailedSignIn(result.reason)).toBe(true);
+    }
+    expect(jwt).not.toHaveBeenCalled();
+  });
+
+  it('sends every token to the bearer tokens without the OAuth mode, which refuse a JWT for its form', async () => {
+    const signIn = createHttpSignIn({
+      bearer: createBearerSignIn({ tokensFile: setup().path, clock: today }),
+    });
+    const result = await signIn(`Bearer ${jwtText}`);
+    expect(result).toEqual({ ok: false, reason: 'form' });
+    expect(!result.ok && isFailedSignIn(result.reason)).toBe(true);
+  });
+
+  it('gives failed when a check rejects', async () => {
+    const signIn = createHttpSignIn({
+      bearer: () => Promise.reject(new Error('broken')),
+      jwt: () => Promise.reject(new Error('broken')),
+    });
+    await expect(signIn(`Bearer ${createBearerToken()}`)).resolves.toEqual({
+      ok: false,
+      reason: 'failed',
+    });
+    await expect(signIn(`Bearer ${jwtText}`)).resolves.toEqual({
+      ok: false,
+      reason: 'failed',
+    });
+  });
+
+  it('needs at least one check, each a function', () => {
+    expect(() => createHttpSignIn({})).toThrow(TypeError);
+    expect(() =>
+      createHttpSignIn({ bearer: 'check' as unknown as BearerCheck }),
+    ).toThrow(TypeError);
+    expect(() =>
+      createHttpSignIn({ jwt: {} as unknown as JwtCheckFake }),
+    ).toThrow(TypeError);
+  });
+});
+
+type BearerCheck = Parameters<typeof createHttpSignIn>[0]['bearer'];
+type JwtCheckFake = Parameters<typeof createHttpSignIn>[0]['jwt'];

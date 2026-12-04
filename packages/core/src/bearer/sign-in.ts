@@ -30,10 +30,15 @@ import type {
   SignInRefusal,
   SignInResult,
 } from '../identity/refusals.js';
+import type { JwtCheck } from '../oauth/check.js';
 import { quotaTimeoutMs } from '../quota/budget.js';
 import { defaultTenantId, toTenantId } from '../tenant/tenant-id.js';
 import { readBearerTokensFile } from './file.js';
-import { bearerTokenFormProblem, findBearerToken } from './token.js';
+import {
+  bearerTokenFormProblem,
+  bearerTokenPrefix,
+  findBearerToken,
+} from './token.js';
 
 /** Where a check of the sign-in notes the last use of each token. */
 export interface BearerLastUse {
@@ -276,5 +281,66 @@ export function createBearerSignIn(options: BearerSignInOptions): BearerSignIn {
       await note(result.identity.subject, today);
     }
     return result;
+  };
+}
+
+/** The ways of the sign-in that {@link createHttpSignIn} combines. */
+export interface HttpSignInOptions {
+  /** The check of the static bearer tokens, when their file is set. */
+  readonly bearer?: BearerSignIn;
+  /** The check of a JWT of the sign-in service, in the OAuth mode. */
+  readonly jwt?: JwtCheck;
+}
+
+/**
+ * Builds the check of the sign-in of the server over HTTP with the static
+ * bearer tokens, the OAuth mode or both at once (ADR 0074). It reads the
+ * header `Authorization` once, with the scheme `Bearer`, and sends the
+ * token by its prefix: a token with the prefix of the bearer tokens to
+ * their check, any other to the check of a JWT. Without the OAuth mode
+ * every token goes to the check of the bearer tokens, which refuses a JWT
+ * for its form.
+ *
+ * Without the file of the tokens, a token with their prefix gets the
+ * reason of its form or `unknown`, as from a file without entries: each
+ * counts as a failed sign-in against the address of a client and stands
+ * in the audit, never `tokens_file`, which counts nowhere and would let
+ * anyone guess tokens without a limit.
+ *
+ * @param options - The checks of the ways the configuration sets, at
+ *   least one.
+ * @returns The check. Its promise never rejects: a failure of a check
+ *   itself is the reason `failed`.
+ * @throws {TypeError} When neither check is given or one is no function.
+ * @example
+ * ```ts
+ * const signIn = createHttpSignIn({ bearer, jwt });
+ * const result = await signIn(request.headers.get('authorization'));
+ * ```
+ */
+export function createHttpSignIn(options: HttpSignInOptions): BearerSignIn {
+  const { bearer, jwt } = options;
+  if (
+    (bearer === undefined && jwt === undefined) ||
+    (bearer !== undefined && typeof bearer !== 'function') ||
+    (jwt !== undefined && typeof jwt !== 'function')
+  ) {
+    throw new TypeError(
+      'The sign-in over HTTP needs the check of the bearer tokens, of a JWT, or both.',
+    );
+  }
+  return async (authorization) => {
+    try {
+      const presented = presentedOf(authorization);
+      if (presented.kind !== 'token') return refuse(presented.kind);
+      const { text } = presented;
+      if (jwt === undefined || text.startsWith(bearerTokenPrefix)) {
+        if (bearer !== undefined) return await bearer(authorization);
+        return refuse(bearerTokenFormProblem(text) ?? 'unknown');
+      }
+      return await jwt(text);
+    } catch {
+      return refuse('failed');
+    }
   };
 }

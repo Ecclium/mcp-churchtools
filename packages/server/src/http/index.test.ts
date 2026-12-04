@@ -497,7 +497,10 @@ describe('the answer to a refused sign-in', () => {
       ? 'Bearer realm="ecclium"'
       : 'Bearer realm="ecclium", error="invalid_token"';
 
-  it.each(signInRefusals)(
+  // Every reason but keys, which gets 503 below (ADR 0074).
+  const answeredWith401 = signInRefusals.filter((reason) => reason !== 'keys');
+
+  it.each(answeredWith401)(
     'answers %s with 401, its challenge and the reason in the log line only',
     async (reason) => {
       const { app, events, calls } = setup({
@@ -523,7 +526,7 @@ describe('the answer to a refused sign-in', () => {
 
   it('gives every reason of a request with a token the same status, headers and body', async () => {
     const answers = new Set<string>();
-    for (const reason of signInRefusals) {
+    for (const reason of answeredWith401) {
       if (reason === 'missing' || reason === 'scheme') continue;
       const { app } = setup({
         authenticate: () => Promise.resolve(refusedFor(reason)),
@@ -538,6 +541,78 @@ describe('the answer to a refused sign-in', () => {
       );
     }
     expect(answers.size).toBe(1);
+  });
+
+  // Without keys the server cannot check a JWT; the client keeps its
+  // sign-in and tries again, so that a person need not sign in anew at a
+  // sign-in service that may be down as well (ADR 0074).
+  it('answers keys with 503 and Retry-After 30, without a challenge and with the reason in the log line', async () => {
+    const { app, events, calls, refused, metrics } = setup({
+      authenticate: () => Promise.resolve(refusedFor('keys')),
+    });
+    const response = await modern(app, 'tools/list');
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBe('30');
+    expect(response.headers.get('www-authenticate')).toBeNull();
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await json(response)).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: {
+        code: -32000,
+        message:
+          'The server cannot check this sign-in at the moment. Wait the seconds in Retry-After before the next one.',
+      },
+    });
+    expect(calls).toEqual([]);
+    expect(refused).toEqual([]);
+    expect(events).toEqual([
+      { level: 'warn', event: 'http_auth_refused', fields: { reason: 'keys' } },
+    ]);
+    const text = metrics.render(undefined);
+    expect(text).toContain(
+      'ecclium_http_sign_ins_refused_total{reason="keys"} 1',
+    );
+    expect(text).toContain('ecclium_http_requests_total{status="503"} 1');
+  });
+
+  it('answers keys with 503 before the body, also for a body over the limit and for GET', async () => {
+    const { app } = setup({
+      authenticate: () => Promise.resolve(refusedFor('keys')),
+    });
+    let read = false;
+    const large = await app.fetch(
+      new Request(`${origin}${mcpPath}`, {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:8787',
+          'content-type': 'application/json',
+          'content-length': String(maxHttpBodyBytes + 1),
+          authorization: 'Bearer jwt',
+        },
+        body: new ReadableStream<Uint8Array>(
+          {
+            pull: (controller) => {
+              read = true;
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        duplex: 'half',
+      }),
+      connection,
+    );
+    expect(large.status).toBe(503);
+    expect(read).toBe(false);
+    const get = await app.fetch(
+      new Request(`${origin}${mcpPath}`, {
+        method: 'GET',
+        headers: { host: '127.0.0.1:8787', authorization: 'Bearer jwt' },
+      }),
+      connection,
+    );
+    expect(get.status).toBe(503);
   });
 
   it('logs the reason failed for a check that rejects', async () => {
@@ -593,7 +668,7 @@ describe('a refused sign-in for the audit', () => {
           ),
       });
       const response = await modern(app, 'tools/list');
-      expect(response.status).toBe(401);
+      expect(response.status).toBe(reason === 'keys' ? 503 : 401);
       // Frozen, so that the function cannot change what it was handed.
       for (const handed of refused) expect(Object.isFrozen(handed)).toBe(true);
       expect(refused).toEqual(
@@ -1700,6 +1775,45 @@ describe('the rate limit of the server over HTTP', () => {
     expect(calls).toEqual([]);
     // Counter-check: the address stays over its limit for wrong tokens.
     expect(await statuses(app, '192.0.2.1', 1)).toEqual([429]);
+  });
+
+  // A JWT while the server holds no keys is no failed sign-in: it never
+  // counts against an address and never gets 429, also from an address
+  // over its limit, and a valid token passes beside it (ADR 0074).
+  it('answers a JWT without keys with 503 before the body, never counts it and never limits it', async () => {
+    const { app, refused, metrics } = limited(
+      { failures: 2 },
+      {
+        authenticate: (request) => {
+          const header = request.headers.get('authorization');
+          return Promise.resolve(
+            header === `Bearer ${tokenA}`
+              ? signedIn(identityA)
+              : refusedFor(header === 'Bearer jwt' ? 'keys' : 'unknown'),
+          );
+        },
+      },
+    );
+    const keys = { authorization: 'Bearer jwt' };
+    expect(await statuses(app, '192.0.2.1', 12, keys)).toEqual(
+      new Array<number>(12).fill(503),
+    );
+    const { read } = await from(app, '192.0.2.1', keys);
+    expect(read).toBe(false);
+    expect(refused).toEqual([]);
+    // A valid token of the same address passes.
+    expect(
+      await statuses(app, '192.0.2.1', 1, {
+        authorization: `Bearer ${tokenA}`,
+      }),
+    ).toEqual([200]);
+    // Counter-check: two wrong tokens fill the limit, the third gets 429,
+    // and the JWT still gets 503 from that address.
+    expect(await statuses(app, '192.0.2.1', 3)).toEqual([401, 401, 429]);
+    expect(await statuses(app, '192.0.2.1', 1, keys)).toEqual([503]);
+    expect(metrics.render(undefined)).toContain(
+      'ecclium_http_rate_limited_total{limit="sign_ins"} 1',
+    );
   });
 
   it('counts no request without a token, with another scheme or refused for a fault of the server', async () => {

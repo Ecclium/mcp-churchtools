@@ -23,6 +23,7 @@ export {
   loadConfig,
   loadTokenCommandConfig,
   maxReportedProblems,
+  type OAuthSettings,
   type SettingKey,
   type SettingReport,
   type ShownValue,

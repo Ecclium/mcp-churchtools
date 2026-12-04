@@ -90,6 +90,12 @@ const labels: Readonly<Record<SettingKey, string>> = Object.freeze({
   httpMetricsPort: 'Metriken: Port',
   httpMetricsAddress: 'Metriken: Adresse',
   metricsAllowedHosts: 'Metriken: Hosts',
+  oauthIssuer: 'OAuth-Aussteller',
+  oauthResource: 'OAuth-Adresse',
+  oauthAlgorithms: 'OAuth-Algorithmen',
+  oauthAllowJwtType: 'OAuth-Typ JWT',
+  oauthScopeRead: 'Scope zum Lesen',
+  oauthScopeWrite: 'Scope zum Schreiben',
   stdioSubject: 'Subjekt über stdio',
   logLevel: 'Stufe des Logs',
 });
@@ -144,7 +150,8 @@ type Hidden =
   | 'drafts'
   | 'notices'
   | 'metrics'
-  | 'ping';
+  | 'ping'
+  | 'issuer';
 
 interface Value {
   readonly text: string;
@@ -175,8 +182,9 @@ const valueOf = (setting: SettingReport, showValues: boolean): Value => {
   // the providers, of the notices, of the metrics and of the ping, the key
   // files, the zone, the proxy, the switch for a runner without it, the
   // targets in the local network, the file of the bearer tokens, the
-  // allowed hosts, the trusted proxies, and the port and the hosts of the
-  // metrics may stay unset without a default.
+  // allowed hosts, the trusted proxies, the port and the hosts of the
+  // metrics, and the issuer and the address of the OAuth mode may stay
+  // unset without a default.
   if (setting.origin === 'unset') {
     switch (setting.key) {
       case 'timeZone':
@@ -224,6 +232,12 @@ const valueOf = (setting: SettingReport, showValues: boolean): Value => {
         return { text: 'kein Port' };
       case 'metricsAllowedHosts':
         return { text: 'nur Loopback' };
+      // Without the issuer there is no OAuth mode, and without it the
+      // address of the server is unused (ADR 0074).
+      case 'oauthIssuer':
+        return { text: 'kein OAuth-Modus' };
+      case 'oauthResource':
+        return { text: 'keine' };
       default:
         throw new TypeError(inconsistent);
     }
@@ -351,6 +365,22 @@ const valueOf = (setting: SettingReport, showValues: boolean): Value => {
         .join(', ');
       return shown.values.every(visible) ? { text } : { text, hides: 'host' };
     }
+    case 'issuer':
+      // The path of an issuer, such as the name of a realm, can name the
+      // parish as much as its host, so the whole issuer is masked
+      // (ADR 0074). It holds printable ASCII only, as the loader checked.
+      return showValues
+        ? { text: quote(shown.value) }
+        : { text: masked, hides: 'issuer' };
+    case 'resource': {
+      // The path is always /mcp, and a port or a name of loopback names no
+      // installation, like the allowed hosts.
+      const port = shown.port === '' ? '' : `:${shown.port}`;
+      const visible = showValues || loopbackHostNames.includes(shown.host);
+      return visible
+        ? { text: quote(`${shown.scheme}://${shown.host}${port}/mcp`) }
+        : { text: `${shown.scheme}://${masked}${port}/mcp`, hides: 'host' };
+    }
     case 'hidden':
       return { text: 'verborgen' };
     case 'none':
@@ -394,6 +424,7 @@ const hiddenNames: Readonly<Record<Hidden, readonly [string, string]>> =
     notices: ['der Pfad der Datei der Meldungen', 'ihn'],
     metrics: ['der Pfad der Metrikdatei', 'ihn'],
     ping: ['der Host der Ping-URL', 'ihn'],
+    issuer: ['der Aussteller des OAuth-Modus', 'ihn'],
   });
 
 const maskedNote = (hidden: readonly Hidden[]): string => {
@@ -561,6 +592,7 @@ export function renderConfigReport(
             'notices',
             'metrics',
             'ping',
+            'issuer',
           ] as const
         ).filter((entry) => hidden.has(entry)),
       ),

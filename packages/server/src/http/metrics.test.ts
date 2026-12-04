@@ -7,6 +7,7 @@ import {
   createHttpMetrics,
   httpMetricNames,
   isHttpMetrics,
+  keyFetchOutcomes,
   metricStatuses,
   rateLimitKinds,
   toolCallResults,
@@ -67,6 +68,10 @@ const fresh = [
   'ecclium_http_auth_lines_total{outcome="recorded"} 0',
   'ecclium_http_auth_lines_total{outcome="failed"} 0',
   'ecclium_http_auth_lines_total{outcome="limited"} 0',
+  '# HELP ecclium_http_oauth_key_fetches_total Abrufe der Schlüssel des Anmeldediensts im OAuth-Modus seit dem Start, je Ausgang: fetched mit einem Satz, den der Server benutzen kann, failed sonst; ohne OAuth-Modus bleiben beide bei 0.',
+  '# TYPE ecclium_http_oauth_key_fetches_total counter',
+  'ecclium_http_oauth_key_fetches_total{outcome="fetched"} 0',
+  'ecclium_http_oauth_key_fetches_total{outcome="failed"} 0',
   '# HELP ecclium_http_tool_calls_total Aufrufe von Tools über HTTP seit dem Start, je Ergebnis: ok, question für einen Schreibvorgang, der auf eine Antwort wartet, sonst der Fehlercode.',
   '# TYPE ecclium_http_tool_calls_total counter',
   'ecclium_http_tool_calls_total{result="ok"} 0',
@@ -145,6 +150,9 @@ describe('the text of the counters', () => {
     expect(labels(httpMetricNames.authLines, 'outcome')).toEqual([
       ...authLineOutcomes,
     ]);
+    expect(labels(httpMetricNames.keyFetches, 'outcome')).toEqual([
+      ...keyFetchOutcomes,
+    ]);
     expect(labels(httpMetricNames.toolCalls, 'result')).toEqual([
       ...toolCallResults,
     ]);
@@ -172,6 +180,9 @@ describe('counting', () => {
     metrics.countRefusedSignIn('expired');
     metrics.countLimited('sign_ins');
     metrics.countAuthLine('limited');
+    metrics.countKeyFetch('fetched');
+    metrics.countKeyFetch('failed');
+    metrics.countKeyFetch('failed');
     metrics.countToolCall('question');
     metrics.countToolCall('policy_denied');
     const text = metrics.render(undefined);
@@ -181,6 +192,12 @@ describe('counting', () => {
     expect(sample(text, httpMetricNames.limited, 'limit', 'sign_ins')).toBe(1);
     expect(sample(text, httpMetricNames.authLines, 'outcome', 'limited')).toBe(
       1,
+    );
+    expect(sample(text, httpMetricNames.keyFetches, 'outcome', 'fetched')).toBe(
+      1,
+    );
+    expect(sample(text, httpMetricNames.keyFetches, 'outcome', 'failed')).toBe(
+      2,
     );
     expect(sample(text, httpMetricNames.toolCalls, 'result', 'question')).toBe(
       1,
@@ -208,6 +225,7 @@ describe('counting', () => {
         metrics.countRefusedSignIn(value as never);
         metrics.countLimited(value as never);
         metrics.countAuthLine(value as never);
+        metrics.countKeyFetch(value as never);
         metrics.countToolCall(value as never);
       }).not.toThrow();
     }

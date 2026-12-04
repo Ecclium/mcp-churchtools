@@ -6,7 +6,9 @@
  * the sign-in, the checks of the body and only then the handler of the SDK,
  * which builds one instance of the mount for the request. Only `/healthz`
  * and `/readyz` answer after the checks of `Host` and `Origin` without a
- * sign-in, with a fixed word (ADR 0073).
+ * sign-in, with a fixed word (ADR 0073). A sign-in that the server cannot
+ * check because it holds no keys of the sign-in service gets 503, so that
+ * a client keeps its sign-in and tries again (ADR 0074).
  *
  * There is no way to a tool without a sign-in: the application cannot be
  * built without a function that checks one (ADR 0037). Older clients are served
@@ -26,6 +28,7 @@ import {
   isIpRange,
   isSignInRefusal,
   namesToken,
+  oauthKeysRetryMs,
   presentedCredential,
   type SignInRefusal,
   type SignInResult,
@@ -112,7 +115,7 @@ export interface HttpAppOptions {
   /**
    * Checks the sign-in of one request and gives its identity, or the
    * reason of the refusal from the fixed list, which the server answers
-   * with 401 (ADR 0074). A rejection, an identity of another form and a
+   * with 401, and the reason `keys` with 503 (ADR 0074). A rejection, an identity of another form and a
    * reason outside the list count as the reason `failed`. There is no
    * default: without a sign-in there is no server over HTTP (ADR 0037).
    */
@@ -283,6 +286,7 @@ const sentences = Object.freeze({
     'This sign-in sent too many requests. Wait the seconds in Retry-After before the next one.',
   signIns:
     'Too many failed sign-ins came from this address. Wait the seconds in Retry-After before the next one.',
+  keys: 'The server cannot check this sign-in at the moment. Wait the seconds in Retry-After before the next one.',
 });
 
 const noStore = Object.freeze({ 'cache-control': 'no-store' });
@@ -349,6 +353,27 @@ const unauthorized = (reason: SignInRefusal): Response =>
         'www-authenticate': presentedCredential(reason)
           ? `${challenge}, error="invalid_token"`
           : challenge,
+      },
+    },
+  );
+
+// The answer to a sign-in the server cannot check because it holds no keys
+// of the sign-in service it may use (ADR 0074): 503 with the pause after a
+// fetch that failed, and no challenge, so that a client keeps its sign-in
+// and tries again instead of sending the person to sign in anew at a
+// service that may be down as well.
+const keysUnavailable = (): Response =>
+  Response.json(
+    {
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32000, message: sentences.keys },
+    },
+    {
+      status: 503,
+      headers: {
+        ...noStore,
+        'retry-after': String(Math.ceil(oauthKeysRetryMs / 1000)),
       },
     },
   );
@@ -500,8 +525,8 @@ const checkedSignIn = (
  *   ports and schemes (ADR 0073);
  * - without a sign-in, after these checks, `GET` and `HEAD` of `/healthz`
  *   with 200 and of `/readyz` with 200 or 503, each with a fixed word in
- *   plain text; before a sign-in there is no other 200 and no 503 (ADR
- *   0073);
+ *   plain text; before a sign-in there is no other 200, and no other 503
+ *   than the one below for missing keys (ADR 0073);
  * - 401 without a valid sign-in, before the body is read, with the
  *   challenge `Bearer realm="ecclium"` in `WWW-Authenticate` and, when the
  *   request presented a token, `error="invalid_token"`; status, body and
@@ -514,6 +539,11 @@ const checkedSignIn = (
  *   refused for a fault of the server stays 401 (ADR 0073); a failed
  *   sign-in under the limit goes to `recordSignInRefusal` for the audit
  *   before its 401, one over it does not (ADR 0074);
+ * - 503 with `Retry-After: 30`, before the body is read, for a JWT while
+ *   the server holds no keys of the sign-in service it may use, without
+ *   counting against the address of a client, also over its limit, and
+ *   without a line in the audit; the log line and the counter of refused
+ *   sign-ins name the reason `keys` (ADR 0074);
  * - 415 for a `POST` without JSON as its content type, 413 for a body over
  *   1 MiB, 400 for one that is no JSON or nests deeper than 64 levels;
  * - an error of JSON-RPC for `subscriptions/listen`, before the handler;
@@ -649,6 +679,17 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     count(() => {
       metrics.countRefusedSignIn(reason);
     });
+    // Missing keys are a fault of the server or the sign-in service, not of
+    // the client: no count against its address, no line in the audit, and
+    // 503 instead of 401 (ADR 0074).
+    if (reason === 'keys') {
+      try {
+        logger.warn(authRefusedEvent, { reason });
+      } catch {
+        // The answer does not depend on the log.
+      }
+      return keysUnavailable();
+    }
     if (isFailedSignIn(reason)) {
       const counted = rateLimits.countFailedSignIn(
         clientAddressKeyOf(
@@ -879,7 +920,8 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // Health and readiness without a sign-in, behind the checks of Host and
   // Origin. Hono answers HEAD from these handlers without the body; every
   // other method on these paths ends with 404, so that before a sign-in
-  // there is no 200 and no 503 anywhere else (ADR 0073). /readyz never takes the signal of the request: a client
+  // there is no 200 anywhere else, and no 503 but the one of the path of
+  // MCP for missing keys of the sign-in service (ADR 0073, ADR 0074). /readyz never takes the signal of the request: a client
   // that goes away does not end the probe others wait for.
   app.get(healthPath, () => plain(200, 'ok'));
   app.get(readyPath, async () =>
