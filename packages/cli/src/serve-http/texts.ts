@@ -30,7 +30,7 @@ const proxy = '‹ECCLIUM_EGRESS_PROXY›';
 /** Fixed texts of the start and the end. */
 export const serveHttpTexts = Object.freeze({
   readOnly: `Der Server über HTTP liest nur. Schreib-Tools bietet er erst mit ${readOnly} auf ‹false› an.`,
-  noToken: `Die Datei aus ${file} hält kein Token, das heute gilt. Jede Anmeldung endet deshalb mit 401. Legen Sie mit ‹ecclium token create› ein Token an. Der Server liest die Datei bei jeder Anfrage neu, ein Neustart ist nicht nötig.`,
+  noToken: `Die Datei aus ${file} hält kein Token, das heute gilt. Jede Anmeldung mit einem Bearer-Token endet deshalb mit 401. Legen Sie mit ‹ecclium token create› ein Token an. Der Server liest die Datei bei jeder Anfrage neu, ein Neustart ist nicht nötig.`,
   signal:
     'Der Server über HTTP schliesst nach einem Signal. Laufende Anfragen enden noch, höchstens zehn Sekunden lang. Ein zweites Signal beendet ihn sofort.',
 });
@@ -188,7 +188,7 @@ export function oauthMetadataText(problem: OAuthMetadataProblem): string {
     case 'issuer':
       return `Die Metadaten des Anmeldediensts nennen einen anderen Aussteller als ${issuer}. Setzen Sie die Variable genau auf den Wert ‹issuer› aus den Metadaten, Zeichen für Zeichen, auch mit oder ohne ‹/› am Ende.`;
     case 'keys_address':
-      return 'Die Metadaten des Anmeldediensts nennen in ‹jwks_uri› keine Adresse mit ‹https›, die Ecclium annimmt: einen Namen mit Punkt, keine IP-Adresse und nicht ‹localhost›, einen Pfad ohne Query. Der Server muss den Dienst unter seinem Namen erreichen, wie ein Client.';
+      return 'Die Metadaten des Anmeldediensts nennen in ‹jwks_uri› keine Adresse mit ‹https›, die Ecclium annimmt: einen Namen mit Punkt, keine IP-Adresse und nicht ‹localhost›, einen Pfad ohne Query. Der Server muss den Dienst unter seinem Namen erreichen, wie ein Client. Stellen Sie im Anmeldedienst die Adresse ein, unter der er öffentlich erreichbar ist, bei Keycloak etwa mit der Option ‹hostname›.';
     case 'internal':
       return 'Der Start im OAuth-Modus scheiterte an einem inneren Fehler. Das Log nennt die Zeilen des ausgehenden Wegs.';
   }
@@ -211,9 +211,9 @@ export function oauthKeysText(problem: OAuthKeysProblem): string {
     case 'unreachable':
       return 'Der Server konnte die Schlüssel des Anmeldediensts nicht holen. Prüfen Sie, ob der Dienst läuft und dieser Rechner die Adresse aus ‹jwks_uri› seiner Metadaten erreicht.';
     case 'form':
-      return 'Die Schlüssel des Anmeldediensts sind kein JSON Web Key Set, das Ecclium lesen kann, oder mehr als 32 Schlüssel.';
+      return 'Die Schlüssel des Anmeldediensts sind kein JSON Web Key Set, das Ecclium lesen kann, oder mehr als 32 Schlüssel. Prüfen Sie, ob unter der Adresse aus ‹jwks_uri› der Anmeldedienst antwortet, und entfernen Sie dort Schlüssel, die er nicht mehr braucht.';
     case 'none':
-      return `Unter den Schlüsseln des Anmeldediensts ist keiner, mit dem der Server ein JWT mit den Algorithmen aus ${algorithms} prüfen kann. Keycloak signiert voreingestellt mit ‹RS256›: Setzen Sie dann ${algorithms} auf ‹RS256›, oder legen Sie im Realm einen Schlüssel für ‹ES256› an.`;
+      return `Unter den Schlüsseln des Anmeldediensts ist keiner, mit dem der Server ein JWT mit den Algorithmen aus ${algorithms} prüfen kann. Keycloak signiert voreingestellt mit ‹RS256›: Setzen Sie dann ${algorithms} auf ‹RS256›, oder legen Sie im Realm einen Schlüssel für ‹ES256› an und stellen Sie ‹ES256› als voreingestellten Algorithmus des Realms ein.`;
     case 'internal':
       return 'Der Start im OAuth-Modus scheiterte an einem inneren Fehler. Das Log nennt die Zeilen des ausgehenden Wegs.';
   }

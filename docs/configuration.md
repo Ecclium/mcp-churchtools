@@ -195,7 +195,7 @@ Wie viele Anfragen `ecclium serve-http` je Token und Minute annimmt ([ADR 0073](
 
 ## `ECCLIUM_HTTP_FAILED_SIGN_INS_PER_MINUTE`
 
-Wie viele gescheiterte Anmeldungen `ecclium serve-http` je Adresse eines Clients und Minute mit 401 beantwortet ([ADR 0073](adr/0073-betrieb-ueber-http.md)). Jeder weitere Fehlversuch im selben Fenster von 60 Sekunden erhält 429 mit `Retry-After`; ein gültiges Token geht auch dann durch. Eine Anfrage ohne Token oder mit einem anderen Schema als `Bearer` zählt nicht, ebenso wenig ein JWT, das nur abgelaufen ist, und eine Abweisung, weil die Datei der Tokens fehlt oder ungültig ist, die Schlüssel des Anmeldediensts fehlen oder die Prüfung scheiterte. Eine IPv6-Adresse zählt mit ihrem ganzen `/64`. Kein Wert schaltet die Grenze ab. Für den Runner nicht erlaubt.
+Wie viele gescheiterte Anmeldungen `ecclium serve-http` je Adresse eines Clients und Minute mit 401 beantwortet ([ADR 0073](adr/0073-betrieb-ueber-http.md)). Jeder weitere Fehlversuch im selben Fenster von 60 Sekunden erhält 429 mit `Retry-After`; ein gültiges Token geht auch dann durch. Eine Anfrage ohne Token oder mit einem anderen Schema als `Bearer` zählt nicht, ebenso wenig ein JWT, das nur abgelaufen ist, und eine Abweisung, weil die gesetzte Datei der Tokens fehlt oder ungültig ist, die Schlüssel des Anmeldediensts fehlen oder die Prüfung scheiterte. Ohne `ECCLIUM_HTTP_TOKENS_FILE` zählt ein Token mit dem Präfix `ecclium_mcp_` als Fehlversuch. Eine IPv6-Adresse zählt mit ihrem ganzen `/64`. Kein Wert schaltet die Grenze ab. Für den Runner nicht erlaubt.
 
 ## `ECCLIUM_HTTP_METRICS_PORT`
 
@@ -219,7 +219,7 @@ Die Adresse des Servers im OAuth-Modus, genau so, wie sie im Connector des Clien
 
 ## `ECCLIUM_OAUTH_ALGORITHMS`
 
-Die Algorithmen, mit denen ein JWT im OAuth-Modus signiert sein darf, als Liste mit Komma ohne Leerzeichen, etwa `ES256,RS256`. Nur Algorithmen mit öffentlichem Schlüssel: `none` und Algorithmen mit gemeinsamem Geheimnis wie `HS256` nimmt der Server nie an, und der Algorithmus im Kopf eines Tokens wählt nie selbst. Keycloak signiert voreingestellt mit `RS256`; setzen Sie dann `RS256`, oder legen Sie im Realm einen Schlüssel für `ES256` an. Nur mit `ECCLIUM_OAUTH_ISSUER`. Für den Runner nicht erlaubt.
+Die Algorithmen, mit denen ein JWT im OAuth-Modus signiert sein darf, als Liste mit Komma ohne Leerzeichen, etwa `ES256,RS256`. Nur Algorithmen mit öffentlichem Schlüssel: `none` und Algorithmen mit gemeinsamem Geheimnis wie `HS256` nimmt der Server nie an, und der Algorithmus im Kopf eines Tokens wählt nie selbst. Keycloak signiert voreingestellt mit `RS256`; setzen Sie dann `RS256`, oder legen Sie im Realm einen Schlüssel für `ES256` an und stellen Sie `ES256` als voreingestellten Algorithmus des Realms ein. Ein Schlüssel allein genügt nicht. Nur mit `ECCLIUM_OAUTH_ISSUER`. Für den Runner nicht erlaubt.
 
 ## `ECCLIUM_OAUTH_ALLOW_JWT_TYP`
 

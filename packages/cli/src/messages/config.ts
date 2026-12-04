@@ -744,7 +744,7 @@ const problems: Readonly<
   http_metrics_port_taken: (name = metricsPort) =>
     message(
       `${name} nennt denselben Port, an dem der Server über HTTP MCP anbietet.`,
-      'MCP und Metriken brauchen je einen eigenen Port: MCP antwortet nur mit einem Bearer-Token, die Metriken antworten ohne Anmeldung, und ein Port lässt sich nur einmal belegen.',
+      'MCP und Metriken brauchen je einen eigenen Port: MCP antwortet nur nach einer Anmeldung, die Metriken antworten ohne Anmeldung, und ein Port lässt sich nur einmal belegen.',
       `Wählen Sie für ${name} einen anderen Port als den des Servers aus ${httpPort}, ${noMetrics}`,
     ),
   // The OAuth mode of the server over HTTP (ADR 0074). The report names
@@ -770,7 +770,7 @@ const problems: Readonly<
   oauth_scope_invalid: (name = oauthScopeRead) =>
     message(
       `Der Wert in ${name} ist kein Name eines Scopes.`,
-      'Ein Scope hat 1 bis 128 Zeichen aus ASCII ohne Leerzeichen, Anführungszeichen und Backslash, wie es OAuth 2.0 festlegt. Der Server sucht ihn im Claim ‹scope› jedes Tokens.',
+      'Ein Scope hat 1 bis 128 Zeichen, nach OAuth 2.0 nur sichtbare Zeichen aus ASCII ohne Leerzeichen, Anführungszeichen und Backslash. Der Server sucht ihn im Claim ‹scope› jedes Tokens.',
       `Setzen Sie den Namen, den Ihr Anmeldedienst vergibt, etwa ‹ecclium:read› für ${oauthScopeRead} und ‹ecclium:write› für ${oauthScopeWrite}, oder entfernen Sie die Variable für diese Voreinstellung.`,
     ),
   oauth_scopes_same: (name = oauthScopeWrite) =>
