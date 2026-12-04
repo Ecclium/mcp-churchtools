@@ -6,7 +6,9 @@
  * the sign-in, the checks of the body and only then the handler of the SDK,
  * which builds one instance of the mount for the request. Only `/healthz`
  * and `/readyz` answer after the checks of `Host` and `Origin` without a
- * sign-in, with a fixed word (ADR 0073). A sign-in that the server cannot
+ * sign-in, with a fixed word (ADR 0073), and in the OAuth mode the metadata
+ * of the protected resource, the same document from the configuration for
+ * every request (RFC 9728, ADR 0074). A sign-in that the server cannot
  * check because it holds no keys of the sign-in service gets 503, so that
  * a client keeps its sign-in and tries again (ADR 0074).
  *
@@ -76,6 +78,11 @@ import { clientAddressKeyOf } from './client-address.js';
 import { type HttpMetrics, isHttpMetrics } from './metrics.js';
 import { type HttpRateLimits, isHttpRateLimits } from './rate-limit.js';
 import { type HttpReadiness, isHttpReadiness } from './readiness.js';
+import {
+  type HttpOAuthResource,
+  type OAuthAnswers,
+  oauthAnswersOf,
+} from './resource-metadata.js';
 import { asJsonWhenSingle } from './stream.js';
 
 /** The path of MCP. Every path but this and the two below ends with 404. */
@@ -187,6 +194,14 @@ export interface HttpAppOptions {
    * server over HTTP.
    */
   readonly metrics: HttpMetrics;
+  /**
+   * The OAuth mode, when the configuration sets it: the address of the
+   * server, the issuer and the names of the scopes of the sign-in service
+   * (ADR 0074). With it the application serves the metadata of the
+   * protected resource without a sign-in, and every 401 points to them;
+   * without it both paths of the metadata end with 404.
+   */
+  readonly oauth?: HttpOAuthResource;
 }
 
 /** What the server knows of the connection a request came in on. */
@@ -338,8 +353,14 @@ const challenge = 'Bearer realm="ecclium"';
 // The answer to a refused sign-in: the same status, body and challenge for
 // every reason of a request that presented a token, so that a client
 // learns nothing about which check failed. RFC 6750 names no error for a
-// request without a token of the scheme Bearer (ADR 0074).
-const unauthorized = (reason: SignInRefusal): Response =>
+// request without a token of the scheme Bearer (ADR 0074). In the OAuth
+// mode every challenge points to the metadata of the protected resource
+// and names the scopes to ask for, for every reason the same, also for a
+// bearer token (RFC 9728, ADR 0074).
+const unauthorized = (
+  reason: SignInRefusal,
+  oauth: OAuthAnswers | undefined,
+): Response =>
   Response.json(
     {
       jsonrpc: '2.0',
@@ -350,9 +371,9 @@ const unauthorized = (reason: SignInRefusal): Response =>
       status: 401,
       headers: {
         ...noStore,
-        'www-authenticate': presentedCredential(reason)
-          ? `${challenge}, error="invalid_token"`
-          : challenge,
+        'www-authenticate': `${challenge}${
+          presentedCredential(reason) ? ', error="invalid_token"' : ''
+        }${oauth?.unauthorized ?? ''}`,
       },
     },
   );
@@ -379,8 +400,15 @@ const keysUnavailable = (): Response =>
   );
 
 // The answer to a write tool called with a sign-in that may only read,
-// with the ID of its request (ADR 0074).
-const insufficientScope = (id: string | number | null): Response =>
+// with the ID of its request (ADR 0074). A sign-in of the OAuth mode learns
+// the scope for write of its sign-in service and where the metadata stand,
+// so that it can ask for that scope (RFC 6750, section 3.1); a bearer token
+// learns the scope write, which only `ecclium token` gives.
+const insufficientScope = (
+  id: string | number | null,
+  identity: Identity,
+  oauth: OAuthAnswers | undefined,
+): Response =>
   Response.json(
     {
       jsonrpc: '2.0',
@@ -391,7 +419,10 @@ const insufficientScope = (id: string | number | null): Response =>
       status: 403,
       headers: {
         ...noStore,
-        'www-authenticate': `${challenge}, error="insufficient_scope", scope="write"`,
+        'www-authenticate':
+          identity.source === 'oauth' && oauth !== undefined
+            ? `${challenge}${oauth.insufficientScope}`
+            : `${challenge}, error="insufficient_scope", scope="write"`,
       },
     },
   );
@@ -525,13 +556,18 @@ const checkedSignIn = (
  *   ports and schemes (ADR 0073);
  * - without a sign-in, after these checks, `GET` and `HEAD` of `/healthz`
  *   with 200 and of `/readyz` with 200 or 503, each with a fixed word in
- *   plain text; before a sign-in there is no other 200, and no other 503
- *   than the one below for missing keys (ADR 0073);
+ *   plain text, and in the OAuth mode of
+ *   `/.well-known/oauth-protected-resource/mcp` and
+ *   `/.well-known/oauth-protected-resource` with 200 and the metadata of
+ *   the protected resource as JSON (RFC 9728), outside it with 404; before
+ *   a sign-in there is no other 200, and no other 503 than the one below
+ *   for missing keys (ADR 0073, ADR 0074);
  * - 401 without a valid sign-in, before the body is read, with the
  *   challenge `Bearer realm="ecclium"` in `WWW-Authenticate` and, when the
- *   request presented a token, `error="invalid_token"`; status, body and
- *   challenge are the same for every reason of such a request, and only
- *   the log line names the reason (ADR 0074);
+ *   request presented a token, `error="invalid_token"`, in the OAuth mode
+ *   followed by `resource_metadata` and `scope` with the scopes of the
+ *   metadata; status, body and challenge are the same for every reason of
+ *   such a request, and only the log line names the reason (ADR 0074);
  * - 429 with `Retry-After`, before the body is read, for a failed sign-in
  *   over the limit of the address of the client, and for a request over
  *   the limit of its principal; a valid token passes also from an address
@@ -549,7 +585,9 @@ const checkedSignIn = (
  * - an error of JSON-RPC for `subscriptions/listen`, before the handler;
  * - 403 with `error="insufficient_scope", scope="write"` for a call of a
  *   write tool with a sign-in that may only read, after the handler, so
- *   that the pipeline refuses the call and its audit holds it;
+ *   that the pipeline refuses the call and its audit holds it; for a
+ *   sign-in of the OAuth mode with the scope for write of the sign-in
+ *   service and `resource_metadata` instead;
  * - 404 for any other path and for any other method on `/healthz` and
  *   `/readyz`, 500 with a fixed sentence when the application itself
  *   fails.
@@ -567,8 +605,9 @@ const checkedSignIn = (
  * @param options - What the mount needs, the check of the sign-in and the
  *   allowed hosts.
  * @returns The server, frozen: `fetch` and `close`.
- * @throws {TypeError} When the version breaks its form or the list of
- *   hosts is empty or holds an entry of another form; the message never
+ * @throws {TypeError} When the version breaks its form, the list of hosts
+ *   is empty or holds an entry of another form, or the OAuth mode lacks the
+ *   address, the issuer or two scopes of their form; the message never
  *   holds the value.
  * @example
  * ```ts
@@ -615,6 +654,22 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   if (!isHttpMetrics(metrics)) {
     throw new TypeError('The server over HTTP needs its counters.');
   }
+  // The write tools of the catalog, the same the mount hides from a
+  // sign-in without the scope write and the gate of the pipeline refuses
+  // to it (ADR 0074).
+  const writeTools: ReadonlySet<string> = new Set(
+    options.catalog
+      .list()
+      .filter((entry) => entry.meta.capability === 'write')
+      .map((entry) => entry.name),
+  );
+  // The answers of the OAuth mode, once for the process: the document of
+  // the protected resource and what the challenges add. The scope for
+  // write only when there is a tool that needs it (ADR 0074).
+  const oauth: OAuthAnswers | undefined =
+    options.oauth === undefined
+      ? undefined
+      : oauthAnswersOf(options.oauth, mcpPath, writeTools.size > 0);
   // A counter that fails never changes an answer.
   const count = (action: () => void): void => {
     try {
@@ -713,18 +768,8 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     } catch {
       // The answer does not depend on the log.
     }
-    return unauthorized(reason);
+    return unauthorized(reason, oauth);
   };
-
-  // The write tools of the catalog, the same the mount hides from a
-  // sign-in without the scope write and the gate of the pipeline refuses
-  // to it (ADR 0074).
-  const writeTools: ReadonlySet<string> = new Set(
-    options.catalog
-      .list()
-      .filter((entry) => entry.meta.capability === 'write')
-      .map((entry) => entry.name),
-  );
 
   const identityOf = (context: McpRequestContext): Identity | undefined => {
     const extra = context.authInfo?.extra;
@@ -862,7 +907,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         // The call ended either way; the answer is replaced.
       }
       warn(scopeRefusedEvent);
-      return insufficientScope(requestIdOf(parsed));
+      return insufficientScope(requestIdOf(parsed), identity, oauth);
     }
     return asJsonWhenSingle(answer);
   };
@@ -920,13 +965,33 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // Health and readiness without a sign-in, behind the checks of Host and
   // Origin. Hono answers HEAD from these handlers without the body; every
   // other method on these paths ends with 404, so that before a sign-in
-  // there is no 200 anywhere else, and no 503 but the one of the path of
-  // MCP for missing keys of the sign-in service (ADR 0073, ADR 0074). /readyz never takes the signal of the request: a client
-  // that goes away does not end the probe others wait for.
+  // there is no 200 but these and the metadata below, and no 503 but the
+  // one of the path of MCP for missing keys of the sign-in service (ADR
+  // 0073, ADR 0074). /readyz never takes the signal of the request: a
+  // client that goes away does not end the probe others wait for.
   app.get(healthPath, () => plain(200, 'ok'));
   app.get(readyPath, async () =>
     (await readiness.check()) ? plain(200, 'ready') : plain(503, 'not ready'),
   );
+  // The metadata of the protected resource, only in the OAuth mode, at the
+  // path with /mcp, which clients try first, and at the root, which some
+  // try as well (RFC 9728, section 3). The same bytes for every request,
+  // without a line in the log, without CORS like every answer, and not to
+  // be kept, so that a change of the configuration holds at the next
+  // request (ADR 0074).
+  if (oauth !== undefined) {
+    const { document } = oauth;
+    for (const path of oauth.paths) {
+      app.get(
+        path,
+        () =>
+          new Response(document, {
+            status: 200,
+            headers: { ...noStore, 'content-type': 'application/json' },
+          }),
+      );
+    }
+  }
   app.notFound(() => new Response(null, { status: 404, headers: noStore }));
   app.onError(() => {
     fail(internalErrorEvent);

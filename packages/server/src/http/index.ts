@@ -16,6 +16,9 @@
  * - `createHttpMetrics` builds the counters of the process and their text
  *   in the format of Prometheus, which `listenHttp` serves on a port of
  *   its own when the operator sets one (ADR 0073).
+ * - `resourceMetadataPath` is the path of the metadata of the protected
+ *   resource, which the application serves in the OAuth mode from the
+ *   option `oauth` (RFC 9728, ADR 0074).
  *
  * It hands out only functions and types of its own folder, never the
  * mount, the handler or an object of the SDK, of Hono or of node:http.
@@ -81,6 +84,10 @@ export {
   type MetricsAppOptions,
   metricsPath,
 } from './metrics-app.js';
+export {
+  type HttpOAuthResource,
+  resourceMetadataPath,
+} from './resource-metadata.js';
 export {
   createHttpReadiness,
   type HttpReadiness,
