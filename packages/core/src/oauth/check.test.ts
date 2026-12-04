@@ -434,6 +434,15 @@ describe('createJwtCheck refuses', () => {
     });
   });
 
+  it('a signed token over the limit with form, one under it accepted', async () => {
+    const over = es256.sign(claims({ pad: 'x'.repeat(5900) }));
+    const under = es256.sign(claims({ pad: 'x'.repeat(5700) }));
+    expect(over.length).toBeGreaterThan(maxJwtLength);
+    expect(under.length).toBeLessThanOrEqual(maxJwtLength);
+    expect(await reasonOf(over)).toBe('form');
+    expect(await reasonOf(under)).toBe('ok');
+  });
+
   it.each([
     ['empty', ''],
     ['too long', 'k'.repeat(maxOAuthKeyIdLength + 1)],
