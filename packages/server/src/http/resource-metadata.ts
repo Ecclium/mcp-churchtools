@@ -62,25 +62,48 @@ export interface OAuthAnswers {
 // The longest issuer the place takes, well above what the loader allows.
 const maxIssuerLength = 1024;
 
+// A host as the grammar of the allowed hosts writes it: labels of small
+// letters, digits and hyphens, or an IPv6 address in brackets, with or
+// without a port. The parser of URLs takes a quote or a comma in a host,
+// which would break the challenge, so the place checks the host itself.
+const hostPattern =
+  /^(?:[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})*|\[[0-9a-f:.]{2,45}\])(?::[0-9]{1,5})?$/;
+
 // Whether the address has the one form the loader gives: scheme, host and
 // the path of MCP, without user, query, fragment or a slash at the end.
 // The parser lowercases the host and drops a default port, so any other
-// spelling differs from the form it builds. This also keeps a quote, a
-// backslash and a line break out of the headers.
+// spelling differs from the form it builds; with the grammar of the host
+// this keeps a quote, a comma, a backslash and a line break out of the
+// headers.
 const isResource = (value: unknown, mcpPath: string): value is string => {
   if (typeof value !== 'string') return false;
   const url = URL.parse(value);
   return (
     url !== null &&
     (url.protocol === 'https:' || url.protocol === 'http:') &&
+    hostPattern.test(url.host) &&
     value === `${url.protocol}//${url.host}${mcpPath}`
   );
 };
 
-const isIssuer = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  value.length <= maxIssuerLength &&
-  URL.parse(value)?.protocol === 'https:';
+// An issuer with https and without user, query or fragment (RFC 8414,
+// section 2). It goes into the document only, through JSON.
+const isIssuer = (value: unknown): value is string => {
+  if (typeof value !== 'string' || value.length > maxIssuerLength) {
+    return false;
+  }
+  const url = URL.parse(value);
+  return (
+    url !== null &&
+    url.protocol === 'https:' &&
+    url.username === '' &&
+    url.password === '' &&
+    url.search === '' &&
+    url.hash === '' &&
+    !value.includes('?') &&
+    !value.includes('#')
+  );
+};
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

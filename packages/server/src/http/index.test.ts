@@ -1107,9 +1107,13 @@ describe('the OAuth mode over HTTP', () => {
 
   it('answers HEAD of the metadata without a body and every other method or path near them with 404', async () => {
     const { app, checks } = oauthSetup();
-    const head = await get(app, paths[0] ?? '', 'HEAD');
-    expect(head.status).toBe(200);
-    expect(await head.text()).toBe('');
+    for (const path of paths) {
+      const head = await get(app, path, 'HEAD');
+      expect(head.status).toBe(200);
+      expect(head.headers.get('cache-control')).toBe('no-store');
+      expect(head.headers.get('content-type')).toBe('application/json');
+      expect(await head.text()).toBe('');
+    }
     for (const [method, path] of [
       ['POST', paths[0]],
       ['PUT', paths[1]],
@@ -1130,20 +1134,25 @@ describe('the OAuth mode over HTTP', () => {
     expect(checks.count).toBe(0);
   });
 
-  it('keeps the metadata behind the checks of Host and Origin', async () => {
-    const { app } = oauthSetup();
-    expect(
-      (await get(app, paths[0] ?? '', 'GET', { host: 'mcp.example.org' }))
-        .status,
-    ).toBe(403);
-    expect(
-      (
-        await get(app, paths[0] ?? '', 'GET', {
-          origin: 'https://attacker.example.net',
-        })
-      ).status,
-    ).toBe(403);
-  });
+  it.each(paths)(
+    'keeps %s behind the checks of Host and Origin, for GET and HEAD',
+    async (path) => {
+      const { app, checks } = oauthSetup();
+      for (const method of ['GET', 'HEAD']) {
+        expect(
+          (await get(app, path, method, { host: 'mcp.example.org' })).status,
+        ).toBe(403);
+        expect(
+          (
+            await get(app, path, method, {
+              origin: 'https://attacker.example.net',
+            })
+          ).status,
+        ).toBe(403);
+      }
+      expect(checks.count).toBe(0);
+    },
+  );
 
   it('counter-check: without the OAuth mode both paths of the metadata end with 404', async () => {
     const { app } = setup();
@@ -1163,6 +1172,12 @@ describe('the OAuth mode over HTTP', () => {
     expect(refused.status).toBe(401);
     expect(refused.headers.get('www-authenticate')).toBe(
       `Bearer realm="ecclium", resource_metadata="${metadataUrl}", scope="ecclium:read ecclium:write"`,
+    );
+    // With a token the error comes first, then the pointer and the scopes.
+    const withToken = await modern(app, 'tools/list');
+    expect(withToken.status).toBe(401);
+    expect(withToken.headers.get('www-authenticate')).toBe(
+      'Bearer realm="ecclium", error="invalid_token", resource_metadata="https://mcp.example.org/.well-known/oauth-protected-resource/mcp", scope="ecclium:read ecclium:write"',
     );
   });
 
@@ -1217,6 +1232,32 @@ describe('the OAuth mode over HTTP', () => {
     ]);
   });
 
+  it('lets a sign-in of the OAuth mode with the scope write call the write tool, without a challenge', async () => {
+    const { app, calls } = setup({
+      oauth,
+      catalog: writing,
+      readOnly: false,
+      authenticate: () =>
+        Promise.resolve(
+          signedIn(
+            Object.freeze({
+              ...oauthReader,
+              scopes: Object.freeze(['read', 'write'] as const),
+            }),
+          ),
+        ),
+    });
+    const response = await modern(app, 'tools/call', {
+      name: writeTool,
+      arguments: { note: 'x' },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('www-authenticate')).toBeNull();
+    expect(calls.map((call) => call.request.scopes)).toEqual([
+      ['read', 'write'],
+    ]);
+  });
+
   it('counter-check: a 403 of a sign-in of the OAuth mode at a server without the OAuth mode keeps write', async () => {
     const { app } = setup({
       catalog: writing,
@@ -1248,6 +1289,18 @@ describe('the OAuth mode over HTTP', () => {
       { resource: 'https://mcp.example.org:443/mcp' },
     ],
     ['an address with a quote', { resource: 'https://mcp.example.org/mcp"' }],
+    [
+      'an address with a quote in the host',
+      { resource: 'https://mcp"x.example.org/mcp' },
+    ],
+    [
+      'an address with a comma in the host',
+      { resource: 'https://mcp,x.example.org/mcp' },
+    ],
+    [
+      'an address with a user',
+      { resource: 'https://user@mcp.example.org/mcp' },
+    ],
     ['an address of another scheme', { resource: 'ftp://mcp.example.org/mcp' }],
     ['an address that is no text', { resource: 7 }],
     [
@@ -1255,6 +1308,22 @@ describe('the OAuth mode over HTTP', () => {
       { issuer: 'http://login.example.org/realms/x' },
     ],
     ['an issuer that is no address', { issuer: 'login' }],
+    [
+      'an issuer with a query',
+      { issuer: 'https://login.example.org/realms/x?a=1' },
+    ],
+    [
+      'an issuer with an empty query',
+      { issuer: 'https://login.example.org/realms/x?' },
+    ],
+    [
+      'an issuer with a fragment',
+      { issuer: 'https://login.example.org/realms/x#f' },
+    ],
+    [
+      'an issuer with a user',
+      { issuer: 'https://user@login.example.org/realms/x' },
+    ],
     [
       'an issuer over the limit',
       { issuer: `https://login.example.org/${'a'.repeat(1024)}` },
@@ -1268,6 +1337,15 @@ describe('the OAuth mode over HTTP', () => {
       { scopes: { read: 'ecclium:read', write: 'ecclium"write' } },
     ],
     ['the same scope twice', { scopes: { read: 'ecclium', write: 'ecclium' } }],
+    ['an empty scope', { scopes: { read: '', write: 'ecclium:write' } }],
+    [
+      'a scope with a backslash',
+      { scopes: { read: 'ecclium:read', write: 'ecclium\\write' } },
+    ],
+    [
+      'a scope with a line break',
+      { scopes: { read: 'ecclium:read', write: 'ecclium\nwrite' } },
+    ],
     ['no scopes', { scopes: undefined }],
   ] as const)(
     'cannot be built with %s, and the message holds no value',
@@ -1279,7 +1357,9 @@ describe('the OAuth mode over HTTP', () => {
         thrown = error;
       }
       expect(thrown).toBeInstanceOf(TypeError);
-      expect(String(thrown)).not.toMatch(/example|ecclium:|ecclium"/);
+      expect((thrown as Error).message).toBe(
+        'The OAuth mode of the server over HTTP needs the address of the server, the issuer and two scopes.',
+      );
     },
   );
 
