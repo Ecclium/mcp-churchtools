@@ -51,7 +51,7 @@ Gewählt ist die dritte Option statt des bisher vorgesehenen tsdown.
 - Die Trennung von fd 2 aus ADR 0054 hängt jetzt auch davon ab, wie rolldown die Chunks schneidet. Ändert eine neue Version von rolldown den Schnitt, scheitert `product:pack` an der Prüfung der Importe oder an der Messung, nicht erst im Betrieb.
 - Werkzeuge, die Abhängigkeiten in `node_modules` suchen, sehen im Bündel nichts. Die SBOM entsteht deshalb in Phase 8 aus dem Lockfile (ADR 0022, ADR 0053).
 - **Lizenzlücke, offen bis Phase 8:** Das Produkt trägt `LICENSE` mit der Elastic License 2.0, `NOTICE` und unter `LICENSES/` die Texte der Apache License 2.0 und von CC BY 4.0. Die Lizenztexte der gebündelten Pakete unter MIT und anderen freizügigen Lizenzen liegen ihm noch nicht bei, und von ihren Lizenzkommentaren behält das Bündel nur die markierten. Weil beide Pakete `private` bleiben und nichts veröffentlicht wird, gibt es noch keine Weitergabe. Vor dem ersten Release erzeugt Phase 8 die Hinweise Dritter aus dem Lockfile und aus der Liste des gebündelten Codes, und die Prüfung der Dateien verlangt sie dann im Tarball (ADR 0058).
-- `pnpm ci:check` wird um das Bündeln, Packen und den Rauchtest länger, lokal um rund eine halbe Minute.
+- `pnpm ci:check` wird um das Bündeln, Packen und den Rauchtest länger, lokal um rund sieben Sekunden.
 - Das Produkt hat keine Programmierschnittstelle. Wer Ecclium erweitert, baut gegen die Schnittstelle für Erweiterungen.
 
 ## Umsetzung
