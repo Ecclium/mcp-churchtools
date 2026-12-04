@@ -576,6 +576,45 @@ describe('the answer to a refused sign-in', () => {
     expect(text).toContain('ecclium_http_requests_total{status="503"} 1');
   });
 
+  it('answers keys with 503 before the body, also for a body over the limit and for GET', async () => {
+    const { app } = setup({
+      authenticate: () => Promise.resolve(refusedFor('keys')),
+    });
+    let read = false;
+    const large = await app.fetch(
+      new Request(`${origin}${mcpPath}`, {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:8787',
+          'content-type': 'application/json',
+          'content-length': String(maxHttpBodyBytes + 1),
+          authorization: 'Bearer jwt',
+        },
+        body: new ReadableStream<Uint8Array>(
+          {
+            pull: (controller) => {
+              read = true;
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        duplex: 'half',
+      }),
+      connection,
+    );
+    expect(large.status).toBe(503);
+    expect(read).toBe(false);
+    const get = await app.fetch(
+      new Request(`${origin}${mcpPath}`, {
+        method: 'GET',
+        headers: { host: '127.0.0.1:8787', authorization: 'Bearer jwt' },
+      }),
+      connection,
+    );
+    expect(get.status).toBe(503);
+  });
+
   it('logs the reason failed for a check that rejects', async () => {
     const { app, events } = setup({
       authenticate: () => Promise.reject(new Error('person-id-1')),
