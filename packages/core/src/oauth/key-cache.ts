@@ -104,8 +104,10 @@ export interface OAuthKeyCacheOptions {
 export interface OAuthKeyCache extends OAuthKeySource {
   /**
    * Fetches the keys, at the start before the port opens, so that a server
-   * whose sign-in service gives no usable key does not start. Its promise
-   * never rejects.
+   * whose sign-in service gives no usable key does not start. It is for the
+   * start only: it joins a fetch that runs, but heeds neither the five
+   * minutes nor the 30 seconds that bound the fetches of `keysFor`. Its
+   * promise never rejects.
    */
   readonly load: () => Promise<OAuthKeysLoad>;
 }

@@ -309,7 +309,7 @@ Je Ereignis die Stufe und die Felder, die ein Aufruf höchstens setzt. Die Felde
 | Ereignis | Stufe | Felder | Bedeutung |
 | --- | --- | --- | --- |
 | `oauth_keys_fetched` | `info` | `count` | Der Server hat die Schlüssel des Anmeldediensts im OAuth-Modus geholt, beim Start, nach einer Stunde oder für eine unbekannte Kennung eines Schlüssels ([ADR 0074](adr/0074-bearer-tokens-und-oauth-pruefung.md)). `count` nennt, wie viele davon er benutzen darf. |
-| `oauth_keys_not_fetched` | `warn` | `code` | Der Server konnte die Schlüssel des Anmeldediensts nicht holen oder nicht benutzen. `code` nennt die Art: `network` für einen Fehler im Netz, `upstream` für eine Antwort, die nicht passt, `internal` für einen Fehler im Code. Die Zeile des ausgehenden Wegs davor sagt mehr. Der Server behält bisherige Schlüssel bis eine Stunde nach ihrem Abruf und versucht es frühestens 30 Sekunden später wieder. |
+| `oauth_keys_not_fetched` | `warn` | `code` | Der Server konnte die Schlüssel des Anmeldediensts nicht holen oder nicht benutzen. `code` nennt die Art: `network` für einen Fehler im Netz, `upstream` für eine Antwort, die nicht passt, `internal` für einen Fehler im Code. Die Zeile des ausgehenden Wegs davor nennt den Status der Antwort oder die Art des Fehlers. Der Server behält bisherige Schlüssel bis eine Stunde nach ihrem Abruf und versucht es frühestens 30 Sekunden später wieder. |
 
 ### Audit
 
