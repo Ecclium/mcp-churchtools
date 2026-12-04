@@ -1,6 +1,7 @@
 /**
  * What a check of the sign-in over HTTP gives (ADR 0037, ADR 0074): the
- * identity, or the reason of the refusal from a fixed list. The server
+ * identity, or the reason of the refusal from a fixed list, for a static
+ * bearer token and for a JWT of the OAuth mode alike. The server
  * answers every refusal with 401, the same for each reason that carried a
  * credential, and names the reason only in its log line, so that a client
  * learns nothing about which check failed.
@@ -21,7 +22,23 @@ import type { Identity } from '@ecclium/mcp-churchtools-plugin-api';
  * - `checksum`: the checksum of the token is wrong;
  * - `unknown`: no entry has its hash, also after a revoke;
  * - `expired`: its last day is over;
- * - `not_yet_valid`: its first day lies ahead;
+ * - `not_yet_valid`: its first day lies ahead, or a JWT is valid only
+ *   from a time more than 60 seconds ahead (`nbf`);
+ * - `algorithm`: a JWT names an algorithm that is not configured, `none`
+ *   among them;
+ * - `type`: a JWT has not the type `at+jwt`, or `JWT` where the operator
+ *   allows it;
+ * - `key`: no key of the sign-in service fits the key ID of a JWT, or more
+ *   than one fits a JWT without one;
+ * - `signature`: the signature of a JWT does not verify;
+ * - `issuer`: a JWT comes from another issuer than the configured one;
+ * - `audience`: a JWT is not for the address of this server;
+ * - `subject`: the subject of a JWT has not the neutral form;
+ * - `scope`: a JWT carries no scope the server knows;
+ * - `jwt_expired`: a JWT whose signature, issuer and audience hold is
+ *   past its time (`exp`), which a client renews as part of its sign-in;
+ * - `keys`: the server holds no keys of the sign-in service it may use,
+ *   because it could not fetch them;
  * - `tokens_file`: the file of the tokens is missing, unreadable or
  *   invalid, so that no token holds until it is valid again;
  * - `failed`: the check itself failed, such as a clock without a day or
@@ -35,6 +52,16 @@ export const signInRefusals = Object.freeze([
   'unknown',
   'expired',
   'not_yet_valid',
+  'algorithm',
+  'type',
+  'key',
+  'signature',
+  'issuer',
+  'audience',
+  'subject',
+  'scope',
+  'jwt_expired',
+  'keys',
   'tokens_file',
   'failed',
 ] as const);
@@ -49,7 +76,7 @@ export type SignInRefusal = (typeof signInRefusals)[number];
  */
 export type FailedSignInRefusal = Exclude<
   SignInRefusal,
-  'missing' | 'scheme' | 'tokens_file' | 'failed'
+  'missing' | 'scheme' | 'jwt_expired' | 'keys' | 'tokens_file' | 'failed'
 >;
 
 /**
@@ -133,15 +160,18 @@ export function namesToken(
  * Tells whether a refusal counts as a failed sign-in, against the address
  * of the client in the rate limit (ADR 0073): the request presented a
  * credential, and the server could check it. A request without one, or
- * with another scheme, begins a sign-in; `tokens_file` and `failed` are
- * faults of the server, not of the client.
+ * with another scheme, begins a sign-in, and so does a JWT that is only
+ * past its time, which a client renews (ADR 0074); `keys`, `tokens_file`
+ * and `failed` are faults of the server, not of the client.
  *
  * @param reason - A reason of the list.
  * @returns Whether it counts.
  * @example
  * ```ts
  * isFailedSignIn('unknown'); // true
+ * isFailedSignIn('signature'); // true
  * isFailedSignIn('missing'); // false
+ * isFailedSignIn('jwt_expired'); // false
  * isFailedSignIn('tokens_file'); // false
  * ```
  */
@@ -150,6 +180,8 @@ export function isFailedSignIn(
 ): reason is FailedSignInRefusal {
   return (
     presentedCredential(reason) &&
+    reason !== 'jwt_expired' &&
+    reason !== 'keys' &&
     reason !== 'tokens_file' &&
     reason !== 'failed'
   );

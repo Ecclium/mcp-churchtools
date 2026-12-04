@@ -568,6 +568,14 @@ describe('a refused sign-in for the audit', () => {
     'unknown',
     'expired',
     'not_yet_valid',
+    'algorithm',
+    'type',
+    'key',
+    'signature',
+    'issuer',
+    'audience',
+    'subject',
+    'scope',
   ]);
   const named = new Set<SignInRefusal>(['expired', 'not_yet_valid']);
 

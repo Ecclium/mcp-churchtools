@@ -185,3 +185,11 @@ export {
   type MockModelOptions,
   mockProviderInfo,
 } from './model/index.js';
+export {
+  compactJwt,
+  createTestIssuer,
+  signHmacJwt,
+  type TestIssuer,
+  type TestIssuerAlgorithm,
+  type TestIssuerJwk,
+} from './oauth-issuer.js';

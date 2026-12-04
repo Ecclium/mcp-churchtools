@@ -71,6 +71,14 @@ export const auditAuthReasons: readonly AuditAuthReason[] = Object.freeze([
   'unknown',
   'expired',
   'not_yet_valid',
+  'algorithm',
+  'type',
+  'key',
+  'signature',
+  'issuer',
+  'audience',
+  'subject',
+  'scope',
 ]);
 
 /**

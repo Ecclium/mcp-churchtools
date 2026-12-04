@@ -5,7 +5,7 @@
  *
  * @packageDocumentation
  */
-export { createBearerTenantResolver } from './bearer.js';
+export { createHttpTenantResolver } from './http.js';
 export {
   type FailedSignInRefusal,
   isFailedSignIn,

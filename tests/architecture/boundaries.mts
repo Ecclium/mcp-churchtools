@@ -60,6 +60,7 @@ export const placeKeys = [
   'writeGuardImporters',
   'cronSchedule',
   'ingress',
+  'oauth',
 ] as const;
 
 /** Key of a place in the code that a rule refers to. */

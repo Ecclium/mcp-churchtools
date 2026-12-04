@@ -46,6 +46,7 @@ describe('the thresholds of coverage', () => {
       'packages/core/src/model/**': full,
       'packages/core/src/schedule/**': full,
       'packages/core/src/run/**': full,
+      'packages/core/src/oauth/**': full,
     });
   });
 

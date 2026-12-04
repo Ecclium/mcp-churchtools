@@ -169,7 +169,7 @@ export {
   specialReadBudget,
 } from './quota/index.js';
 export {
-  createBearerTenantResolver,
+  createHttpTenantResolver,
   createStdioIdentity,
   createStdioTenantResolver,
   type FailedSignInRefusal,
@@ -215,6 +215,30 @@ export {
   readBearerTokensFile,
   serializeBearerTokens,
 } from './bearer/index.js';
+export {
+  createJwtCheck,
+  createOAuthKeySet,
+  createStaticOAuthKeySource,
+  defaultOAuthAlgorithms,
+  isOAuthAlgorithm,
+  isOAuthScopeName,
+  isOAuthSubject,
+  type JwtCheck,
+  type JwtCheckOptions,
+  jwtClockToleranceSeconds,
+  maxJwtLength,
+  maxOAuthKeyIdLength,
+  maxOAuthKeys,
+  maxOAuthSubjectLength,
+  type OAuthAlgorithm,
+  oauthAlgorithms,
+  type OAuthKeySet,
+  type OAuthKeySetProblem,
+  type OAuthKeySetResult,
+  type OAuthKeysFor,
+  type OAuthKeySource,
+  type OAuthScopeNames,
+} from './oauth/index.js';
 export {
   type CatalogEntry,
   type CatalogOptions,

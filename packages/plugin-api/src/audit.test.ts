@@ -92,7 +92,19 @@ describe('AuditEventV1', () => {
       AuditAuthReason | undefined
     >();
     expectTypeOf<AuditAuthReason>().toEqualTypeOf<
-      'form' | 'checksum' | 'unknown' | 'expired' | 'not_yet_valid'
+      | 'form'
+      | 'checksum'
+      | 'unknown'
+      | 'expired'
+      | 'not_yet_valid'
+      | 'algorithm'
+      | 'type'
+      | 'key'
+      | 'signature'
+      | 'issuer'
+      | 'audience'
+      | 'subject'
+      | 'scope'
     >();
     expectTypeOf<AuditEventV1['undoes']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<AuditEventV1['queueId']>().toEqualTypeOf<string | undefined>();

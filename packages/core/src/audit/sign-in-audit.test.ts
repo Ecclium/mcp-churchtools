@@ -76,6 +76,14 @@ const counted = [
   'unknown',
   'expired',
   'not_yet_valid',
+  'algorithm',
+  'type',
+  'key',
+  'signature',
+  'issuer',
+  'audience',
+  'subject',
+  'scope',
 ] as const;
 
 describe('a failed sign-in', () => {
@@ -132,15 +140,19 @@ describe('a failed sign-in', () => {
     expect(JSON.stringify(audit())).not.toContain('example.org');
   });
 
-  it.each(['missing', 'scheme', 'tokens_file', 'failed'] as const)(
-    'with %s, which does not count, gives no line',
-    (reason) => {
-      const { record, audit, dropped } = make();
-      expect(record({ reason })).toBe('skipped');
-      expect(audit()).toEqual([]);
-      expect(dropped()).toBe(0);
-    },
-  );
+  it.each([
+    'missing',
+    'scheme',
+    'jwt_expired',
+    'keys',
+    'tokens_file',
+    'failed',
+  ] as const)('with %s, which does not count, gives no line', (reason) => {
+    const { record, audit, dropped } = make();
+    expect(record({ reason })).toBe('skipped');
+    expect(audit()).toEqual([]);
+    expect(dropped()).toBe(0);
+  });
 
   it('decides every reason of the list: a line exactly for those that count', () => {
     const { record, audit } = make();

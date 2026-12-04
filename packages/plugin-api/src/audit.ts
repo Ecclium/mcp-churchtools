@@ -22,14 +22,29 @@ export type AuditType =
   'tool_call' | 'undo' | 'approval' | 'run' | 'adoption' | 'auth';
 
 /**
- * Why a sign-in over HTTP failed, on a line of the type `auth` (ADR 0074):
- * what followed the scheme `Bearer` had not the form of a token, its
- * checksum was wrong, no entry had its hash (also after a revoke), its
- * last day was over, or its first day lay ahead. Only the reasons that
- * count against the address of a client, never a value of the request.
+ * Why a sign-in over HTTP failed, on a line of the type `auth` (ADR 0074).
+ * For a static bearer token: what followed the scheme `Bearer` had not the
+ * form of a token, its checksum was wrong, no entry had its hash (also
+ * after a revoke), its last day was over, or its first day lay ahead. For a
+ * JWT of the OAuth mode: its form, a time ahead (`nbf`), its algorithm,
+ * its type, no fitting key, its signature, its issuer, its audience, its
+ * subject or no known scope. Only the reasons that count against the
+ * address of a client, never a value of the request.
  */
 export type AuditAuthReason =
-  'form' | 'checksum' | 'unknown' | 'expired' | 'not_yet_valid';
+  | 'form'
+  | 'checksum'
+  | 'unknown'
+  | 'expired'
+  | 'not_yet_valid'
+  | 'algorithm'
+  | 'type'
+  | 'key'
+  | 'signature'
+  | 'issuer'
+  | 'audience'
+  | 'subject'
+  | 'scope';
 
 /**
  * How a run of a routine ended (ADR 0033): its section written, the page

@@ -48,7 +48,7 @@ import {
   type ConfigResult,
   type ConfigSources,
   createBearerSignIn,
-  createBearerTenantResolver,
+  createHttpTenantResolver,
   loadConfig,
   pruneBearerLastUses,
   readBearerTokensFile,
@@ -642,7 +642,7 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
       // Each call over HTTP counts by its result (ADR 0073).
       pipeline: countedPipeline(composed.pipeline, metrics),
       authenticate: (request) => signIn(request.headers.get('authorization')),
-      resolver: createBearerTenantResolver(),
+      resolver: createHttpTenantResolver(),
       // Written here as a literal, never taken from the configuration, an
       // argument or a request (ADR 0003, ADR 0024).
       mode: 'interactive',
