@@ -57,7 +57,10 @@ describe('createHttpTenantResolver', () => {
     const oauth = await resolver.resolve(
       identity('claude-code-office', { source: 'oauth' }),
     );
-    expect(bearer?.actor.id).not.toBe(oauth?.actor.id);
+    expect([bearer?.actor.id, oauth?.actor.id]).toEqual([
+      'bearer:claude-code-office',
+      'oauth:claude-code-office',
+    ]);
   });
 
   it('takes the longest name a token may have', async () => {

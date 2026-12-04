@@ -223,6 +223,41 @@ describe('createJwtCheck refuses', () => {
     ).toBe('signature');
   });
 
+  it('a token with another configured algorithm under the key ID of an ES256 key with key', async () => {
+    expect(await reasonOf(es256.sign(claims(), { alg: 'EdDSA' }))).toBe('key');
+  });
+
+  it('a token of a key without its own alg and use', async () => {
+    const plain = JSON.parse(
+      JSON.stringify({ ...es256.jwk, alg: undefined, use: undefined }),
+    ) as Record<string, unknown>;
+    const read = createOAuthKeySet({ keys: [plain] }, ['ES256']);
+    if (!read.ok) throw new Error(read.problem);
+    expect(plain).not.toHaveProperty('alg');
+    expect(
+      await reasonOf(es256.sign(claims()), {
+        keys: createStaticOAuthKeySource(read.keySet),
+      }),
+    ).toBe('ok');
+  });
+
+  it.each([
+    ['padding', (token: string) => `${token}=`],
+    ['two padding characters', (token: string) => `${token}==`],
+    [
+      'a space in the signature',
+      (token: string) => `${token.slice(0, -4)} ${token.slice(-4)}`,
+    ],
+    [
+      'a line break in the signature',
+      (token: string) => `${token.slice(0, -4)}\n${token.slice(-4)}`,
+    ],
+    ['a plus in the signature', (token: string) => `${token.slice(0, -1)}+`],
+    ['a slash in the signature', (token: string) => `${token.slice(0, -1)}/`],
+  ])('a signed token with %s with form', async (_name, change) => {
+    expect(await reasonOf(change(es256.sign(claims())))).toBe('form');
+  });
+
   it('a token with a key ID the issuer does not know with key', async () => {
     expect(await reasonOf(es256.sign(claims(), { kid: 'key-unknown' }))).toBe(
       'key',
@@ -332,7 +367,12 @@ describe('createJwtCheck refuses', () => {
     expect(await reasonOf(es256.sign(claims(), { typ }))).toBe('type');
   });
 
-  it('with the permission, the type JWT and still no missing type', async () => {
+  it('with the permission, the type JWT besides at+jwt and still no missing type', async () => {
+    expect(
+      await reasonOf(es256.sign(claims()), {
+        allowJwtType: true,
+      }),
+    ).toBe('ok');
     expect(
       await reasonOf(es256.sign(claims(), { typ: 'JWT' }), {
         allowJwtType: true,
@@ -353,6 +393,14 @@ describe('createJwtCheck refuses', () => {
         allowJwtType: true,
       }),
     ).toBe('type');
+  });
+
+  it('a token like an ID token for this server, typ JWT without a scope, with scope', async () => {
+    const idToken = es256.sign(
+      claims({ scope: undefined, azp: 'demo-client' }),
+      { typ: 'JWT' },
+    );
+    expect(await reasonOf(idToken, { allowJwtType: true })).toBe('scope');
   });
 
   it('a token like an ID token, typ JWT with the client as audience, also with the permission', async () => {
@@ -512,6 +560,7 @@ describe('createJwtCheck refuses', () => {
       expect(text).not.toContain('mustermann');
       expect(text).not.toContain(token.slice(0, 20));
       expect(Object.keys(result).sort()).toEqual(['ok', 'reason']);
+      expect(result).toEqual({ ok: false, reason: 'jwt_expired' });
     }
   });
 });
@@ -555,7 +604,7 @@ describe('the options of createJwtCheck', () => {
       scopes: names,
     });
     algorithms.push('RS256');
-    names.read = 'openid';
+    names.read = 'other:read';
     expect(await check(es256.sign(claims()))).toMatchObject({ ok: true });
     const rs256 = createTestIssuer('RS256', es256.kid);
     expect(await check(rs256.sign(claims()))).toEqual({
