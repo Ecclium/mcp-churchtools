@@ -1,6 +1,6 @@
 # MCP-Clients über HTTP: Befunde
 
-Stand: 16.11.2026, mit `@modelcontextprotocol/server` 2.3.1; die Prüfungen des SDK am 17.11.2026 mit 2.4.0 nachgeprüft
+Stand: 16.11.2026, mit `@modelcontextprotocol/server` 2.3.1; die Prüfungen des SDK am 17.11.2026 mit 2.4.0 nachgeprüft; der erste Lauf von claude.ai im OAuth-Modus am 04.12.2026
 
 Dieses Dokument hält fest, was MCP-Clients über HTTP senden und wie das MCP-SDK darauf antwortet, und worauf sich jede Aussage stützt. Der Entscheid, der darauf aufbaut, steht in [ADR 0073](../adr/0073-betrieb-ueber-http.md), dort unter «Ältere Clients» und «Grenzen der Anfrage». Der erste Teil beschreibt, was das SDK prüft. Der zweite hält fest, was die Clients an einer Attrappe gesendet haben. Der Test mit den Clients in Phase 7 ergänzt dieses Dokument.
 
@@ -48,16 +48,30 @@ Für den Ort `ingress` von Ecclium folgt daraus: Das SDK liest den Körper mit e
 
 Offen bleibt, was claude.ai nach `initialize` sendet, also auch, ob es bei späteren Anfragen eine Kopfzeile sendet, die nicht zum Körper passt. Ein öffentlicher Fehlerbericht vom 10.09.2026 nennt Claude Desktop und Claude Code, die über Connectors von claude.ai die Kopfzeile 2025-11-25 mit 2026-07-28 im Körper senden (Repository `anthropics/claude-code`, Issue 93290, am 15.11.2026 ohne Fix geschlossen). Das wäre der erste Fall der Tabelle. Der Test mit den Clients in Phase 7 prüft claude.ai deshalb noch einmal.
 
+## claude.ai im Web im OAuth-Modus
+
+Am 04.12.2026, zwischen 22:39 und 22:42 UTC, verband sich claude.ai im Web auf dem zugesagten Weg aus [OAuth-Modus mit Keycloak](../betrieb/oauth.md) mit dem Server von Ecclium. `ecclium serve-http` lief nur lesend mit dem Toolset `wiki` gegen die Testinstanz von ChurchTools, daneben Keycloak 26.8.2 in einem Container, eingerichtet über seine Verwaltungs-API mit den Schritten der Anleitung. Beide waren über je einen Tunnel mit `https` erreichbar. Die Version von claude.ai ist nicht bekannt. Festgehalten sind die Zugriffslogs von Ecclium und Keycloak mit Methode, Pfad und Status, ohne Query und ohne Token, dazu Log und Audit von Ecclium.
+
+- **Client:** ein eigener Connector mit dem vorab registrierten, vertraulichen Client `claude-ai` und der Redirect-URI `https://claude.ai/api/mcp/auth_callback`. Angemeldet hat sich eine Testperson ohne die Rolle für das Schreiben.
+- **Ablauf:** Ein `POST /mcp` ohne Token erhielt 401 mit dem Grund `missing`. Danach las claude.ai die Metadaten unter `/.well-known/oauth-protected-resource/mcp` mit 200, nur diesen Ort mit dem Pfad des Servers, nie `/.well-known/oauth-protected-resource`. Bei Keycloak las es die Metadaten unter `/.well-known/oauth-authorization-server/realms/ecclium`, also mit dem Pfad des Ausstellers hinter dem Präfix, wie RFC 8414 es für einen Aussteller mit Pfad vorsieht, mit 200, und nicht `openid-configuration`. Es folgten die Anmeldung über `/realms/ecclium/protocol/openid-connect/auth` und der Tausch des Codes über `…/token` mit 200. Die Schlüssel unter `…/certs` las nur Ecclium, über den ausgehenden Weg beim Start. Danach liefen zehn `POST /mcp` mit 200. Das Log nennt drei Antworten 401 mit `missing`, beim Anlegen des Connectors und beim Verbinden, keine mit einem anderen Grund.
+- **Tools:** `ct_wiki_categories_list` und `ct_whoami` liefen mit `outcome: ok`, im Audit mit einem Akteur der Form `oauth:<Subjekt>`, hier eine UUID aus Keycloak. Ecclium wies kein JWT ab.
+- **Nicht sichtbar,** weil die Logs keine Query festhalten: ob claude.ai den `scope` der Antwort 401 übernahm, ob es `offline_access` anfragte und damit das Token ohne neue Anmeldung erneuern kann, und ob es PKCE mit `S256` sendete.
+- **Oberfläche:** Der Dialog «Benutzerdefinierten Konnektor hinzufügen» hat ein Feld «OAuth-Client» mit der Voreinstellung «OAuth-Client von Claude (CIMD)». Für den zugesagten Weg wählt man dort den eigenen Client; erst dann fragt der Dialog nach Kennung und Geheimnis des Clients. Das Geheimnis gehört in dieses Feld, nicht in eine Kopfzeile.
+
+Offen bleiben claude.ai in der Mobile-App, ChatGPT auf beiden Wegen, eine Person mit der Rolle für das Schreiben an einem Server mit Schreib-Tools und der Weg mit Client ID Metadata Documents.
+
 ## Folgen für Ecclium
 
 - **Ältere Clients:** claude.ai spricht über HTTP die Ära 2025. Ecclium muss sie bedienen, wie ADR 0073 es vorsieht.
 - **Kopfzeile und Körper:** Bisher hat kein Client eine Kopfzeile gesendet, die nicht zum Körper passt. Die vorbereitete Ersatzregel bleibt vorbereitet.
 - **Antworten als JSON:** Der Weg der Ära 2025 antwortet als Strom. Ein Proxy oder Tunnel, der keine Ströme weiterleitet, hält die Antwort an claude.ai zurück. Der Ort `ingress` muss eine solche Antwort mit genau einer Nachricht als JSON weitergeben, wie die Attrappe es tut, oder der Reverse-Proxy muss Ströme durchlassen.
 - **Origin:** Kein Client sendete `Origin`. Die Prüfung aus ADR 0073 weist keinen von ihnen ab.
+- **OAuth-Modus:** claude.ai im Web kommt mit dem Ort der Metadaten mit Pfad und dem Ort der Metadaten von Keycloak nach RFC 8414 aus. Der zweite Ort `/.well-known/oauth-protected-resource` bleibt für andere Clients.
 
 ## Quellen
 
 - Das Paket `@modelcontextprotocol/server` 2.3.1, `dist/src-Cqbh3MYc.mjs` und `dist/createMcpHandler-D4NN8WsG.d.mts`, gelesen am 16.11.2026.
 - Claude Code, Issue 93290: https://github.com/anthropics/claude-code/issues/93290, abgerufen am 16.11.2026.
 - Läufe der Probe `14-protocol-version` mit Claude Code 2.1.319 auf Loopback und mit ChatGPT und claude.ai über einen Tunnel, am 16.11.2026.
+- Lauf von claude.ai im Web gegen `ecclium serve-http` im OAuth-Modus mit Keycloak 26.8.2, mit den Zugriffslogs von Ecclium und Keycloak, am 04.12.2026.
 - Fehlerberichte zu Connectors von claude.ai: https://github.com/anthropics/claude-ai-mcp/issues/1214 und https://github.com/anthropics/claude-ai-mcp/issues/1241, abgerufen am 16.11.2026.
