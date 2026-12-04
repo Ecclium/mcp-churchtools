@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
@@ -201,12 +202,39 @@ const keyFetches = (service: Service): number =>
     .flatMap((double) => double.calls())
     .filter((call) => call.path === keysPath).length;
 
+// ChurchTools behind the double knows the account of the server and its
+// rights, for ct_whoami, and nothing else.
 const ctTransport = (settings: HttpTransportOptions) => {
   const double: MockedHttpTransport = createChurchToolsDouble({
     token: settings.token,
     origin: settings.origin,
     logger: settings.logger,
   });
+  double
+    .intercept({
+      path: '/api/whoami?only_allow_authenticated=true',
+      method: 'GET',
+    })
+    .reply(
+      200,
+      JSON.stringify({
+        data: {
+          id: 7,
+          guid: '00000000-0000-0000-0000-000000000007',
+          firstName: 'Max',
+          lastName: 'Mustermann',
+          email: canary.email.value,
+        },
+      }),
+      { headers: { 'content-type': 'application/json' } },
+    )
+    .persist();
+  double
+    .intercept({ path: '/api/permissions/global', method: 'GET' })
+    .reply(200, JSON.stringify({ data: { churchwiki: { view: true } } }), {
+      headers: { 'content-type': 'application/json' },
+    })
+    .persist();
   opened.push(double);
   return double.transport;
 };
@@ -253,7 +281,9 @@ const start = (
   probeProxy?: ServeHttpOptions['probeProxy'],
 ) => {
   const time = { now: startedAt };
-  const clock = Object.freeze({ now: () => time.now });
+  // Frozen down to its function, like the clock of the process: the
+  // context of a tool call takes no other.
+  const clock = Object.freeze({ now: Object.freeze(() => time.now) });
   const text: string[] = [];
   const writeSync = (
     _fd: number,
@@ -329,28 +359,65 @@ const start = (
   };
 };
 
-// The list of tools of the 2025 era, as claude.ai sends it, with the token
-// in the header Authorization.
-const listTools = (app: HttpApp, token: string): Promise<Response> =>
+// A request of the 2025 era, as claude.ai sends it, with the token in the
+// header Authorization, or without one.
+const post = (
+  app: HttpApp,
+  token: string | undefined,
+  method: string,
+  params: Json = {},
+  { path = mcpPath, headers = {} }: { path?: string; headers?: Json } = {},
+): Promise<Response> =>
   app.fetch(
-    new Request(`http://127.0.0.1:8765${mcpPath}`, {
+    new Request(`http://127.0.0.1:8765${path}`, {
       method: 'POST',
       headers: {
         host: '127.0.0.1:8765',
         'content-type': 'application/json',
         accept: 'application/json, text/event-stream',
-        authorization: `Bearer ${token}`,
+        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
         'mcp-protocol-version': '2025-11-25',
+        ...(headers as Record<string, string>),
       },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 7,
-        method: 'tools/list',
-        params: {},
-      }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 7, method, params }),
     }),
     { localPort: 8765 },
   );
+
+// The list of tools, with a token or without one.
+const listTools = (
+  app: HttpApp,
+  token: string | undefined,
+): Promise<Response> => post(app, token, 'tools/list');
+
+// A GET without a sign-in, as a client asks for the metadata.
+const getPath = (app: HttpApp, path: string): Promise<Response> =>
+  app.fetch(
+    new Request(`http://127.0.0.1:8765${path}`, {
+      method: 'GET',
+      headers: { host: '127.0.0.1:8765' },
+    }),
+    { localPort: 8765 },
+  );
+
+// Where the metadata of the protected resource of this server stand.
+const metadataUrl =
+  'http://127.0.0.1:8765/.well-known/oauth-protected-resource/mcp';
+const resourcePaths = [
+  '/.well-known/oauth-protected-resource/mcp',
+  '/.well-known/oauth-protected-resource',
+];
+
+// The names of the tools a token sees.
+const toolNames = async (
+  app: HttpApp,
+  token: string,
+): Promise<readonly string[]> => {
+  const listed = (await (await listTools(app, token)).json()) as {
+    result: { tools: { name: string }[] };
+  };
+  return listed.result.tools.map((tool) => tool.name);
+};
 
 const statusesOf = async (
   app: HttpApp,
@@ -361,6 +428,10 @@ const statusesOf = async (
   return seen;
 };
 
+// The neutral subject of the test person and its actor in the audit.
+const subject = '0a6c3e1f-2b4d-4e8f-9a1b-3c5d7e9f1a2b';
+const oauthActor = `oauth:${subject}`;
+
 // A token of the test issuer for this server, valid for two hours from the
 // start.
 const tokenOf = (
@@ -370,7 +441,7 @@ const tokenOf = (
   issuer.sign({
     iss: issuerUrl,
     aud: resource,
-    sub: '0a6c3e1f-2b4d-4e8f-9a1b-3c5d7e9f1a2b',
+    sub: subject,
     scope: 'openid ecclium:read',
     iat: Math.floor(startedAt / 1000),
     exp: Math.floor(startedAt / 1000) + 2 * 60 * 60,
@@ -752,6 +823,247 @@ describe('ecclium serve-http in the OAuth mode', () => {
     expect(session.listened[0]?.metrics.render(undefined)).toContain(
       'ecclium_http_oauth_key_fetches_total{outcome="fetched"} 0',
     );
+    // Without the OAuth mode there are no metadata, and a 401 names none.
+    for (const path of resourcePaths) {
+      expect((await getPath(app, path)).status).toBe(404);
+    }
+    expect(
+      (await listTools(app, undefined)).headers.get('www-authenticate'),
+    ).toBe('Bearer realm="ecclium"');
+    await session.stop();
+  });
+
+  it('serves the metadata of the protected resource without a sign-in and points every 401 to them', async () => {
+    const issuer = createTestIssuer('ES256');
+    const session = start(environmentOf(), serviceWith(issuer.jwks));
+    const app = await session.bound;
+    // Lines of the log before the metadata: reading them writes none.
+    const before = session.logLines().length;
+    for (const path of resourcePaths) {
+      const response = await getPath(app, path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.json()).toEqual({
+        resource,
+        authorization_servers: [issuerUrl],
+        scopes_supported: ['ecclium:read'],
+        bearer_methods_supported: ['header'],
+      });
+    }
+    expect(session.logLines()).toHaveLength(before);
+    expect(session.listened[0]?.metrics.render(undefined)).not.toMatch(
+      /ecclium_http_sign_ins_refused_total\{reason="[a-z_]+"\} [1-9]/,
+    );
+    // Without a token, with a JWT for another server and with a bearer
+    // token the server does not know: the same pointer each time.
+    const challenges: (string | null)[] = [];
+    for (const token of [
+      undefined,
+      tokenOf(issuer, { aud: 'https://mcp.example.net/mcp' }),
+      createBearerToken(),
+    ]) {
+      const response = await listTools(app, token);
+      expect(response.status).toBe(401);
+      challenges.push(response.headers.get('www-authenticate'));
+    }
+    expect(challenges).toEqual([
+      `Bearer realm="ecclium", resource_metadata="${metadataUrl}", scope="ecclium:read"`,
+      `Bearer realm="ecclium", error="invalid_token", resource_metadata="${metadataUrl}", scope="ecclium:read"`,
+      `Bearer realm="ecclium", error="invalid_token", resource_metadata="${metadataUrl}", scope="ecclium:read"`,
+    ]);
+    // The metadata were read without a line in the log and without the
+    // checks of the sign-in, so the audit holds the two refused tokens
+    // only.
+    expect(authLines(session)).toHaveLength(2);
+    await session.stop();
+  });
+
+  it.each(['http://localhost:8765/mcp', 'http://[::1]:8765/mcp'])(
+    'starts with the address %s on loopback and names it in the metadata',
+    async (address) => {
+      const issuer = createTestIssuer('ES256');
+      const session = start(
+        environmentOf({ ECCLIUM_OAUTH_RESOURCE: address }),
+        serviceWith(issuer.jwks),
+      );
+      const app = await session.bound;
+      const document = (await (
+        await getPath(app, resourcePaths[0] ?? '')
+      ).json()) as Json;
+      expect(document['resource']).toBe(address);
+      await expect(session.stop()).resolves.toBe(exitCodes.terminated);
+    },
+  );
+
+  it('counts a refused JWT by its reason with a line in the audit and limits it by address, while one only past its time neither counts nor stands there', async () => {
+    const issuer = createTestIssuer('ES256');
+    const session = start(environmentOf(), serviceWith(issuer.jwks));
+    const app = await session.bound;
+    const otherServer = tokenOf(issuer, { aud: 'https://mcp.example.net/mcp' });
+    const otherIssuer = tokenOf(issuer, {
+      iss: 'https://auth.example.net/realms/other',
+    });
+    expect(await statusesOf(app, [otherServer, otherIssuer])).toEqual([
+      401, 401,
+    ]);
+    expect(authLines(session)).toMatchObject([
+      {
+        outcome: 'denied',
+        authReason: 'audience',
+        actor: { id: 'unauthenticated' },
+      },
+      {
+        outcome: 'denied',
+        authReason: 'issuer',
+        actor: { id: 'unauthenticated' },
+      },
+    ]);
+    // Twelve tokens past their time by two minutes: 401 each, also past
+    // the limit of the address, no line and no count against it.
+    const past = Math.floor(startedAt / 1000) - 120;
+    const expired = Array.from({ length: 12 }, () =>
+      tokenOf(issuer, { iat: past - 300, exp: past }),
+    );
+    expect(await statusesOf(app, expired)).toEqual(
+      new Array<number>(12).fill(401),
+    );
+    expect(authLines(session)).toHaveLength(2);
+    // The address had two counted failures; the eleventh gets 429.
+    expect(
+      await statusesOf(
+        app,
+        Array.from({ length: 9 }, () => otherServer),
+      ),
+    ).toEqual([...new Array<number>(8).fill(401), 429]);
+    expect(authLines(session)).toHaveLength(10);
+    // A valid JWT still passes from that address.
+    expect(await statusesOf(app, [tokenOf(issuer)])).toEqual([200]);
+    const metrics = session.listened[0]?.metrics.render(undefined) ?? '';
+    expect(metrics).toContain(
+      'ecclium_http_sign_ins_refused_total{reason="jwt_expired"} 12',
+    );
+    // No token and no value of a claim reaches the log or the audit.
+    for (const token of [otherServer, otherIssuer, ...expired]) {
+      expect(session.text()).not.toContain(token);
+    }
+    expect(session.text()).not.toContain(subject);
+    await session.stop();
+  });
+
+  it('shows a JWT with the scope to read no write tool and answers a write tool with 403, the scope of the sign-in service and the actor oauth in the audit', async () => {
+    const issuer = createTestIssuer('ES256');
+    const folder = privateDir('write');
+    const session = start(
+      environmentOf({
+        ECCLIUM_READ_ONLY: 'false',
+        ECCLIUM_TOOLSETS: 'wiki',
+        // Names of the scopes other than the defaults, so that the test shows
+        // they come from the configuration.
+        ECCLIUM_OAUTH_SCOPE_READ: 'gemeinde:lesen',
+        ECCLIUM_OAUTH_SCOPE_WRITE: 'gemeinde:schreiben',
+        ECCLIUM_KEYS_DIR: privateDir('keys'),
+        ECCLIUM_KILL_SWITCH_DIR: privateDir('stop'),
+        // A key made from a seed instead of written out, so that no secret
+        // scanner reads it as a leaked one.
+        ECCLIUM_MARKER_KEY_FILE: privateFile(
+          join(folder, 'marker-key'),
+          `${createHash('sha256').update('serve-oauth').digest('hex')}\n`,
+        ),
+        ECCLIUM_POLICY_FILE: privateFile(
+          join(folder, 'policy.json'),
+          JSON.stringify({
+            schema: 'policy.v1',
+            interactive: { inquiriesTo: 'Sekretariat' },
+          }),
+        ),
+      }),
+      serviceWith(issuer.jwks),
+    );
+    const app = await session.bound;
+    const writeTool = 'ct_wiki_page_append_section';
+    // A server with a write tool names the scope for write in its metadata
+    // and asks for both scopes in a 401.
+    const document = (await (
+      await getPath(app, resourcePaths[0] ?? '')
+    ).json()) as Json;
+    expect(document['scopes_supported']).toEqual([
+      'gemeinde:lesen',
+      'gemeinde:schreiben',
+    ]);
+    expect(
+      (await listTools(app, undefined)).headers.get('www-authenticate'),
+    ).toBe(
+      `Bearer realm="ecclium", resource_metadata="${metadataUrl}", scope="gemeinde:lesen gemeinde:schreiben"`,
+    );
+    const reading = tokenOf(issuer, { scope: 'openid gemeinde:lesen' });
+    const writing = tokenOf(issuer, { scope: 'openid gemeinde:schreiben' });
+    expect(await toolNames(app, reading)).not.toContain(writeTool);
+    expect(await toolNames(app, writing)).toContain(writeTool);
+    const refused = await post(app, reading, 'tools/call', {
+      name: writeTool,
+      arguments: {
+        categoryId: 7,
+        guid: '00000000-0000-4000-8000-0000000000d1',
+        section: 'Nur lesend',
+        baseVersion: 3,
+      },
+    });
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get('www-authenticate')).toBe(
+      `Bearer realm="ecclium", error="insufficient_scope", scope="gemeinde:schreiben", resource_metadata="${metadataUrl}"`,
+    );
+    // The pipeline refused the call of the signed-in actor and holds it in
+    // the audit; it is no failed sign-in.
+    const calls = session
+      .logLines()
+      .filter((line) => line['type'] === 'tool_call');
+    expect(calls.at(-1)).toMatchObject({
+      actor: { kind: 'user', id: oauthActor },
+      tool: writeTool,
+      errorCode: 'permission',
+    });
+    expect(authLines(session)).toEqual([]);
+    await session.stop();
+  });
+
+  it('takes neither the tenant nor the mode from a header, the query or _meta of a request with a JWT', async () => {
+    const issuer = createTestIssuer('ES256');
+    const session = start(environmentOf(), serviceWith(issuer.jwks));
+    const app = await session.bound;
+    const response = await post(
+      app,
+      tokenOf(issuer),
+      'tools/call',
+      {
+        name: 'ct_whoami',
+        arguments: {},
+        _meta: { tenantId: 'other-tenant', mode: 'unattended' },
+      },
+      {
+        path: `${mcpPath}?tenant=other-tenant&mode=unattended`,
+        headers: {
+          'x-ecclium-tenant': 'other-tenant',
+          'x-ecclium-mode': 'unattended',
+          'x-tenant-id': 'other-tenant',
+        },
+      },
+    );
+    expect(response.status).toBe(200);
+    const calls = session
+      .logLines()
+      .filter((line) => line['type'] === 'tool_call');
+    expect(calls).toEqual([
+      expect.objectContaining({
+        tenantId: 'default',
+        mode: 'interactive',
+        actor: {
+          kind: 'user',
+          id: oauthActor,
+        },
+        tool: 'ct_whoami',
+        outcome: 'ok',
+      }),
+    ]);
     await session.stop();
   });
 });

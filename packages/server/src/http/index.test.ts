@@ -1011,6 +1011,365 @@ describe('the scope write over HTTP', () => {
   });
 });
 
+// The OAuth mode in the place ingress (RFC 9728, ADR 0074): the metadata
+// of the protected resource without a sign-in, from the configuration
+// alone, and the pointer to them in every 401 and in the 403 of a sign-in
+// of the OAuth mode.
+describe('the OAuth mode over HTTP', () => {
+  const oauth = Object.freeze({
+    resource: 'https://mcp.example.org/mcp',
+    issuer: 'https://login.example.org/realms/demo-tenant',
+    scopes: Object.freeze({ read: 'ecclium:read', write: 'ecclium:write' }),
+  });
+  const metadataUrl =
+    'https://mcp.example.org/.well-known/oauth-protected-resource/mcp';
+  const paths = [
+    '/.well-known/oauth-protected-resource/mcp',
+    '/.well-known/oauth-protected-resource',
+  ];
+  const writing = createToolCatalog({
+    core: examplePlugin,
+    plugins: [],
+    readOnly: false,
+    toolsets: new Set(['wiki'] as const),
+  });
+  const writeTool = 'ct_example_note_write';
+  const oauthReader: Identity = Object.freeze({
+    source: 'oauth',
+    subject: '0a6c3e1f-2b4d-4e8f-9a1b-3c5d7e9f1a2b',
+    scopes: Object.freeze(['read'] as const),
+  });
+  // Every reason but keys, which gets 503 (ADR 0074).
+  const refusedWith401 = signInRefusals.filter((reason) => reason !== 'keys');
+
+  // A setup that counts the checks of the sign-in, so that a test can tell
+  // that the metadata never reach it.
+  const oauthSetup = (overrides: Partial<HttpAppOptions> = {}) => {
+    const checks = { count: 0 };
+    const built = setup({
+      oauth,
+      authenticate: (request) => {
+        checks.count += 1;
+        return Promise.resolve(
+          request.headers.get('authorization') === null
+            ? refusedFor('missing')
+            : refusedFor('signature'),
+        );
+      },
+      ...overrides,
+    });
+    return { ...built, checks };
+  };
+  const get = (
+    app: HttpApp,
+    path: string,
+    method = 'GET',
+    headers: Readonly<Record<string, string>> = {},
+  ): Promise<Response> =>
+    app.fetch(
+      new Request(`${origin}${path}`, {
+        method,
+        headers: { host: '127.0.0.1:8787', ...headers },
+      }),
+      connection,
+    );
+
+  it.each(paths)(
+    'answers GET of %s without a sign-in with the metadata of the configuration, not to be kept and without CORS',
+    async (path) => {
+      const { app, events, calls, checks, metrics } = oauthSetup();
+      const response = await get(app, path, 'GET', {
+        origin: 'http://127.0.0.1:8787',
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe('application/json');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(
+        [...response.headers.keys()].filter((name) =>
+          name.startsWith('access-control-'),
+        ),
+      ).toEqual([]);
+      expect(await response.json()).toEqual({
+        resource: 'https://mcp.example.org/mcp',
+        authorization_servers: ['https://login.example.org/realms/demo-tenant'],
+        scopes_supported: ['ecclium:read'],
+        bearer_methods_supported: ['header'],
+      });
+      // No sign-in, no call, no line in the log; the answer counts.
+      expect(checks.count).toBe(0);
+      expect(calls).toEqual([]);
+      expect(events).toEqual([]);
+      expect(metrics.render(undefined)).toContain(
+        'ecclium_http_requests_total{status="200"} 1',
+      );
+    },
+  );
+
+  it('answers HEAD of the metadata without a body and every other method or path near them with 404', async () => {
+    const { app, checks } = oauthSetup();
+    for (const path of paths) {
+      const head = await get(app, path, 'HEAD');
+      expect(head.status).toBe(200);
+      expect(head.headers.get('cache-control')).toBe('no-store');
+      expect(head.headers.get('content-type')).toBe('application/json');
+      expect(await head.text()).toBe('');
+    }
+    for (const [method, path] of [
+      ['POST', paths[0]],
+      ['PUT', paths[1]],
+      ['DELETE', paths[0]],
+      ['OPTIONS', paths[0]],
+      ['GET', `${paths[0] ?? ''}/`],
+      ['GET', `${paths[1] ?? ''}/`],
+      ['GET', '/.well-known/oauth-protected-resource/other'],
+      ['GET', '/.well-known/oauth-authorization-server'],
+      ['GET', '/.well-known/openid-configuration'],
+    ] as const) {
+      expect([
+        method,
+        path,
+        (await get(app, path ?? '', method)).status,
+      ]).toEqual([method, path, 404]);
+    }
+    expect(checks.count).toBe(0);
+  });
+
+  it.each(paths)(
+    'keeps %s behind the checks of Host and Origin, for GET and HEAD',
+    async (path) => {
+      const { app, checks } = oauthSetup();
+      for (const method of ['GET', 'HEAD']) {
+        expect(
+          (await get(app, path, method, { host: 'mcp.example.org' })).status,
+        ).toBe(403);
+        expect(
+          (
+            await get(app, path, method, {
+              origin: 'https://attacker.example.net',
+            })
+          ).status,
+        ).toBe(403);
+      }
+      expect(checks.count).toBe(0);
+    },
+  );
+
+  it('counter-check: without the OAuth mode both paths of the metadata end with 404', async () => {
+    const { app } = setup();
+    for (const path of paths) {
+      expect((await get(app, path)).status).toBe(404);
+    }
+  });
+
+  it('names the scope for write in the metadata and the 401 only when the catalog has a write tool', async () => {
+    const { app } = oauthSetup({ catalog: writing, readOnly: false });
+    const document = (await (await get(app, paths[1] ?? '')).json()) as Json;
+    expect(document['scopes_supported']).toEqual([
+      'ecclium:read',
+      'ecclium:write',
+    ]);
+    const refused = await get(app, mcpPath);
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get('www-authenticate')).toBe(
+      `Bearer realm="ecclium", resource_metadata="${metadataUrl}", scope="ecclium:read ecclium:write"`,
+    );
+    // With a token the error comes first, then the pointer and the scopes.
+    const withToken = await modern(app, 'tools/list');
+    expect(withToken.status).toBe(401);
+    expect(withToken.headers.get('www-authenticate')).toBe(
+      'Bearer realm="ecclium", error="invalid_token", resource_metadata="https://mcp.example.org/.well-known/oauth-protected-resource/mcp", scope="ecclium:read ecclium:write"',
+    );
+  });
+
+  it.each(refusedWith401)(
+    'points every 401 to the metadata with the scopes to ask for, for %s',
+    async (reason) => {
+      const { app } = oauthSetup({
+        authenticate: () => Promise.resolve(refusedFor(reason)),
+      });
+      const response = await modern(app, 'tools/list');
+      expect(response.status).toBe(401);
+      expect(response.headers.get('www-authenticate')).toBe(
+        reason === 'missing' || reason === 'scheme'
+          ? `Bearer realm="ecclium", resource_metadata="${metadataUrl}", scope="ecclium:read"`
+          : `Bearer realm="ecclium", error="invalid_token", resource_metadata="${metadataUrl}", scope="ecclium:read"`,
+      );
+    },
+  );
+
+  it('keeps 503 for missing keys without a challenge, also in the OAuth mode', async () => {
+    const { app } = oauthSetup({
+      authenticate: () => Promise.resolve(refusedFor('keys')),
+    });
+    const response = await modern(app, 'tools/list');
+    expect(response.status).toBe(503);
+    expect(response.headers.get('www-authenticate')).toBeNull();
+  });
+
+  it('names the scope for write of the sign-in service and the metadata in the 403 of a sign-in of the OAuth mode, and keeps write for a bearer token', async () => {
+    const statusAndChallenge = async (identity: Identity) => {
+      const { app, calls } = setup({
+        oauth,
+        catalog: writing,
+        readOnly: false,
+        authenticate: () => Promise.resolve(signedIn(identity)),
+      });
+      const response = await modern(app, 'tools/call', {
+        name: writeTool,
+        arguments: { note: 'x' },
+      });
+      // The pipeline saw the call either way, so that its audit holds it.
+      expect(calls.map((call) => call.name)).toEqual([writeTool]);
+      return [response.status, response.headers.get('www-authenticate')];
+    };
+    expect(await statusAndChallenge(oauthReader)).toEqual([
+      403,
+      `Bearer realm="ecclium", error="insufficient_scope", scope="ecclium:write", resource_metadata="${metadataUrl}"`,
+    ]);
+    expect(await statusAndChallenge(identityA)).toEqual([
+      403,
+      'Bearer realm="ecclium", error="insufficient_scope", scope="write"',
+    ]);
+  });
+
+  it('lets a sign-in of the OAuth mode with the scope write call the write tool, without a challenge', async () => {
+    const { app, calls } = setup({
+      oauth,
+      catalog: writing,
+      readOnly: false,
+      authenticate: () =>
+        Promise.resolve(
+          signedIn(
+            Object.freeze({
+              ...oauthReader,
+              scopes: Object.freeze(['read', 'write'] as const),
+            }),
+          ),
+        ),
+    });
+    const response = await modern(app, 'tools/call', {
+      name: writeTool,
+      arguments: { note: 'x' },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('www-authenticate')).toBeNull();
+    expect(calls.map((call) => call.request.scopes)).toEqual([
+      ['read', 'write'],
+    ]);
+  });
+
+  it('counter-check: a 403 of a sign-in of the OAuth mode at a server without the OAuth mode keeps write', async () => {
+    const { app } = setup({
+      catalog: writing,
+      readOnly: false,
+      authenticate: () => Promise.resolve(signedIn(oauthReader)),
+    });
+    const response = await modern(app, 'tools/call', {
+      name: writeTool,
+      arguments: { note: 'x' },
+    });
+    expect(response.headers.get('www-authenticate')).toBe(
+      'Bearer realm="ecclium", error="insufficient_scope", scope="write"',
+    );
+  });
+
+  it.each([
+    [
+      'an address with a slash at the end',
+      { resource: 'https://mcp.example.org/mcp/' },
+    ],
+    ['an address with another path', { resource: 'https://mcp.example.org/' }],
+    ['an address with capitals', { resource: 'https://MCP.example.org/mcp' }],
+    [
+      'an address with a query',
+      { resource: 'https://mcp.example.org/mcp?x=1' },
+    ],
+    [
+      'an address with a default port',
+      { resource: 'https://mcp.example.org:443/mcp' },
+    ],
+    ['an address with a quote', { resource: 'https://mcp.example.org/mcp"' }],
+    [
+      'an address with a quote in the host',
+      { resource: 'https://mcp"x.example.org/mcp' },
+    ],
+    [
+      'an address with a comma in the host',
+      { resource: 'https://mcp,x.example.org/mcp' },
+    ],
+    [
+      'an address with a user',
+      { resource: 'https://user@mcp.example.org/mcp' },
+    ],
+    ['an address of another scheme', { resource: 'ftp://mcp.example.org/mcp' }],
+    ['an address that is no text', { resource: 7 }],
+    [
+      'an issuer without https',
+      { issuer: 'http://login.example.org/realms/x' },
+    ],
+    ['an issuer that is no address', { issuer: 'login' }],
+    [
+      'an issuer with a query',
+      { issuer: 'https://login.example.org/realms/x?a=1' },
+    ],
+    [
+      'an issuer with an empty query',
+      { issuer: 'https://login.example.org/realms/x?' },
+    ],
+    [
+      'an issuer with a fragment',
+      { issuer: 'https://login.example.org/realms/x#f' },
+    ],
+    [
+      'an issuer with a user',
+      { issuer: 'https://user@login.example.org/realms/x' },
+    ],
+    [
+      'an issuer over the limit',
+      { issuer: `https://login.example.org/${'a'.repeat(1024)}` },
+    ],
+    [
+      'a scope with a space',
+      { scopes: { read: 'ecclium read', write: 'ecclium:write' } },
+    ],
+    [
+      'a scope with a quote',
+      { scopes: { read: 'ecclium:read', write: 'ecclium"write' } },
+    ],
+    ['the same scope twice', { scopes: { read: 'ecclium', write: 'ecclium' } }],
+    ['an empty scope', { scopes: { read: '', write: 'ecclium:write' } }],
+    [
+      'a scope with a backslash',
+      { scopes: { read: 'ecclium:read', write: 'ecclium\\write' } },
+    ],
+    [
+      'a scope with a line break',
+      { scopes: { read: 'ecclium:read', write: 'ecclium\nwrite' } },
+    ],
+    ['no scopes', { scopes: undefined }],
+  ] as const)(
+    'cannot be built with %s, and the message holds no value',
+    (_name, change) => {
+      let thrown: unknown;
+      try {
+        setup({ oauth: { ...oauth, ...change } as never });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(TypeError);
+      expect((thrown as Error).message).toBe(
+        'The OAuth mode of the server over HTTP needs the address of the server, the issuer and two scopes.',
+      );
+    },
+  );
+
+  it('cannot be built with an OAuth mode that is no object', () => {
+    expect(() =>
+      setup({ oauth: 'https://mcp.example.org/mcp' as never }),
+    ).toThrow(TypeError);
+  });
+});
+
 describe('the tenant and the mode of a request', () => {
   it('come from the sign-in and the composition root only, never from headers, the query or _meta', async () => {
     const { app, calls } = setup();

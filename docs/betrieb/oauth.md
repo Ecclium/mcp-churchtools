@@ -1,0 +1,163 @@
+# OAuth-Modus mit Keycloak
+
+**In Entwicklung.** Es gibt noch keine veröffentlichte Version, und an einem laufenden Client ist dieser Weg noch nicht geprüft; das tut der Test mit den Clients in dieser Phase. Diese Seite beschreibt, wie Sie Ecclium im OAuth-Modus betreiben, damit sich claude.ai und ChatGPT anmelden, mit Keycloak 26.8 als Anmeldedienst. Die Schritte in Keycloak stehen von Hand und mit Platzhaltern da, eine fertige Datei für einen Realm gibt es nicht ([ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md)).
+
+Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools, ebenso wenig zu Keycloak, Anthropic oder OpenAI.
+
+## Brauchen Sie den OAuth-Modus?
+
+Für die meisten Gemeinden nicht. Claude Desktop verbindet sich über stdio ([Betrieb über stdio](stdio.md)), Claude Code und eigene Skripte mit einem Bearer-Token ([Betrieb über HTTP](http.md)). Den OAuth-Modus brauchen Sie nur für Clients, die keinen anderen Weg kennen:
+
+- claude.ai im Web, in der App für den Desktop und in der Mobile-App, über einen eigenen Connector;
+- ChatGPT im Developer Mode, nur im Web.
+
+Dafür brauchen Sie zwei Dienste, die diese Clients aus dem Internet über `https` erreichen: den Server von Ecclium und einen Anmeldedienst, den Sie selbst betreiben. Ecclium bringt keinen Anmeldedienst mit, er prüft nur die Tokens, die Ihr Dienst ausstellt ([ADR 0037](../adr/0037-anmeldung-am-server.md)). Beide Anbieter verbinden sich aus ihrer eigenen Infrastruktur, nicht vom Gerät der Person; Anthropic veröffentlicht die Adressbereiche dafür. Eine Firewall vor einem der beiden Dienste muss sie durchlassen.
+
+## Wie die Anmeldung abläuft
+
+1. Der Client ruft die Adresse des Servers ohne Token auf, etwa `https://mcp.example.org/mcp`, und erhält 401. Die Kopfzeile `WWW-Authenticate` nennt in `resource_metadata` die Adresse der Metadaten des Servers und in `scope` die Scopes, die der Client anfragen soll.
+2. Der Client liest die Metadaten des Servers nach RFC 9728 unter `/.well-known/oauth-protected-resource/mcp`. Sie nennen die Adresse des Servers in `resource`, Ihren Anmeldedienst in `authorization_servers` und die Scopes in `scopes_supported`.
+3. Der Client liest die Metadaten des Anmeldediensts, schickt die Person dorthin zur Anmeldung und erhält ein Zugriffstoken, ein JWT.
+4. Mit diesem Token fragt der Client den Server. Ecclium prüft Signatur, Aussteller, Audience, Zeit, Subjekt und Scopes und weist alles andere ab ([Betrieb über HTTP](http.md), «OAuth-Modus»).
+
+Die Metadaten des Servers antworten ohne Anmeldung, nur auf `GET` und `HEAD`, mit `Cache-Control: no-store` und ohne Kopfzeilen für CORS, an zwei Orten: `/.well-known/oauth-protected-resource/mcp`, den ein Client zuerst versucht, und `/.well-known/oauth-protected-resource`. Sie entstehen ganz aus der Konfiguration, weil die Adresse einer Anfrage nie den öffentlichen Namen des Servers nennt. Den Scope für das Schreiben nennen Metadaten und Antwort 401 nur, wenn der Server Schreib-Tools anbietet; ein Server, der nur liest, lässt so keinen Client nach Schreibrechten fragen. Ohne OAuth-Modus enden beide Orte mit 404.
+
+## Teil 1: der zugesagte Weg mit vorab registrierten Clients
+
+Auf diesem Weg legen Sie für jeden Connector in Keycloak einen eigenen Client an und tragen seine Kennung und sein Geheimnis im Connector ein. Er braucht keinen experimentellen Schalter von Keycloak, und auf ihm prüft der Test mit den Clients, ob claude.ai und ChatGPT sich anmelden ([ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md), «Zugesagter Weg»). Geprüft sind die Einstellungen von Keycloak über seine API der Verwaltung ([Befunde zu Keycloak](../research/anmeldedienst-keycloak.md)). Die Bezeichnungen der Oberfläche, PKCE und das Verhalten der Clients, etwa welche Scopes sie anfragen, stehen hier nach der Doku von Keycloak, Anthropic und OpenAI und sind an einer laufenden Konsole und einem laufenden Client noch nicht geprüft.
+
+### Voraussetzungen
+
+- Keycloak 26.8 mit einer Datenbank, wie die Doku von Keycloak es für den Betrieb beschreibt, hinter einem Reverse-Proxy mit TLS und einem eigenen Namen im DNS, auf dieser Seite `login.example.org`. Der Server von Ecclium hat einen zweiten Namen, hier `mcp.example.org`.
+- Keycloak kennt seinen öffentlichen Namen: Setzen Sie die Option `hostname` auf die ganze Adresse, etwa `https://login.example.org`. Sie legt die Adressen fest, die Keycloak in Metadaten und Tokens nennt, auch für Anfragen, die ihn über ein internes Netz erreichen. Ohne sie nennt er die Adresse, unter der eine Anfrage ankam, und Aussteller und Adresse der Schlüssel passen nicht mehr zu dem, was Ecclium erwartet.
+- Ecclium erreicht Keycloak unter diesem Namen, über das DNS oder über den Reverse-Proxy, auch wenn beide auf demselben Rechner laufen. Aussteller und Adresse der Schlüssel brauchen einen Namen mit Punkt, keine IP-Adresse und nicht `localhost`.
+- Die Verwaltungskonsole von Keycloak ist nicht aus dem Internet erreichbar. Sperren Sie die Pfade der Verwaltung am Reverse-Proxy oder geben Sie ihnen mit der Option `hostname-admin` einen eigenen, nur intern erreichbaren Namen.
+
+### Dieselbe Adresse an vier Stellen
+
+Die Adresse des Servers, hier `https://mcp.example.org/mcp`, steht an vier Stellen genau gleich: in `ECCLIUM_OAUTH_RESOURCE`, mit ihrem Host in `ECCLIUM_ALLOWED_HOSTS`, im Audience-Mapper beider Client-Scopes und im Connector des Clients. Genau gleich heisst: Kleinbuchstaben im Host, kein `/` am Ende, kein Port 443, kein Pfad ausser `/mcp`. Ecclium vergleicht die Audience eines Tokens Byte für Byte mit `ECCLIUM_OAUTH_RESOURCE`, und claude.ai verlangt, dass `resource` in den Metadaten der Adresse im Connector gleicht.
+
+### Realm
+
+1. Legen Sie einen Realm an, hier `ecclium`. Der Aussteller lautet dann `https://login.example.org/realms/ecclium`.
+2. Lassen Sie die Registrierung von Konten aus, wie ein neuer Realm sie voreinstellt. Konten legen Sie von Hand an (siehe «Konten»).
+3. Algorithmus der Signatur: Ein neuer Realm signiert mit `RS256`. Ecclium nimmt voreingestellt nur `ES256` und `EdDSA`. Wählen Sie eins von zwei:
+   - Setzen Sie bei Ecclium `ECCLIUM_OAUTH_ALGORITHMS=RS256`.
+   - Oder legen Sie in den Einstellungen des Realms unter «Keys» einen Schlüssel der Art `ecdsa-generated` auf der Kurve P-256 an und stellen Sie unter «Tokens» `ES256` als voreingestellten Algorithmus der Signatur ein. Ein Schlüssel allein genügt nicht: Keycloak signiert dann weiter mit `RS256`, und jedes JWT scheitert an Ecclium mit dem Grund `algorithm`.
+4. Registrierung von Clients ohne Token: Keycloak nennt in seinen Metadaten einen Endpunkt für Dynamic Client Registration, weist eine Registrierung ohne Token aber in der Voreinstellung mit 403 ab. Lassen Sie die Richtlinien dafür, wie sie sind. Prüfen Sie es nach der Einrichtung; erwartet ist 403:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' \
+  -d '{"redirect_uris":["https://client.example.net/callback"]}' \
+  https://login.example.org/realms/ecclium/clients-registrations/openid-connect
+```
+
+### Rolle für das Schreiben
+
+Legen Sie eine Rolle des Realms an, hier `ecclium-schreiben`, und geben Sie sie nur den Personen, die über Ecclium schreiben dürfen. Ob eine Person schreiben darf, entscheidet allein der Anmeldedienst: Ecclium prüft nur, welcher Scope im Token steht ([ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md), «Scopes»).
+
+### Client-Scopes
+
+Legen Sie unter «Client scopes» zwei Scopes an, mit dem Protokoll OpenID Connect, mit «Include in token scope» und ohne sie jedem neuen Client des Realms mitzugeben:
+
+1. `ecclium:read` mit einem Mapper der Art «Audience»: «Included Custom Audience» ist die Adresse des Servers, `https://mcp.example.org/mcp`, eingeschlossen im Zugriffstoken, nicht im ID-Token.
+2. `ecclium:write` mit demselben Mapper. Unter der Registerkarte «Scope» dieses Client-Scopes weisen Sie ihm die Rolle `ecclium-schreiben` zu. Dann erhält nur eine Person mit dieser Rolle den Scope; eine Person ohne sie, deren Client beide Scopes anfragt, erhält ohne Fehler nur `ecclium:read`.
+
+Die Namen der Scopes stellen Sie bei Ecclium mit `ECCLIUM_OAUTH_SCOPE_READ` und `ECCLIUM_OAUTH_SCOPE_WRITE` ein, voreingestellt sind genau diese zwei. Der Scope für das Schreiben gibt `read` und `write`, wie ein Bearer-Token mit `--write`.
+
+Keycloak setzt mit dem Mapper `aud` als Liste aus der Adresse des Servers und `account`. Ecclium nimmt eine Liste an, die die Adresse genau enthält; `account` dürfen Sie stehen lassen.
+
+### Ein Client je Connector
+
+Legen Sie für jeden Connector einen eigenen Client an, für claude.ai etwa `claude-ai`, für ChatGPT `chatgpt`:
+
+- Protokoll OpenID Connect, «Client authentication» an, so dass der Client ein Geheimnis hat, nur «Standard flow»; «Direct access grants», «Implicit flow» und «Service accounts» bleiben aus.
+- «Valid redirect URIs» genau eine Adresse, ohne Platzhalter:
+  - für claude.ai `https://claude.ai/api/mcp/auth_callback`, wie Anthropic sie für eigene Connectoren nennt;
+  - für ChatGPT die Adresse, die ChatGPT beim Anlegen des Connectors zeigt. Meldet der Anmeldedienst seinen Aussteller nach RFC 9207, wie Keycloak es tut, ist das laut OpenAI `https://chatgpt.com/connector_platform_oauth_redirect`. Übernehmen Sie trotzdem die Adresse, die ChatGPT zeigt.
+- «Web origins» bleibt leer; den Code tauschen beide Clients von ihren Servern aus gegen ein Token, nicht aus dem Browser.
+- Unter den erweiterten Einstellungen PKCE mit der Methode `S256`, wie die MCP-Spezifikation es von Clients verlangt.
+- Den Typ `at+jwt` nach RFC 9068 im Kopf des Zugriffstokens schalten Sie in den erweiterten Einstellungen des Clients ein (Attribut `access.token.header.type.rfc9068`). Sonst setzt Keycloak `JWT`, und Sie müssen bei Ecclium `ECCLIUM_OAUTH_ALLOW_JWT_TYP=true` setzen. Dann trennen nur noch Audience und Scope ein Zugriffstoken von einem ID-Token desselben Diensts.
+- Unter «Client scopes» des Clients: `ecclium:read` als «Default», `ecclium:write` als «Optional». Geben Sie jedem Client beide, auch wenn über ihn nur wenige schreiben sollen: Bietet der Server Schreib-Tools an, fragt der Client beide an, und Keycloak weist eine Anfrage nach einem Scope, den der Client nicht hat, mit `invalid_scope` ab, so dass sich niemand anmelden kann. Wer schreibt, entscheidet die Rolle.
+- Entfernen Sie `profile` und `email` aus den Scopes des Clients. Ecclium liest aus dem Token nur Aussteller, Audience, Zeiten, Subjekt und Scopes; Name und E-Mail-Adresse müssen nicht im Token stehen, das der Client hält.
+- Lassen Sie `offline_access` als optionalen Scope stehen, wie Keycloak ihn voreinstellt. claude.ai fragt ihn laut der Doku von Anthropic zusätzlich an, wenn Keycloak ihn in seinen Metadaten nennt, und erneuert das Token damit, ohne dass sich die Person neu anmeldet; geprüft ist das noch nicht. Wie lange das geht, bestimmen die Einstellungen der Offline-Sitzungen des Realms. Danach verbindet sich die Person neu.
+- Unter «Credentials» steht das Geheimnis, das Sie im Connector eintragen. Behandeln Sie es wie ein Passwort.
+
+### Konten
+
+Legen Sie die Konten der Personen von Hand an, mit Benutzername und Passwort, wie Ihre Regeln es verlangen; eine zweite Stufe der Anmeldung stellt Keycloak bereit. Geben Sie die Rolle `ecclium-schreiben` nur, wo sie nötig ist.
+
+Keycloak setzt als Subjekt eine UUID in Kleinbuchstaben. Ecclium nimmt nur ein neutrales Subjekt nach `^[a-z0-9_-]{1,64}$` an und nennt die Person im Audit als `oauth:<Subjekt>`, nie mit Namen oder E-Mail-Adresse. Wer hinter einem Eintrag steht, finden Sie in Keycloak unter den Konten mit dieser ID ([Datenschutz](../privacy.md)).
+
+Ob ein Token so aussieht, wie Ecclium es erwartet, zeigt Keycloak im Client unter «Client scopes», «Evaluate»: Wählen Sie eine Person und den optionalen Scope `ecclium:write` und sehen Sie sich das erzeugte Zugriffstoken an. `aud` enthält die Adresse des Servers, `scope` enthält `ecclium:read` und nur bei einer Person mit der Rolle `ecclium:write`.
+
+### Ecclium einstellen und starten
+
+```sh
+export ECCLIUM_OAUTH_ISSUER=https://login.example.org/realms/ecclium
+export ECCLIUM_OAUTH_RESOURCE=https://mcp.example.org/mcp
+export ECCLIUM_ALLOWED_HOSTS=mcp.example.org
+export ECCLIUM_OAUTH_ALGORITHMS=ES256
+```
+
+Mit `RS256` im Realm setzen Sie `ECCLIUM_OAUTH_ALGORITHMS=RS256`. Alles Weitere zum Start, zu Adresse und Port und zu den Exit-Codes steht in [Betrieb über HTTP](http.md).
+
+- **Reihenfolge:** Starten Sie Keycloak vor Ecclium. Ecclium liest Metadaten und Schlüssel vor dem Port und endet mit 69, wenn Keycloak nicht antwortet, auch wenn daneben Bearer-Tokens gelten.
+- **Reverse-Proxy:** Geben Sie zum Server von Ecclium nur `/mcp`, `/healthz`, `/.well-known/oauth-protected-resource/mcp` und `/.well-known/oauth-protected-resource` frei, nicht `/readyz`.
+- **Proxy für ausgehende Verbindungen:** Mit `ECCLIUM_EGRESS_PROXY` holt der Server Metadaten und Schlüssel über den Proxy; der Proxy muss dann `login.example.org` erreichen ([Ausgehende Verbindungen](egress.md)).
+
+Prüfen Sie von aussen, bevor Sie einen Connector anlegen:
+
+```sh
+curl -s https://mcp.example.org/.well-known/oauth-protected-resource/mcp
+curl -s -o /dev/null -D - https://mcp.example.org/mcp
+```
+
+Der erste Aufruf zeigt die Metadaten mit Ihrer Adresse und Ihrem Aussteller, der zweite 401 mit `resource_metadata` und `scope` in `WWW-Authenticate`.
+
+### Connector in claude.ai
+
+Legen Sie in den Einstellungen von claude.ai einen eigenen Connector an, mit der Adresse `https://mcp.example.org/mcp`, und tragen Sie in seinem Formular die Kennung des Clients, hier `claude-ai`, und sein Geheimnis ein. Danach meldet sich jede Person, die den Connector benutzt, einmal bei Keycloak an. Derselbe Connector gilt in der App für den Desktop und in der Mobile-App. Ohne Geheimnis behandelt claude.ai den Client laut der Doku von Anthropic als öffentlichen Client; das ist nicht dieser Weg.
+
+### Connector in ChatGPT
+
+Schalten Sie in ChatGPT im Web den Developer Mode ein, legen Sie einen Connector mit der Adresse `https://mcp.example.org/mcp` und der Anmeldung über OAuth an und tragen Sie die Kennung des Clients, hier `chatgpt`, und sein Geheimnis ein. Tragen Sie die Redirect-URI, die ChatGPT dabei zeigt, im Client in Keycloak ein.
+
+## Teil 2: der experimentelle Weg mit Client ID Metadata Documents
+
+Auf diesem Weg registrieren sich claude.ai und ChatGPT selbst, mit der Adresse eines Dokuments, das ihren Client beschreibt (Client ID Metadata Documents), und der Anmeldedienst setzt die Audience aus dem Parameter `resource` der Anfrage (Resource Indicators nach RFC 8707). Keycloak 26.8 führt beides als experimentelle Funktionen, die laut Hersteller mit einer späteren Version brechen können, und MCP insgesamt als experimentell. Dieser Weg ist mit Ecclium noch nicht geprüft; der Test mit den Clients hält sein Ergebnis mit Dienst, Version und Datum als Befund in [STATUS](../STATUS.md) fest, ein Scheitern hält das Release nicht auf ([ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md)).
+
+Was dafür gilt:
+
+- Ecclium braucht keine andere Einstellung: Es prüft `aud` gleich, ob Keycloak die Audience aus `resource` oder aus dem Mapper setzt.
+- Der Anmeldedienst lässt nur Clients aus einer Positivliste von Adressen zu, die Sie führen ([ADR 0037](../adr/0037-anmeldung-am-server.md)). Ein Client ausserhalb der Liste meldet sich nicht an.
+- claude.ai nimmt diesen Weg laut der Doku von Anthropic nur, wenn die Metadaten des Anmeldediensts `client_id_metadata_document_supported` nennen und öffentliche Clients ohne Geheimnis annehmen (`none` in `token_endpoint_auth_methods_supported`). Sonst versucht es Dynamic Client Registration, die Keycloak ohne Token abweist (siehe «Realm»), und die Anmeldung scheitert.
+- Die Rolle für das Schreiben, die Client-Scopes und alles unter «Konten» gelten unverändert.
+
+Die Schalter und Schritte dafür beschreibt die Doku von Keycloak im Leitfaden zu MCP.
+
+## Fehlersuche
+
+Jede abgewiesene Anmeldung schreibt die Logzeile `http_auth_refused` mit ihrem Grund in `reason` ([Logzeilen](../log-events.md)). Die Antwort 401 ist für jeden Grund gleich, damit ein Client nicht erfährt, welche Prüfung scheiterte; nur eine Anfrage ohne Token oder mit einem anderen Verfahren erhält sie ohne `error="invalid_token"`, und `keys` erhält 503. Die Gründe, die als Fehlversuch zählen, stehen zusätzlich als Zeile vom Typ `auth` im Audit und zählen gegen die Adresse des Clients. Über der Grenze einer Adresse erhält ein solcher Fehlversuch 429 statt 401 und schreibt weder die Logzeile noch eine Zeile ins Audit ([Betrieb über HTTP](http.md), «Rate-Limit und Reverse-Proxy» und «Fehlversuche im Audit»).
+
+| Grund           | Zählt | Bedeutung                                                                                                     | Was Sie prüfen                                                                                                                   |
+| --------------- | ----- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `missing`       | nein  | Die Anfrage trug kein Token.                                                                                  | Nichts, so beginnt jede Anmeldung eines Clients.                                                                                 |
+| `scheme`        | nein  | Die Kopfzeile `Authorization` nennt ein anderes Verfahren als `Bearer`.                                       | Den Client.                                                                                                                      |
+| `form`          | ja    | Das Token hat nicht die Form eines JWT, ein Pflicht-Claim fehlt oder hat einen falschen Typ.                  | Ob der Client ein Zugriffstoken sendet; ein JWT an einem Server ohne OAuth-Modus endet ebenfalls so.                             |
+| `algorithm`     | ja    | Der Algorithmus im Kopf steht nicht in `ECCLIUM_OAUTH_ALGORITHMS`.                                            | `RS256` im Realm: `ECCLIUM_OAUTH_ALGORITHMS=RS256` oder `ES256` als voreingestellten Algorithmus des Realms (siehe «Realm»).     |
+| `type`          | ja    | Der Kopf nennt nicht `at+jwt`.                                                                                | Den Typ `at+jwt` im Client oder `ECCLIUM_OAUTH_ALLOW_JWT_TYP=true`.                                                              |
+| `key`           | ja    | Kein Schlüssel passt zur Kennung im Kopf.                                                                     | Einen neuen Schlüssel holt der Server spätestens fünf Minuten nach dem letzten Abruf; ein Schlüssel einer anderen Art passt nie. |
+| `signature`     | ja    | Die Signatur stimmt nicht.                                                                                    | Ob das Token aus diesem Realm stammt.                                                                                            |
+| `issuer`        | ja    | `iss` gleicht nicht `ECCLIUM_OAUTH_ISSUER`.                                                                   | Den Aussteller genau so, wie die Metadaten von Keycloak ihn nennen, und die Option `hostname` von Keycloak.                      |
+| `audience`      | ja    | `aud` enthält die Adresse des Servers nicht.                                                                  | Den Audience-Mapper in beiden Client-Scopes, `ecclium:read` als «Default» des Clients und die Adresse an vier Stellen.           |
+| `not_yet_valid` | ja    | `nbf` liegt mehr als 60 Sekunden in der Zukunft.                                                              | Die Uhren von Keycloak und Ecclium.                                                                                              |
+| `jwt_expired`   | nein  | Das Token ist abgelaufen, Signatur, Aussteller und Audience stimmen.                                          | Nichts, der Client erneuert es; tritt es dauernd auf, die Uhren.                                                                 |
+| `subject`       | ja    | Das Subjekt hat keine neutrale Form, etwa eine E-Mail-Adresse.                                                | Den Anmeldedienst; Keycloak setzt eine UUID.                                                                                     |
+| `scope`         | ja    | Das Token nennt keinen der beiden Scopes.                                                                     | Die Namen in `ECCLIUM_OAUTH_SCOPE_READ` und `ECCLIUM_OAUTH_SCOPE_WRITE` und «Include in token scope» der Client-Scopes.          |
+| `keys`          | nein  | Der Server hat seit einer Stunde keine Schlüssel holen können; die Anfrage erhielt 503 mit `Retry-After: 30`. | Ob Keycloak erreichbar ist; die Logzeilen `oauth_keys_not_fetched` nennen die Art des Fehlers.                                   |
+| `failed`        | nein  | Die Prüfung selbst scheiterte.                                                                                | Das Log des Servers.                                                                                                             |
+
+Die Gründe der Bearer-Tokens, etwa `checksum` oder `unknown`, stehen in [Betrieb über HTTP](http.md). Scheitert schon der Start, nennt seine Meldung den Grund: 69, wenn Keycloak nicht antwortet, kein Ort Metadaten liefert, etwa bei einem falsch geschriebenen Realm, oder Keycloak die Schlüssel nicht herausgibt; 78, wenn eine Antwort nicht lesbar ist oder Aussteller, Adresse der Schlüssel oder Schlüssel nicht zur Konfiguration passen.
+
+Ein Aufruf eines Schreib-Tools ohne den Scope für das Schreiben ist kein Fehlversuch: Die Anmeldung gilt, die Pipeline lehnt den Aufruf ab und hält ihn im Audit fest, und der Client erhält 403 mit `error="insufficient_scope"`, dem Scope für das Schreiben, hier `ecclium:write`, und dem Verweis auf die Metadaten. Ein Client kann daraufhin den Scope anfragen; eine Person ohne die Rolle erhält ihn nicht.
