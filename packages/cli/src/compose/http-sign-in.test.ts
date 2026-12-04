@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import {
   createBearerSignIn,
-  createBearerTenantResolver,
+  createHttpTenantResolver,
   createBearerToken,
   hashBearerToken,
   loadConfig,
@@ -147,7 +147,7 @@ const setup = (file = tokensFile) => {
     catalog,
     pipeline: composed.pipeline,
     authenticate: (request) => signIn(request.headers.get('authorization')),
-    resolver: createBearerTenantResolver(),
+    resolver: createHttpTenantResolver(),
     mode: 'interactive',
     redaction: config.redaction,
     readOnly: false,

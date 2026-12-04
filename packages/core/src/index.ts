@@ -169,7 +169,7 @@ export {
   specialReadBudget,
 } from './quota/index.js';
 export {
-  createBearerTenantResolver,
+  createHttpTenantResolver,
   createStdioIdentity,
   createStdioTenantResolver,
   type FailedSignInRefusal,
