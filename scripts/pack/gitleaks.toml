@@ -1,0 +1,19 @@
+# The secret scan of the unpacked tarballs (ADR 0075): every rule of the
+# repository, and one exception. The bundle keeps the licence comments of
+# the packages it contains, and some of them name their author with an
+# e-mail address, such as `/*! ws. MIT License. Name <address> */`. Those
+# lines are attribution the licence asks for, not personal data of a
+# congregation. Only whole licence comments of that form are exempt, and only
+# from the rule for e-mail addresses.
+title = "gitleaks for the packed packages of Ecclium"
+
+# gitleaks reads the path relative to the folder it runs in, which
+# scripts/pack/main.mts sets to the root of the workspace.
+[extend]
+path = ".gitleaks.toml"
+
+[[allowlists]]
+description = "Licence comments of bundled packages that name their author"
+targetRules = ["pii-email-address"]
+regexTarget = "line"
+regexes = ['''^\s*/\*! [^*]*\bLicen[cs]e\b[^*]*\*/\s*$''']
