@@ -55,7 +55,9 @@ export default defineConfig({
       // schedule, which decides when a run with a model and a write begins
       // and how often it is tried (ADR 0034), and of the parts of a run the
       // core keeps, its system text, the level of its model and the content
-      // policy for what it writes (ADR 0033).
+      // policy for what it writes (ADR 0033), and of the check of a JWT in
+      // the OAuth mode, which decides who signs in with a token of the
+      // sign-in service of the operator (ADR 0074).
       thresholds: {
         'packages/core/src/**': {
           statements: 80,
@@ -166,6 +168,12 @@ export default defineConfig({
           lines: 100,
         },
         'packages/core/src/run/**': {
+          statements: 100,
+          branches: 100,
+          functions: 100,
+          lines: 100,
+        },
+        'packages/core/src/oauth/**': {
           statements: 100,
           branches: 100,
           functions: 100,

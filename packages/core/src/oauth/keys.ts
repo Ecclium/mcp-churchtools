@@ -81,6 +81,53 @@ export interface OAuthKeySet {
 }
 
 /**
+ * The keys for the key ID of a token, or why there are none: `key` when no
+ * key of the set carries the ID, `keys` when the server holds no set it may
+ * use, a fault of the server (ADR 0074).
+ */
+export type OAuthKeysFor =
+  | { readonly ok: true; readonly keySet: OAuthKeySet }
+  | { readonly ok: false; readonly reason: 'key' | 'keys' };
+
+/**
+ * Where the check of a JWT finds the keys for the key ID of a token: a
+ * fixed set, or the cache of the keys of the sign-in service, which the
+ * outbound path fills.
+ */
+export interface OAuthKeySource {
+  /**
+   * Gives the keys for a key ID, or for a token without one. It never
+   * rejects.
+   *
+   * @param kid - The key ID of the token, if it has one.
+   */
+  readonly keysFor: (kid: string | undefined) => Promise<OAuthKeysFor>;
+}
+
+/**
+ * Makes a source of keys that always gives the same set: for a token
+ * without a key ID, or with one the set knows; `key` for any other.
+ *
+ * @param keySet - The set.
+ * @returns The source, frozen.
+ * @example
+ * ```ts
+ * const read = createOAuthKeySet(jwks, ['ES256']);
+ * if (read.ok) createStaticOAuthKeySource(read.keySet);
+ * ```
+ */
+export function createStaticOAuthKeySource(
+  keySet: OAuthKeySet,
+): OAuthKeySource {
+  const found: OAuthKeysFor = Object.freeze({ ok: true, keySet });
+  const unknown: OAuthKeysFor = Object.freeze({ ok: false, reason: 'key' });
+  return Object.freeze({
+    keysFor: (kid: string | undefined): Promise<OAuthKeysFor> =>
+      Promise.resolve(kid === undefined || keySet.knows(kid) ? found : unknown),
+  });
+}
+
+/**
  * Why a set of keys cannot be used:
  *
  * - `form`: it is no object with a list `keys` of at most 32 objects;
@@ -122,12 +169,9 @@ const privateMembers = Object.freeze(['d', 'p', 'q', 'dp', 'dq', 'qi', 'k']);
 // without padding; jose refuses a shorter one when it verifies.
 const minModulusCharacters = 342;
 
-// An own data property of a plain object, never through a getter or a
-// proxy, which could give another value on every read.
-const ownData = (object: unknown, key: string): unknown => {
-  if (typeof object !== 'object' || object === null || isProxy(object)) {
-    return undefined;
-  }
+// An own data property of an object that isPlainObject took, never
+// through a getter, which could give another value on every read.
+const ownData = (object: object, key: string): unknown => {
   const descriptor = Object.getOwnPropertyDescriptor(object, key);
   return descriptor !== undefined && 'value' in descriptor
     ? (descriptor.value as unknown)
@@ -232,7 +276,7 @@ export function createOAuthKeySet(
   }
   const kids: ReadonlySet<string> = new Set(
     kept
-      .map((key) => ownData(key, 'kid'))
+      .map((key) => ownData(key as object, 'kid'))
       .filter((kid): kid is string => typeof kid === 'string'),
   );
   return Object.freeze({
