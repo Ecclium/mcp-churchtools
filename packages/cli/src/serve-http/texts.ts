@@ -6,7 +6,11 @@
  *
  * @packageDocumentation
  */
-import type { EccliumConfig } from '@ecclium/mcp-churchtools-core';
+import type {
+  EccliumConfig,
+  OAuthKeysProblem,
+  OAuthMetadataProblem,
+} from '@ecclium/mcp-churchtools-core';
 import type {
   HttpBindReason,
   HttpBindTarget,
@@ -19,6 +23,9 @@ const port = '‹ECCLIUM_HTTP_PORT›';
 const hosts = '‹ECCLIUM_ALLOWED_HOSTS›';
 const file = '‹ECCLIUM_HTTP_TOKENS_FILE›';
 const readOnly = '‹ECCLIUM_READ_ONLY›';
+const issuer = '‹ECCLIUM_OAUTH_ISSUER›';
+const algorithms = '‹ECCLIUM_OAUTH_ALGORITHMS›';
+const proxy = '‹ECCLIUM_EGRESS_PROXY›';
 
 /** Fixed texts of the start and the end. */
 export const serveHttpTexts = Object.freeze({
@@ -88,29 +95,128 @@ export function writingText(
   }
 }
 
+/** The ways a client signs in at the server over HTTP (ADR 0074). */
+export interface SignInWays {
+  /** Whether the file of the bearer tokens is set. */
+  readonly bearer: boolean;
+  /** Whether the OAuth mode is on. */
+  readonly oauth: boolean;
+}
+
 /**
- * Where the server takes requests, once it listens. The address stands
- * here in clear, unlike in `ecclium config check`, whose output may go
- * into a public issue: the operator needs it to set up a client, and the
- * line goes only to the log of the operator.
+ * Where the server takes requests, once it listens, and with which sign-in.
+ * The address stands here in clear, unlike in `ecclium config check`,
+ * whose output may go into a public issue: the operator needs it to set up
+ * a client, and the line goes only to the log of the operator.
  *
  * @param bound - The address it listens on, an IP address written out.
  * @param bound.address - The address.
  * @param bound.port - The port.
+ * @param ways - The ways of the sign-in, the bearer tokens alone if left
+ *   out.
  * @returns One line for stderr with the address of MCP.
  * @example
  * ```ts
  * listeningText({ address: '127.0.0.1', port: 8765 });
+ * listeningText({ address: '127.0.0.1', port: 8765 }, { bearer: false, oauth: true });
  * ```
  */
-export function listeningText(bound: {
-  readonly address: string;
-  readonly port: number;
-}): string {
+export function listeningText(
+  bound: {
+    readonly address: string;
+    readonly port: number;
+  },
+  ways: SignInWays = { bearer: true, oauth: false },
+): string {
   const host = bound.address.includes(':')
     ? `[${bound.address}]`
     : bound.address;
-  return `Der Server über HTTP nimmt Anfragen an ‹http://${host}:${String(bound.port)}/mcp› an, nur mit einem Bearer-Token. Beenden Sie ihn mit Ctrl+C oder SIGTERM.`;
+  const signIn = !ways.oauth
+    ? 'nur mit einem Bearer-Token'
+    : ways.bearer
+      ? 'nur mit einem Bearer-Token oder einem JWT des Anmeldediensts'
+      : 'nur mit einem JWT des Anmeldediensts';
+  return `Der Server über HTTP nimmt Anfragen an ‹http://${host}:${String(bound.port)}/mcp› an, ${signIn}. Beenden Sie ihn mit Ctrl+C oder SIGTERM.`;
+}
+
+/**
+ * The start of the OAuth mode, with numbers only: how many keys of the
+ * sign-in service the server may use, and whether bearer tokens hold
+ * beside it (ADR 0074). No text names the issuer or the address of the
+ * keys, which can name the parish.
+ *
+ * @param keys - How many keys the first fetch brought that the server may
+ *   use.
+ * @param bearer - Whether the file of the bearer tokens is set.
+ * @returns One line for stderr.
+ * @example
+ * ```ts
+ * oauthText(2, false);
+ * ```
+ */
+export function oauthText(keys: number, bearer: boolean): string {
+  const held =
+    keys === 1
+      ? 'einen Schlüssel, mit dem der Server ein JWT prüfen kann'
+      : `${formatNumber(keys)} Schlüssel, mit denen der Server ein JWT prüfen kann`;
+  const tokens = bearer
+    ? ' Bearer-Tokens aus der Datei gelten daneben.'
+    : ` Bearer-Tokens gelten nicht, weil ${file} nicht gesetzt ist.`;
+  return `Der OAuth-Modus gilt. Der Anmeldedienst aus ${issuer} nennt ${held}.${tokens}`;
+}
+
+/**
+ * Why the metadata of the sign-in service cannot be used, with what to do
+ * (ADR 0074). The start ends with 69 for `unreachable` and `missing`, with
+ * 70 for `internal`, else with 78.
+ *
+ * @param problem - Why the metadata cannot be used.
+ * @returns One line for stderr.
+ * @example
+ * ```ts
+ * oauthMetadataText('issuer');
+ * ```
+ */
+export function oauthMetadataText(problem: OAuthMetadataProblem): string {
+  switch (problem) {
+    case 'unreachable':
+      return `Der Server erreicht den Anmeldedienst aus ${issuer} nicht. Prüfen Sie, ob der Dienst läuft und dieser Rechner ihn unter seinem Namen erreicht, mit ${proxy} auch über den Proxy.`;
+    case 'missing':
+      return `Der Anmeldedienst aus ${issuer} nennt seine Metadaten an keinem der Orte, an denen die MCP-Spezifikation sie sucht. Prüfen Sie den Aussteller: Er ist genau der Wert ‹issuer› aus den Metadaten des Dienstes, bei Keycloak etwa ‹https://login.example.org/realms/ecclium›.`;
+    case 'form':
+      return 'Die Metadaten des Anmeldediensts sind kein JSON-Objekt, das Ecclium lesen kann, oder grösser als 256 KiB. Prüfen Sie, ob unter dem Aussteller wirklich der Anmeldedienst antwortet.';
+    case 'issuer':
+      return `Die Metadaten des Anmeldediensts nennen einen anderen Aussteller als ${issuer}. Setzen Sie die Variable genau auf den Wert ‹issuer› aus den Metadaten, Zeichen für Zeichen, auch mit oder ohne ‹/› am Ende.`;
+    case 'keys_address':
+      return 'Die Metadaten des Anmeldediensts nennen in ‹jwks_uri› keine Adresse mit ‹https›, die Ecclium annimmt: einen Namen mit Punkt, keine IP-Adresse und nicht ‹localhost›, einen Pfad ohne Query. Der Server muss den Dienst unter seinem Namen erreichen, wie ein Client.';
+    case 'internal':
+      return 'Der Start im OAuth-Modus scheiterte an einem inneren Fehler. Das Log nennt die Zeilen des ausgehenden Wegs.';
+  }
+}
+
+/**
+ * Why the keys of the sign-in service cannot be used at the start, with
+ * what to do (ADR 0074). The start ends with 69 for `unreachable`, with 70
+ * for `internal`, else with 78.
+ *
+ * @param problem - Why the fetch failed.
+ * @returns One line for stderr.
+ * @example
+ * ```ts
+ * oauthKeysText('none');
+ * ```
+ */
+export function oauthKeysText(problem: OAuthKeysProblem): string {
+  switch (problem) {
+    case 'unreachable':
+      return 'Der Server konnte die Schlüssel des Anmeldediensts nicht holen. Prüfen Sie, ob der Dienst läuft und dieser Rechner die Adresse aus ‹jwks_uri› seiner Metadaten erreicht.';
+    case 'form':
+      return 'Die Schlüssel des Anmeldediensts sind kein JSON Web Key Set, das Ecclium lesen kann, oder mehr als 32 Schlüssel.';
+    case 'none':
+      return `Unter den Schlüsseln des Anmeldediensts ist keiner, mit dem der Server ein JWT mit den Algorithmen aus ${algorithms} prüfen kann. Keycloak signiert voreingestellt mit ‹RS256›: Setzen Sie dann ${algorithms} auf ‹RS256›, oder legen Sie im Realm einen Schlüssel für ‹ES256› an.`;
+    case 'internal':
+      return 'Der Start im OAuth-Modus scheiterte an einem inneren Fehler. Das Log nennt die Zeilen des ausgehenden Wegs.';
+  }
 }
 
 /**

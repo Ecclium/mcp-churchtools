@@ -28,7 +28,10 @@ export const exitCodes = Object.freeze({
   noInput: 66,
   /**
    * A service the command needs did not answer as needed: for
-   * `policy init`, ChurchTools gave no names of the targets or pages.
+   * `policy init`, ChurchTools gave no names of the targets or pages; for
+   * `ecclium serve-http`, the proxy gave no tunnel to ChurchTools, or the
+   * sign-in service of the OAuth mode did not answer or named no metadata
+   * (ADR 0074).
    */
   unavailable: 69,
   /** An internal error, with a fixed text and no details. */
@@ -59,7 +62,8 @@ export const exitCodes = Object.freeze({
    * The configuration is invalid; for `ecclium run-once`, also when a
    * routine does not start; for `ecclium doctor`, the configuration of the
    * runner, and then it checks nothing else; for `ecclium serve-http`,
-   * also the file of the tokens and an address and port it cannot bind.
+   * also the file of the tokens, an address and port it cannot bind, and
+   * metadata or keys of the sign-in service that do not fit (ADR 0074).
    */
   invalidConfig: 78,
   /**
