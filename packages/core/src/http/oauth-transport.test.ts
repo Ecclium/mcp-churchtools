@@ -358,6 +358,8 @@ describe('createMockedOAuthTransport', () => {
     ['no path', { paths: [] }],
     ['paths that are no list', { paths: keysPath }],
     ['a path with an escape', { paths: ['/realms/%65cclium'] }],
+    ['five paths', { paths: ['/a', '/b', '/c', '/d', '/e'] }],
+    ['a path twice', { paths: [keysPath, keysPath] }],
     ['a User-Agent with a line break', { userAgent: 'Ecc\nlium' }],
   ])('refuses %s', (_case, change) => {
     expect(() =>

@@ -360,6 +360,34 @@ export function isOAuthPath(value: unknown): value is string {
   return !hasOddSegment(value);
 }
 
+/** The most paths one transport to the sign-in service may read. */
+export const maxOAuthTransportPaths = 4;
+
+/**
+ * Tells whether a value is a list of paths one transport to the sign-in
+ * service may read: one to {@link maxOAuthTransportPaths} paths, each one
+ * {@link isOAuthPath} takes and each once. The factory of the transport
+ * and the one on a MockAgent both ask it, so that a test cannot build what
+ * production refuses.
+ *
+ * @param value - Any value.
+ * @returns Whether it is one.
+ * @example
+ * ```ts
+ * isOAuthPathList(['/.well-known/openid-configuration']); // true
+ * isOAuthPathList([]); // false
+ * ```
+ */
+export function isOAuthPathList(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= maxOAuthTransportPaths &&
+    value.every(isOAuthPath) &&
+    new Set(value).size === value.length
+  );
+}
+
 /**
  * Checks the issuer of the OAuth mode (ADR 0074): https, the origin by the
  * rules of the address of an instance, and a path of at most

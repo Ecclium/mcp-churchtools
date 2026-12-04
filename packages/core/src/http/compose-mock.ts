@@ -16,7 +16,7 @@ import type { Clock, Logger } from '@ecclium/mcp-churchtools-plugin-api';
 import { MockAgent, type MockCallHistory, type MockPool } from 'undici';
 
 import {
-  isOAuthPath,
+  isOAuthPathList,
   parseChurchToolsOrigin,
   parseModelEndpoint,
   parsePingUrl,
@@ -377,9 +377,9 @@ export interface MockedOAuthTransport extends Omit<
  *
  * @param options - Origin, paths, User-Agent, logger and clock.
  * @returns The transport and the means to steer and read its MockAgent.
- * @throws {TypeError} When the origin is not a canonical https origin, a
- *   path is not one `isOAuthPath` takes or there is none, or the
- *   User-Agent is not printable ASCII.
+ * @throws {TypeError} When the origin is not a canonical https origin, the
+ *   paths are not a list `isOAuthPathList` takes, or the User-Agent is not
+ *   printable ASCII.
  * @example
  * ```ts
  * const mocked = createMockedOAuthTransport({
@@ -402,11 +402,7 @@ export function createMockedOAuthTransport(
   if (!checked.ok || checked.origin !== origin) {
     throw new TypeError('The origin of a transport must be canonical.');
   }
-  if (
-    !Array.isArray(paths) ||
-    paths.length === 0 ||
-    !paths.every(isOAuthPath)
-  ) {
+  if (!isOAuthPathList(paths)) {
     throw new TypeError('The paths of a transport must be checked paths.');
   }
   if (!isUserAgent(userAgent)) {

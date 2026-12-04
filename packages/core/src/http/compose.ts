@@ -18,7 +18,7 @@
 import type { Clock, Logger } from '@ecclium/mcp-churchtools-plugin-api';
 
 import {
-  isOAuthPath,
+  isOAuthPathList,
   parseChurchToolsOrigin,
   parseEgressProxy,
   parseModelEndpoint,
@@ -274,10 +274,6 @@ export function createPingHttpTransport(
   });
 }
 
-// The most paths one transport to the sign-in service may read: the three
-// places of the metadata, with room for one more.
-const maxOAuthTransportPaths = 4;
-
 /**
  * What the composition root gives a transport to the sign-in service of
  * the OAuth mode (ADR 0074).
@@ -303,15 +299,6 @@ export interface OAuthHttpTransportOptions {
   /** The proxy of the configuration, as for ChurchTools (ADR 0035). */
   readonly proxy?: string | undefined;
 }
-
-// Whether a value is a list of paths the transport to the sign-in service
-// may take: an array of one to four checked paths, each once.
-const isOAuthPathList = (paths: unknown): paths is readonly string[] =>
-  Array.isArray(paths) &&
-  paths.length >= 1 &&
-  paths.length <= maxOAuthTransportPaths &&
-  paths.every(isOAuthPath) &&
-  new Set(paths).size === paths.length;
 
 /**
  * Builds the transport to the sign-in service of the OAuth mode, with one
