@@ -13,6 +13,7 @@
  *
  * @packageDocumentation
  */
+import { Buffer } from 'node:buffer';
 import { isProxy } from 'node:util/types';
 
 import { createLocalJWKSet, type JWTVerifyGetKey } from 'jose';
@@ -165,9 +166,20 @@ const kindOf = (algorithm: OAuthAlgorithm): 'EC' | 'OKP' | 'RSA' => {
 // The members of a key that only a private key or a secret carries.
 const privateMembers = Object.freeze(['d', 'p', 'q', 'dp', 'dq', 'qi', 'k']);
 
-// An RSA modulus of 2048 bits is 256 bytes, 342 characters of base64url
-// without padding; jose refuses a shorter one when it verifies.
-const minModulusCharacters = 342;
+// The shortest RSA modulus the set keeps. jose refuses a shorter one only
+// when it verifies, which would end the check of a token with failed.
+const minModulusBits = 2048;
+
+// The bits of an RSA modulus in base64url, without leading zeros.
+const modulusBits = (modulus: string): number => {
+  const bytes = Buffer.from(modulus, 'base64url');
+  let first = 0;
+  while (first < bytes.length && bytes[first] === 0) first += 1;
+  const lead = bytes[first];
+  return lead === undefined
+    ? 0
+    : (bytes.length - first - 1) * 8 + 32 - Math.clz32(lead);
+};
 
 // An own data property of an object that isPlainObject took, never
 // through a getter, which could give another value on every read.
@@ -224,7 +236,7 @@ const usable = (
     if (kty === 'RSA') {
       const modulus = ownData(key, 'n');
       return (
-        typeof modulus === 'string' && modulus.length >= minModulusCharacters
+        typeof modulus === 'string' && modulusBits(modulus) >= minModulusBits
       );
     }
     return crv === curves[algorithm];

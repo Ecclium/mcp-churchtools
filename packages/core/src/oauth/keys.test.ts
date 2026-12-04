@@ -109,13 +109,17 @@ describe('createOAuthKeySet', () => {
     const keySet = keySetOf(
       [
         { ...rsaKey(1024), kid: 'short' },
+        { ...rsaKey(2047), kid: 'one-bit-short' },
         { ...rsa, kid: 'long' },
+        { ...rsa, n: '', kid: 'empty' },
+        { ...rsa, n: 'AAAA', kid: 'zeros' },
       ],
       ['RS256'],
     );
     expect(keySet.size).toBe(1);
     expect(keySet.knows('long')).toBe(true);
     expect(keySet.knows('short')).toBe(false);
+    expect(keySet.knows('one-bit-short')).toBe(false);
   });
 
   it('keeps an ID of exactly the limit', () => {
