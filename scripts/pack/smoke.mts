@@ -20,7 +20,7 @@
  * @packageDocumentation
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -30,7 +30,7 @@ import { pluginApiName } from './bundle.mts';
 export interface SmokeOptions {
   /** The root of the workspace. */
   readonly root: string;
-  /** A new, empty folder for the install. */
+  /** A new, empty folder for the install, outside the workspace. It is removed at the end. */
   readonly installDir: string;
   /** The unpacked `package/` of the product. */
   readonly product: string;
@@ -57,6 +57,24 @@ const timeout = 30_000;
 export async function smokeProblems(
   options: SmokeOptions,
 ): Promise<readonly string[]> {
+  try {
+    return await smoke(options);
+  } catch (error) {
+    return [
+      `Der Rauchtest brach ab: ${error instanceof Error ? error.message : String(error)}`,
+    ];
+  } finally {
+    rmSync(options.installDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The steps of the smoke test.
+ *
+ * @param options - Folders, version and chunks.
+ * @returns One line per problem.
+ */
+async function smoke(options: SmokeOptions): Promise<readonly string[]> {
   const { installDir, version } = options;
   const modules = join(installDir, 'node_modules');
   const productDir = join(modules, '@ecclium', 'mcp-churchtools');
@@ -150,6 +168,12 @@ function docsCallWorks(
       child.kill();
       resolve(false);
     }, timeout);
+    // A child that ends before it answers has failed; resolving twice is
+    // harmless.
+    child.on('exit', () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
     let out = '';
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (text: string) => {
@@ -163,7 +187,7 @@ function docsCallWorks(
         }
         if (message.id !== 2) continue;
         clearTimeout(timer);
-        child.stdin.end();
+        child.kill();
         const result = JSON.stringify(message.result ?? null);
         resolve(
           !result.includes('"isError":true') && result.includes('operationId'),
@@ -215,6 +239,10 @@ function measure(fixture: string, target: string): Promise<number> {
       { env: {}, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     child.stderr.pause();
+    const watchdog = setTimeout(() => {
+      child.kill();
+      reject(new Error('Die Messung von fd 2 endete nicht.'));
+    }, timeout);
     let released = false;
     const release = (): void => {
       if (released) return;
@@ -232,6 +260,7 @@ function measure(fixture: string, target: string): Promise<number> {
     child.on('exit', release);
     child.on('error', reject);
     child.stdout.on('end', () => {
+      clearTimeout(watchdog);
       try {
         const line = out.trim().split('\n').at(-1) ?? '';
         resolve((JSON.parse(line) as { readonly again: number }).again);

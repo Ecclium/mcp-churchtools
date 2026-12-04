@@ -113,6 +113,13 @@ function exportEntries(exports: unknown): {
   return { keys, targets };
 }
 
+const dependencyFields = [
+  'devDependencies',
+  'optionalDependencies',
+  'bundleDependencies',
+  'bundledDependencies',
+] as const;
+
 /** What the manifest of a package must say. */
 export interface Expected {
   /** The version of Ecclium, from `packages/cli/src/version.ts`. */
@@ -145,16 +152,32 @@ export function manifestProblems(
   if (manifest.private !== true) say('private muss bis zum Release bleiben.');
   if (manifest.license !== 'Elastic-2.0') say('license ist nicht Elastic-2.0.');
   if (manifest.type !== 'module') say('type ist nicht module.');
+  // Fields such as main, imports, os or overrides are not ours to ship.
+  // Scripts, dependencies and bin get lines of their own below.
+  const allowedFields: ReadonlySet<string> = new Set([
+    'name',
+    'version',
+    'private',
+    'description',
+    'license',
+    'type',
+    'engines',
+    'exports',
+    'files',
+    'scripts',
+    'bin',
+    'dependencies',
+    'peerDependencies',
+    ...dependencyFields,
+  ]);
+  for (const field of Object.keys(manifest)) {
+    if (!allowedFields.has(field)) say(`${field} gehört nicht ins Paket.`);
+  }
   if (manifest.scripts !== undefined) {
     // An install script would run on every machine that installs it.
     say('scripts gehört nicht ins Paket.');
   }
-  for (const field of [
-    'devDependencies',
-    'optionalDependencies',
-    'bundleDependencies',
-    'bundledDependencies',
-  ] as const) {
+  for (const field of dependencyFields) {
     if (manifest[field] !== undefined) say(`${field} gehört nicht ins Paket.`);
   }
   const same = (
@@ -248,10 +271,46 @@ const literal = (node: unknown): string | undefined => {
   return undefined;
 };
 
+const requireNames: ReadonlySet<string> = new Set(['require', '__require']);
+
+const isIdentifier = (node: unknown, names: ReadonlySet<string>): boolean =>
+  isNode(node) &&
+  node['type'] === 'Identifier' &&
+  typeof node['name'] === 'string' &&
+  names.has(node['name']);
+
+/**
+ * Whether a call loads or resolves a module by its first argument:
+ * `require(…)` and the `__require(…)` of the bundle, a function that
+ * `createRequire(…)` returns called at once, `require.resolve(…)`,
+ * `module.require(…)` and `import.meta.resolve(…)`.
+ *
+ * @param callee - The callee of a call.
+ * @returns Whether the call loads a module named by its first argument.
+ */
+const loadsByCall = (callee: unknown): boolean => {
+  if (!isNode(callee)) return false;
+  if (isIdentifier(callee, requireNames)) return true;
+  if (callee['type'] === 'CallExpression') {
+    return isIdentifier(callee['callee'], new Set(['createRequire']));
+  }
+  if (callee['type'] !== 'MemberExpression') return false;
+  const { object, property } = callee;
+  const name = isNode(property) ? property['name'] : undefined;
+  if (name === 'require') return true;
+  if (name !== 'resolve') return false;
+  return (
+    isIdentifier(object, requireNames) ||
+    (isNode(object) && object['type'] === 'MetaProperty')
+  );
+};
+
 /**
  * Finds every module a piece of JavaScript loads: static imports and
- * exports, `import()` and calls of `require` and of the `__require` that
- * the bundle makes for CommonJS code.
+ * exports, `import()`, calls of `require` and of the `__require` that the
+ * bundle makes for CommonJS code, and the other calls `loadsByCall` names.
+ * It is no sandbox: built-in modules such as `node:child_process` stay
+ * allowed, and a call through a renamed function is not seen.
  *
  * @param code - The text of a module.
  * @param file - Its name, for the parser.
@@ -281,12 +340,7 @@ export function importSpecifiers(code: string, file: string): Specifiers {
         break;
       }
       case 'CallExpression': {
-        const callee = node['callee'];
-        if (
-          isNode(callee) &&
-          callee['type'] === 'Identifier' &&
-          (callee['name'] === 'require' || callee['name'] === '__require')
-        ) {
+        if (loadsByCall(node['callee'])) {
           const [first] = node['arguments'] as readonly unknown[];
           const source = literal(first);
           if (source === undefined) computed += 1;

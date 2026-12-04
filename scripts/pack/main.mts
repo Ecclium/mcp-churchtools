@@ -24,6 +24,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -31,7 +32,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -155,11 +156,22 @@ const unpacked: Readonly<Record<PackageKind, string>> = {
   product: join(out, 'unpacked', 'product'),
   'plugin-api': join(out, 'unpacked', 'plugin-api'),
 };
-const forbidden = [root.replace(/\/$/, ''), homedir()];
+// Both as given and resolved, since the bundler writes resolved paths. A
+// home folder of one segment, such as /root, would match too much.
+const forbidden = [
+  ...new Set([root.replace(/\/$/, ''), realpathSync(root)]),
+  ...[homedir()].filter((home) => home.split('/').filter(Boolean).length > 1),
+];
 const expected = { version, zod: sources.core.dependencies?.['zod'] ?? '' };
 for (const kind of ['product', 'plugin-api'] as const) {
   mkdirSync(unpacked[kind], { recursive: true });
   execFileSync('tar', ['-xzf', tarballs[kind], '-C', unpacked[kind]]);
+  // npm installs only what lies under package/; anything beside it would
+  // escape every check below.
+  const top = readdirSync(unpacked[kind]);
+  if (top.length !== 1 || top[0] !== 'package') {
+    problems.push(`${kind}: Das Tarball enthält mehr als package/.`);
+  }
   const dir = join(unpacked[kind], 'package');
   const paths = listFiles(dir);
   problems.push(...fileProblems(kind, paths, licences));
@@ -192,6 +204,10 @@ for (const kind of ['product', 'plugin-api'] as const) {
   );
   if (scan.error !== undefined) {
     problems.push(`${kind}: gitleaks liess sich nicht starten.`);
+  } else if (scan.status !== 0 && !existsSync(report)) {
+    problems.push(
+      `${kind}: gitleaks endet mit ${String(scan.status)} ohne Bericht.`,
+    );
   } else if (scan.status !== 0) {
     // Rule, file and line, never the match.
     const findings = JSON.parse(readFileSync(report, 'utf8')) as readonly {
@@ -227,7 +243,14 @@ const mainChunk = chunkOf('packages/cli/dist/main.js');
 if (stdioChunk === undefined || mainChunk === undefined) {
   problems.push('Das Bündel hat keinen eigenen Chunk für stdio oder main.');
 } else {
-  problems.push(...stdioProblems(stdioChunk, modules));
+  // `ecclium stdio` loads bin.js and its static imports first, then the
+  // chunk of the first stage.
+  problems.push(
+    ...new Set([
+      ...stdioProblems('bin.js', modules),
+      ...stdioProblems(stdioChunk, modules),
+    ]),
+  );
 }
 // A missing docs index is already a problem of the files.
 const bundledIndexPath = join(productDir, 'dist', 'docs-index.json');
@@ -258,7 +281,9 @@ if (
   problems.push(
     ...(await smokeProblems({
       root,
-      installDir: join(out, 'install'),
+      // Outside the workspace, so that Node.js cannot find a package in
+      // its node_modules that the bundle should hold.
+      installDir: mkdtempSync(join(tmpdir(), 'ecclium-pack-')),
       product: productDir,
       pluginApi: join(unpacked['plugin-api'], 'package'),
       zod,

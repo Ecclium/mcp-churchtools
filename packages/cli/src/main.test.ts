@@ -318,6 +318,8 @@ describe('the command line', () => {
     [['--version', 'stdio'], 'option'],
     [['--version', '--help'], 'option'],
     [['-h', '--version'], 'option'],
+    [['--version', '--show-values'], 'option'],
+    [['--show-values', '--version'], 'option'],
     [['--version=1'], 'value'],
     [['--version', '--version'], 'repeated'],
   ])('refuses %j as %s with a fixed text on stderr', (args, problem) => {

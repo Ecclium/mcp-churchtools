@@ -1,10 +1,20 @@
-import { readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import {
   fileProblems,
   importProblems,
+  listFiles,
   importSpecifiers,
   localPathProblems,
   manifestProblems,
@@ -118,6 +128,36 @@ describe('files of the packages', () => {
   });
 });
 
+describe('the files of an unpacked tarball', () => {
+  it('lists nested files sorted with /, and refuses a link', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pack-check-'));
+    try {
+      mkdirSync(join(dir, 'a'));
+      writeFileSync(join(dir, 'a', 'b.txt'), '');
+      writeFileSync(join(dir, 'z.txt'), '');
+      expect(listFiles(dir)).toEqual(['a/b.txt', 'z.txt']);
+      symlinkSync(tmpdir(), join(dir, 'link'));
+      expect(() => listFiles(dir)).toThrow(/weder Datei noch Ordner/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each<['product' | 'plugin-api', readonly string[], string]>([
+    ['product', productFiles, 'dist/bin.js'],
+    ['plugin-api', pluginFiles, 'dist/index.js'],
+    ['plugin-api', pluginFiles, 'dist/index.d.ts'],
+  ])('misses in %s the file %#', (kind, files, path) => {
+    expect(
+      fileProblems(
+        kind,
+        files.filter((file) => file !== path),
+        licences,
+      ),
+    ).toEqual([`${kind}: ${path} fehlt.`]);
+  });
+});
+
 describe('manifests of the packages', () => {
   const product = productManifest(sources);
   const plugin = pluginApiManifest(sources);
@@ -160,6 +200,17 @@ describe('manifests of the packages', () => {
       },
     ],
     ['no exports', { ...product, exports: undefined }],
+    ['CommonJS', { ...product, type: 'commonjs' }],
+    ['no command', { ...product, bin: undefined }],
+    [
+      'a command from the sources',
+      { ...product, bin: { ecclium: './src/bin.ts' } },
+    ],
+    [
+      'zod without the plugin API',
+      { ...product, dependencies: { zod: expected.zod } },
+    ],
+    ['a field of its own', { ...product, main: './dist/bin.js' } as Manifest],
   ])('refuses the product with %s', (_, manifest) => {
     expect(manifestProblems('product', manifest, expected)).toHaveLength(1);
   });
@@ -186,6 +237,10 @@ describe('manifests of the packages', () => {
       { ...plugin, exports: { '.': { default: './index.js' } } },
     ],
     ['no exports', { ...plugin, exports: undefined }],
+    ['no private', { ...plugin, private: false }],
+    ['another version', { ...plugin, version: '9.9.9' }],
+    ['no peer', { ...plugin, peerDependencies: undefined }],
+    ['a field of its own', { ...plugin, os: ['linux'] } as Manifest],
   ])('refuses the plugin API with %s', (_, manifest) => {
     expect(manifestProblems('plugin-api', manifest, expected)).toHaveLength(1);
   });
@@ -239,6 +294,32 @@ describe('imports of the bundle', () => {
     expect(found.computed).toBe(2);
   });
 
+  it('finds the other ways to load or resolve a module', () => {
+    const found = importSpecifiers(
+      [
+        'function later() { return import("hono"); }',
+        'const a = createRequire(import.meta.url)("undici");',
+        'const b = module.require("ws");',
+        'const c = require.resolve("yaml");',
+        'const d = import.meta.resolve("croner");',
+        'const e = await import(`./${name}.js`);',
+        'export const x = 1;',
+        'export * as ns from "./ns-1.js";',
+      ].join('\n'),
+      'x.js',
+    );
+    expect(found.all).toEqual([
+      'hono',
+      'undici',
+      'ws',
+      'yaml',
+      'croner',
+      './ns-1.js',
+    ]);
+    expect(found.static).toEqual(['./ns-1.js']);
+    expect(found.computed).toBe(1);
+  });
+
   const bundle = (entries: Record<string, string>): Map<string, string> =>
     new Map(Object.entries(entries));
 
@@ -288,6 +369,21 @@ describe('first stage of the start over stdio', () => {
         ]),
       ),
     ).toEqual([]);
+  });
+
+  it('follows a cycle once and reports a chunk that is missing', () => {
+    expect(
+      stdioProblems(
+        'a.js',
+        new Map([
+          ['a.js', 'import "./b.js"; import "./gone.js";'],
+          ['b.js', 'import "./a.js"; export { inspect } from "node:util";'],
+        ]),
+      ),
+    ).toEqual([
+      'product: dist/gone.js fehlt.',
+      'product: dist/b.js lädt node:util vor den Meldungen des Starts über stdio.',
+    ]);
   });
 
   it.each(['node:util', 'util', 'node:process', 'process', 'node:sys'])(
