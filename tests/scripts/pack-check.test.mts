@@ -152,6 +152,14 @@ describe('manifests of the packages', () => {
       { ...product, bin: { ecclium: './dist/bin.js', x: 'y' } },
     ],
     ['another licence', { ...product, license: 'MIT' }],
+    [
+      'exports into the bundle',
+      {
+        ...product,
+        exports: { './package.json': './package.json', '.': './dist/main.js' },
+      },
+    ],
+    ['no exports', { ...product, exports: undefined }],
   ])('refuses the product with %s', (_, manifest) => {
     expect(manifestProblems('product', manifest, expected)).toHaveLength(1);
   });
@@ -161,6 +169,23 @@ describe('manifests of the packages', () => {
     ['another peer', { ...plugin, peerDependencies: { zod: '4', hono: '4' } }],
     ['a command', { ...plugin, bin: { x: './x.js' } }],
     ['an install script', { ...plugin, scripts: { install: 'x' } }],
+    [
+      'the condition for the sources',
+      {
+        ...plugin,
+        exports: {
+          '.': {
+            '@ecclium/source': './src/index.ts',
+            default: './dist/index.js',
+          },
+        },
+      },
+    ],
+    [
+      'a target outside dist/',
+      { ...plugin, exports: { '.': { default: './index.js' } } },
+    ],
+    ['no exports', { ...plugin, exports: undefined }],
   ])('refuses the plugin API with %s', (_, manifest) => {
     expect(manifestProblems('plugin-api', manifest, expected)).toHaveLength(1);
   });
@@ -300,7 +325,8 @@ describe('content of the packages', () => {
     const texts = new Map([
       ['dist/docs-index.json', '{"format":"ecclium.docs-index.v1"}'],
       ['dist/page.html', '<!DOCTYPE html><html><body></body></html>'],
-      ['dist/openapi.json', '{"openapi":"3.1.0","paths":{}}'],
+      // Built at run time, so that this file is no raw source itself.
+      ['dist/openapi.json', JSON.stringify({ openapi: '3.1.0', paths: {} })],
     ]);
     expect(rawSourceProblems('product', texts)).toEqual([
       'product: dist/page.html ist eine Rohquelle des Doku-Index.',

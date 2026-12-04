@@ -87,6 +87,32 @@ export function fileProblems(
   return problems;
 }
 
+/**
+ * The keys and the targets of a field `exports`, in any depth.
+ *
+ * @param exports - The field.
+ * @returns Every key of a condition or subpath, and every target.
+ */
+function exportEntries(exports: unknown): {
+  readonly keys: readonly string[];
+  readonly targets: readonly string[];
+} {
+  const keys: string[] = [];
+  const targets: string[] = [];
+  const walk = (value: unknown): void => {
+    if (typeof value === 'string') targets.push(value);
+    else if (Array.isArray(value)) value.forEach(walk);
+    else if (typeof value === 'object' && value !== null) {
+      for (const [key, inner] of Object.entries(value)) {
+        keys.push(key);
+        walk(inner);
+      }
+    } else targets.push(String(value));
+  };
+  walk(exports);
+  return { keys, targets };
+}
+
 /** What the manifest of a package must say. */
 export interface Expected {
   /** The version of Ecclium, from `packages/cli/src/version.ts`. */
@@ -149,6 +175,13 @@ export function manifestProblems(
     if (manifest.peerDependencies !== undefined) {
       say('peerDependencies gehört nicht ins Produkt.');
     }
+    // No public API: no one imports a chunk of the bundle.
+    if (
+      JSON.stringify(manifest.exports) !==
+      JSON.stringify({ './package.json': './package.json' })
+    ) {
+      say('exports darf nur ./package.json nennen.');
+    }
     if (
       manifest.bin === undefined ||
       Object.keys(manifest.bin).join() !== 'ecclium' ||
@@ -164,6 +197,16 @@ export function manifestProblems(
       say('peerDependencies darf nur zod nennen.');
     }
     if (manifest.bin !== undefined) say('bin gehört nicht in die Plugin-API.');
+    // The condition for the sources of the workspace and any target outside
+    // dist/ would point to a file the package does not carry.
+    const { keys, targets } = exportEntries(manifest.exports);
+    if (
+      targets.length === 0 ||
+      keys.includes('@ecclium/source') ||
+      !targets.every((target) => /^\.\/dist\/[\w-]+\.(js|d\.ts)$/.test(target))
+    ) {
+      say('exports darf nur auf Dateien in dist/ zeigen.');
+    }
   }
   return problems;
 }
