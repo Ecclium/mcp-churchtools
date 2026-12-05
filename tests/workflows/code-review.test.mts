@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -667,11 +666,14 @@ const freshDirectory = (): string => {
 };
 
 describe('the step that checks the model and isolates the commands', () => {
-  const script = join(base, 'isolation.sh');
-  writeFileSync(
-    script,
-    runCommand('code-review.yml', 'Check the model and isolate the commands'),
+  const text = runCommand(
+    'code-review.yml',
+    'Check the model and isolate the commands',
   );
+  // The setting exists only on kernels that restrict user namespaces, such
+  // as those of the runners. Each run reads a file of its own instead, so
+  // that both kinds of kernel run on any host.
+  const apparmor = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns';
   // Stand-ins that record each call and fail where FAKE_FAIL says, so that
   // the step neither installs anything nor needs a Linux kernel here.
   const bin = join(base, 'isolation-bin');
@@ -689,8 +691,12 @@ describe('the step that checks the model and isolates the commands', () => {
     chmodSync(join(bin, command), 0o755);
   }
 
-  const isolate = (model: string, fail = '') => {
+  const isolate = (model: string, fail = '', restricted = false) => {
     const directory = freshDirectory();
+    const setting = join(directory, 'apparmor_restrict_unprivileged_userns');
+    if (restricted) writeFileSync(setting, '1\n');
+    const script = join(directory, 'isolation.sh');
+    writeFileSync(script, text.replaceAll(apparmor, setting));
     const log = join(directory, 'calls');
     writeFileSync(log, '');
     const run = spawnSync(
@@ -715,23 +721,24 @@ describe('the step that checks the model and isolates the commands', () => {
     };
   };
 
+  it('reads the setting of the kernel at one path', () => {
+    expect(text.split(apparmor)).toHaveLength(2);
+  });
+
   it('installs bubblewrap and checks that it starts a process namespace, for a plain name of a model', () => {
-    const run = isolate('model-1.5');
-    expect(run.stderr).toBe('');
-    expect(run.status).toBe(0);
-    // The setting exists only on kernels that restrict user namespaces,
-    // such as those of the runners.
-    const sysctl = existsSync(
-      '/proc/sys/kernel/apparmor_restrict_unprivileged_userns',
-    )
-      ? ['sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0']
-      : [];
-    expect(run.calls).toEqual([
-      'sudo apt-get update -qq',
-      'sudo apt-get install -y -qq --no-install-recommends bubblewrap socat',
-      ...sysctl,
-      'bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --die-with-parent true',
-    ]);
+    for (const restricted of [false, true]) {
+      const run = isolate('model-1.5', '', restricted);
+      expect(run.stderr, String(restricted)).toBe('');
+      expect(run.status, String(restricted)).toBe(0);
+      expect(run.calls, String(restricted)).toEqual([
+        'sudo apt-get update -qq',
+        'sudo apt-get install -y -qq --no-install-recommends bubblewrap socat',
+        ...(restricted
+          ? ['sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0']
+          : []),
+        'bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --die-with-parent true',
+      ]);
+    }
   });
 
   it('stops before anything is installed for a variable that is no plain name of a model', () => {
@@ -759,7 +766,7 @@ describe('the step that checks the model and isolates the commands', () => {
   });
 
   it('stops when bubblewrap cannot start a process namespace', () => {
-    const run = isolate('model-1.5', 'bwrap');
+    const run = isolate('model-1.5', 'bwrap', true);
     expect(run.status).not.toBe(0);
     expect(run.stderr).toContain(
       'bubblewrap cannot start a command in a process namespace of its own.',
