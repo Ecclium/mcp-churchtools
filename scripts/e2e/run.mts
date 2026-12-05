@@ -336,8 +336,17 @@ providers:
     apiKeyFile: /run/secrets/model_api_key
 `;
 
-// Lays out the work folder and hands it to the users of the containers.
-const prepare = (work: string, image: string): void => {
+/**
+ * Lays out the work folder and hands it to the users of the containers:
+ * certificates and mock.json of the stand-ins, the configuration of the
+ * runner and its secrets. The smoke test of the images uses it as well
+ * (scripts/image-smoke/run.mts), so that both meet the same stand-ins.
+ *
+ * @param work - The new, empty work folder.
+ * @param image - The image of Node.js, for the hand-over as root.
+ * @throws {Error} When openssl or the hand-over fails.
+ */
+export const prepare = (work: string, image: string): void => {
   const openssl = findOpenssl();
   for (const folder of ['out', 'tls', 'egress', 'fault', 'secrets']) {
     mkdirSync(join(work, folder), { mode: 0o755 });

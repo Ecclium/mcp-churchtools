@@ -1,0 +1,134 @@
+// Builds the two images of Ecclium locally from the packed tarballs
+// (ADR 0004, ADR 0038):
+//
+//   pnpm run image:build                    (after pnpm run product:pack)
+//   pnpm run image:build -- --context-only  (only dist/image/, no Docker)
+//
+// 1. Prepares the context in dist/image/: both tarballs of dist/pack/, a
+//    package.json and a package-lock.json (scripts/image/context.mts).
+// 2. Builds the targets server and runner of deploy/images/Dockerfile and
+//    tags them ecclium-mcp-churchtools-server:dev and
+//    ecclium-mcp-churchtools-runner:dev.
+//
+// Nothing is pushed. The script prints lines in German and ends with 1 on
+// any problem.
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+
+import {
+  contextProblems,
+  type ImageContext,
+  imageLockfile,
+  imageManifest,
+  imageNames,
+  integrityOf,
+  type PackedManifest,
+  type PackedTarball,
+  versionOf,
+  zodOfLockfile,
+} from './context.mts';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const packed = join(root, 'dist', 'pack');
+const out = join(root, 'dist', 'image');
+const dockerfile = join(root, 'deploy', 'images', 'Dockerfile');
+
+const fail = (line: string): never => {
+  process.stderr.write(`${line}\n`);
+  process.exit(1);
+};
+
+const args = process.argv.slice(2);
+if (args.some((arg) => arg !== '--context-only')) {
+  fail('Aufruf: node scripts/image/build.mts [--context-only]');
+}
+const contextOnly = args.includes('--context-only');
+
+const version = versionOf(
+  readFileSync(join(root, 'packages', 'cli', 'src', 'version.ts'), 'utf8'),
+);
+
+// The manifest inside the tarball itself, not the unpacked copy beside it,
+// which an earlier run may have left.
+const tarballOf = (file: string): PackedTarball => {
+  const path = join(packed, file);
+  if (!existsSync(path)) {
+    fail(`${file} fehlt in dist/pack/. Zuerst pnpm run product:pack.`);
+  }
+  const manifest = JSON.parse(
+    execFileSync('tar', ['-xzOf', path, 'package/package.json'], {
+      encoding: 'utf8',
+    }),
+  ) as PackedManifest;
+  return { file, integrity: integrityOf(readFileSync(path)), manifest };
+};
+
+const coreManifest = JSON.parse(
+  readFileSync(join(root, 'packages', 'core', 'package.json'), 'utf8'),
+) as PackedManifest;
+const context: ImageContext = {
+  version,
+  product: tarballOf(`ecclium-mcp-churchtools-${version}.tgz`),
+  pluginApi: tarballOf(`ecclium-mcp-churchtools-plugin-api-${version}.tgz`),
+  zod: zodOfLockfile(
+    readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8'),
+    coreManifest.dependencies?.['zod'] ?? '',
+  ),
+};
+const problems = contextProblems(context);
+if (problems.length > 0) {
+  fail(problems.join('\n'));
+}
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+for (const tarball of [context.product, context.pluginApi]) {
+  copyFileSync(join(packed, tarball.file), join(out, tarball.file));
+}
+writeFileSync(
+  join(out, 'package.json'),
+  `${JSON.stringify(imageManifest(context), null, 2)}\n`,
+);
+writeFileSync(
+  join(out, 'package-lock.json'),
+  `${JSON.stringify(imageLockfile(context), null, 2)}\n`,
+);
+process.stdout.write(
+  `Der Kontext der Images von Ecclium ${version} liegt in dist/image/, mit zod ${context.zod.version}.\n`,
+);
+if (contextOnly) process.exit(0);
+
+for (const target of ['server', 'runner'] as const) {
+  const build = spawnSync(
+    'docker',
+    [
+      'build',
+      '--target',
+      target,
+      '--tag',
+      imageNames[target],
+      '--label',
+      `org.opencontainers.image.version=${version}`,
+      '--file',
+      dockerfile,
+      out,
+    ],
+    { cwd: root, stdio: 'inherit' },
+  );
+  if (build.error !== undefined || build.status !== 0) {
+    fail(`Das Image ${imageNames[target]} liess sich nicht bauen.`);
+  }
+}
+process.stdout.write(
+  `Die Images ${imageNames.server} und ${imageNames.runner} sind gebaut, nur lokal.\n`,
+);

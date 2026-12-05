@@ -10,7 +10,9 @@
  * (ADR 0033, ADR 0034), `ecclium init egress` and `ecclium doctor`
  * (ADR 0035), `ecclium token create`, `rotate`, `revoke` and `list`
  * for the bearer tokens of the server over HTTP and `ecclium serve-http`,
- * the server over HTTP itself (ADR 0073, ADR 0074). Wrong calls
+ * the server over HTTP itself (ADR 0073, ADR 0074), and `ecclium health
+ * http` and `ecclium health runner` for the healthcheck of the images
+ * (ADR 0038). Wrong calls
  * get fixed German texts on stderr,
  * never an argument, and every exit code comes from `exit-codes.ts`.
  *
@@ -44,6 +46,7 @@ import {
   usageProblemTexts,
 } from './output/index.js';
 import type { DoctorOptions } from './doctor/doctor.js';
+import type { HealthOptions } from './health/health.js';
 import type { AdoptOptions } from './marker/adopt.js';
 import type { PolicyInitOptions } from './policy/init.js';
 import { policyInitCallProblem } from './policy/call.js';
@@ -110,6 +113,8 @@ export interface RunOptions {
     ServeHttpOptions,
     'environment' | 'execArgv' | 'output'
   >;
+  /** Replacements for `health`, such as the check and the files. */
+  readonly health?: Pick<HealthOptions, 'probe' | 'files' | 'now'>;
 }
 
 /**
@@ -162,6 +167,9 @@ const commands: readonly Command[] = Object.freeze(
     { words: ['token', 'list'], options: [] },
     // The server over HTTP with static bearer tokens (ADR 0073, ADR 0074).
     { words: ['serve-http'], options: [] },
+    // The checks behind the healthcheck of the images (ADR 0038).
+    { words: ['health', 'http'], options: [] },
+    { words: ['health', 'runner'], options: [] },
   ].map((entry) =>
     Object.freeze({
       words: Object.freeze(entry.words),
@@ -243,6 +251,7 @@ type Call =
   | { readonly kind: 'run'; readonly mode: RunOnceOptions['mode'] }
   | { readonly kind: 'daemon' }
   | { readonly kind: 'serve' }
+  | { readonly kind: 'health'; readonly target: HealthOptions['kind'] }
   | { readonly kind: 'egress' }
   | { readonly kind: 'doctor'; readonly showValues: boolean }
   | {
@@ -421,6 +430,10 @@ const readCall = (args: readonly string[]): Call => {
       return { kind: 'daemon' };
     case 'serve-http':
       return { kind: 'serve' };
+    case 'health http':
+      return { kind: 'health', target: 'http' };
+    case 'health runner':
+      return { kind: 'health', target: 'runner' };
     case 'init egress':
       return { kind: 'egress' };
     case 'doctor':
@@ -458,8 +471,8 @@ const readCall = (args: readonly string[]): Call => {
  *   of the configuration reads for the options of TLS.
  * @param runOptions - Replacements for tests.
  * @returns The exit code, or for `policy init`, `undo`, `queue`,
- *   `run-once`, `runner`, `init egress`, `doctor`, `token` and
- *   `serve-http`, a promise of it.
+ *   `run-once`, `runner`, `init egress`, `doctor`, `token`, `serve-http`
+ *   and `health`, a promise of it.
  * @example
  * ```ts
  * process.exitCode = await run(process.argv.slice(2), environment, process.execArgv);
@@ -715,6 +728,25 @@ export function run(
               ...runOptions.serveHttp,
               environment: taken,
               execArgv,
+              output: out,
+            }),
+          )
+          .catch(() => {
+            out.stderr(internalErrorText);
+            return exitCodes.internal;
+          });
+      }
+      case 'health': {
+        // Loaded only for this command: Docker runs it every few seconds
+        // in the container, so it loads the check and nothing else.
+        const out = output;
+        const target = call.target;
+        return import('./health/health.js')
+          .then(({ runHealth }) =>
+            runHealth({
+              ...runOptions.health,
+              environment: taken,
+              kind: target,
               output: out,
             }),
           )

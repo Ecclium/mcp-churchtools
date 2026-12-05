@@ -325,6 +325,33 @@ describe('mise', () => {
       expect(read(lock), lock).toMatch(/^lockfile_version = 2$/m);
     }
   });
+
+  // A platform locked on its own, such as linux-arm64 for the image jobs,
+  // keeps its URL when an update of the tool rewrites only the others.
+  // Every URL of a tool therefore names the version the lock gives it.
+  it('names the locked version of each tool in the URL of every platform', () => {
+    const locks = readdirSync(new URL('../', import.meta.url)).filter((name) =>
+      /^mise(\.[^.]+)?\.lock$/.test(name),
+    );
+    for (const lock of locks) {
+      const tools = read(lock)
+        .split(/^(?=\[\[tools\.)/m)
+        .slice(1);
+      expect(tools.length, lock).toBeGreaterThan(0);
+      for (const tool of tools) {
+        const name = `${lock} ${tool.slice(0, tool.indexOf('\n'))}`;
+        const version = /^version = "([^"]+)"$/m.exec(tool)?.[1];
+        const urls = [...tool.matchAll(/^url = "([^"]+)"$/gm)].map(
+          (match) => match[1] ?? '',
+        );
+        expect(version, name).toBeDefined();
+        expect(urls.length, name).toBeGreaterThan(0);
+        for (const url of urls) {
+          expect(url, name).toContain(`/v${version ?? ''}/`);
+        }
+      }
+    }
+  });
 });
 
 interface RenovateRule {

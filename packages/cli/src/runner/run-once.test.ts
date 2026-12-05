@@ -59,7 +59,7 @@ import { egressProxyText, warningText } from '../messages/index.js';
 import { run } from '../main.js';
 import { maxWaitMs, minWaitMs, runDaemon, waitBefore } from './daemon.js';
 import type { RunnerHost } from './host.js';
-import type { openRunnerProcess, RunnerProcess } from './process.js';
+import { openRunnerProcess, type RunnerProcess } from './process.js';
 import { runOnce, type RunOnceOptions } from './run-once.js';
 import type { RunnerMode } from './start.js';
 import {
@@ -2154,6 +2154,46 @@ describe('the metrics file of the runner', () => {
     assertNoCanary([text], [t.runnerToken, t.accountToken], 'the metrics');
   });
 
+  it('writes the file with the real process at the start of the daemon, before its first pass (ADR 0038)', async () => {
+    const { t, metricsFile } = withMetrics();
+    // What the file held when the first pass began.
+    const seen: (string | undefined)[] = [];
+    t.driver.onWait(() => {
+      t.driver.send('SIGTERM');
+    });
+    const { code, stderr } = await t.daemon({
+      openProcess: (options) => {
+        const opened = openRunnerProcess(options);
+        if (!opened.ok) return opened;
+        const real = opened.process;
+        return {
+          ok: true,
+          process: {
+            ...real,
+            pass: (watch) => {
+              seen.push(
+                existsSync(metricsFile)
+                  ? readFileSync(metricsFile, 'utf8')
+                  : undefined,
+              );
+              return real.pass(watch);
+            },
+          },
+        };
+      },
+    });
+    expect(code).toBe(exitCodes.terminated);
+    expect(stderr).not.toContain(runnerProcessTexts.metrics_failed);
+    expect(seen).toHaveLength(1);
+    // The next look of the routine, and no run yet.
+    expect(seen[0]).toContain(
+      `ecclium_runner_next_run_timestamp_seconds{routine="${wikiRoutine}"} `,
+    );
+    expect(seen[0]).not.toContain('ecclium_runner_last_status{');
+    expect(readWithMode(metricsFile).mode).toBe(0o600);
+    t.assertNothingLeaked();
+  });
+
   it('names a routine that does not start as refused, with its code', async () => {
     const { t, metricsFile } = withMetrics({
       routines: {
@@ -2421,9 +2461,37 @@ describe('ecclium runner around a process of the test', () => {
     });
     expect(code).toBe(exitCodes.terminated);
     expect(t.driver.waits).toEqual([90_000, 90_000]);
+    // At the start and after each of the two passes.
     expect(
       stderr.filter((line) => line === runnerProcessTexts.metrics_failed),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
+  });
+
+  it('writes the metrics file at its start, before the first pass (ADR 0038)', async () => {
+    const t = setup();
+    const calls: string[] = [];
+    t.driver.onWait(() => {
+      t.driver.send('SIGTERM');
+    });
+    const { code } = await t.daemon({
+      openProcess: fakeProcess(t, {
+        pass: () => {
+          calls.push('pass');
+          return Promise.resolve({ routines: [], severity: 'ok' });
+        },
+        after: (reports, looks) => {
+          calls.push(`after ${String(reports.length)} ${String(looks)}`);
+          return Promise.resolve({
+            next: new Map([[wikiRoutine, now + t.state.laterMs + 90_000]]),
+            metrics: true,
+          });
+        },
+      }),
+    });
+    expect(code).toBe(exitCodes.terminated);
+    // The healthcheck of the image judges the daemon by the age of the
+    // file, so it must not wait for the end of the first pass.
+    expect(calls).toEqual(['after 0 false', 'pass', 'after 0 true']);
   });
 
   it('ends with the code of the process when it does not open', async () => {
