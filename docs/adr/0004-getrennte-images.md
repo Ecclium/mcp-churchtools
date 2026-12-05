@@ -1,7 +1,7 @@
 # ADR 0004: Getrennte Container-Images für Server und Runner, gleicher Inhalt aus dem npm-Tarball, Trennung über Rechte und Zugangsdaten
 
-- Status: Entwurf
-- Datum: 30.09.2026
+- Status: Vorgeschlagen
+- Datum: 05.12.2026
 - Fällt vor: Phase 7
 
 ## Kontext
@@ -18,14 +18,19 @@ Veröffentlicht wird genau ein Produktpaket, `@ecclium/mcp-churchtools`, gebünd
 
 ## Entscheid
 
-Entwurf: Vorgesehen ist die dritte Option.
+Gewählt ist die dritte Option.
 
-- Zwei Images, `ghcr.io/ecclium/mcp-churchtools-server` und `ghcr.io/ecclium/mcp-churchtools-runner`. Beide enthalten genau das veröffentlichte npm-Paket, damit in keinem Image Code liegt, der nicht auch im Paket geprüft wurde.
-- Jedes Image hat seinen festen Befehl. Der Server bekommt sein eigenes Dienstkonto, der Runner ein eigenes, auf seine Routinen beschränktes (ADR 0023). Der Runner hängt nur an einem internen Netz (ADR 0009).
-- **Abgrenzung:** Basis-Image, Signaturen und Attestations regelt ADR 0038. Wie der Runner-Container von aussen zu betreiben ist, regelt der Runner-Container-Vertrag in [ADR 0036](0036-runner-container-vertrag.md).
+- Zwei Images aus einem Dockerfile mit zwei Zielen und denselben Schichten. Beide enthalten genau die beiden Tarballs, die `pnpm run product:pack` baut und prüft und die als npm-Pakete veröffentlicht werden, damit in keinem Image Code liegt, der nicht auch im Paket geprüft wurde. Veröffentlicht heissen sie `ghcr.io/ecclium/mcp-churchtools-server` und `ghcr.io/ecclium/mcp-churchtools-runner`; bis dahin baut sie jeder lokal als `ecclium-mcp-churchtools-server:dev` und `ecclium-mcp-churchtools-runner:dev` ([ADR 0038](0038-container-images.md)).
+- Jedes Image hat seinen festen Befehl und seinen Healthcheck. Der Server bekommt sein eigenes Dienstkonto, der Runner ein eigenes, auf seine Routinen beschränktes (ADR 0023). Der Runner hängt nur an einem internen Netz (ADR 0009).
+- **Abgrenzung:** Basis-Image, Bau, Begrenzung des Prozesses und Healthcheck regelt [ADR 0038](0038-container-images.md), Signaturen und Attestations das Release. Wie der Runner-Container von aussen zu betreiben ist, regelt der Runner-Container-Vertrag in [ADR 0036](0036-runner-container-vertrag.md).
 
 ## Konsequenzen
 
 - Beide Images haben dieselbe Stückliste und werden gemeinsam geprüft. Ein Fund betrifft immer beide.
 - Restrisiken: Der Code des Runners liegt auch im Image des Servers. Wer den Server-Container übernimmt, hat diesen Code, aber nicht die Zugangsdaten des Runners und nicht dessen Netz.
-- Offen: Der Entwurf wird vor Phase 7 zusammen mit ADR 0038 zur Bestätigung vorgelegt. Der Runner-Container-Vertrag ist seit dem 13.11.2026 als ADR 0036 vorgeschlagen und seit dem 15.11.2026 angenommen.
+- Der Runner-Container-Vertrag ist seit dem 13.11.2026 als ADR 0036 vorgeschlagen und seit dem 15.11.2026 angenommen.
+
+## Umsetzung
+
+- `deploy/images/Dockerfile` baut beide Images aus den Tarballs, mit den Zielen `server` und `runner` auf derselben Stufe `base` ([ADR 0038](0038-container-images.md)).
+- `pnpm run image:smoke` prüft in den Jobs `image-smoke-amd64` und `image-smoke-arm64`, dass beide Images dieselben Schichten haben und sich nur in Befehl und Healthcheck unterscheiden.
