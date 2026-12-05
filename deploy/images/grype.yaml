@@ -12,6 +12,11 @@ ignore: []
 exclude: []
 vex-documents: []
 fail-on-severity: ''
+# Matches that the matchers of Grype drop on their own, such as one Debian
+# marks as not affected, are not findings and stay out of the report. On
+# 05.12.2026 the own images had none; listed, each would fail the scan with
+# no exception able to cover it.
+include-matcher-suppressions: false
 db:
   auto-update: true
   # Without a check for a newer database the scan fails rather than use an

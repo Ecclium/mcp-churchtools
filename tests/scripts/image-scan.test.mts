@@ -8,14 +8,23 @@ import {
   type Expected,
   expectedOfDockerfile,
   type Finding,
+  grypeArguments,
+  grypeEnvironment,
+  grypeVersionProblem,
+  imageProblems,
   type Inventory,
   inventoryOf,
   inventoryProblems,
   judgeFindings,
+  knownFixStates,
+  knownSeverities,
   longestException,
+  pinnedGrype,
   reportLines,
   type ScanException,
   scanReportOf,
+  scanTargets,
+  withoutFixStates,
 } from '../../scripts/image/scan-verdict.mts';
 
 // The verdicts of the scan of the images with Grype (ADR 0038), each with
@@ -155,6 +164,29 @@ describe('the report of Grype', () => {
     for (const [index, value] of broken.entries()) {
       expect(typeof scanReportOf(value), `case ${String(index)}`).toBe(
         'string',
+      );
+    }
+  });
+
+  it('refuses a severity or a state of a fix it does not know rather than pass the finding', () => {
+    for (const severity of knownSeverities) {
+      expect(typeof scanReportOf(report([match({ severity })])), severity).toBe(
+        'object',
+      );
+    }
+    for (const state of knownFixStates) {
+      expect(typeof scanReportOf(report([match({ state })])), state).toBe(
+        'object',
+      );
+    }
+    for (const severity of ['high', 'HIGH', '', 'Severe']) {
+      expect(scanReportOf(report([match({ severity })])), severity).toMatch(
+        /die Schwere/u,
+      );
+    }
+    for (const state of ['', 'Fixed', 'partially-fixed']) {
+      expect(scanReportOf(report([match({ state })])), state).toMatch(
+        /den Zustand/u,
       );
     }
   });
@@ -348,6 +380,16 @@ describe('the verdict on the findings', () => {
     }
   });
 
+  it('blocks every known state of a fix but the two that say there is none', () => {
+    expect([...withoutFixStates].sort()).toEqual(['not-fixed', 'wont-fix']);
+    for (const state of knownFixStates) {
+      const verdict = judgeFindings([finding({ state })], [], '2026-12-05');
+      expect(verdict.blocking.length, state).toBe(
+        withoutFixStates.includes(state) ? 0 : 1,
+      );
+    }
+  });
+
   it('lists a high finding without a fix and passes lower ones', () => {
     const verdict = judgeFindings(
       [
@@ -376,6 +418,25 @@ describe('the verdict on the findings', () => {
     expect(ended.blocking).toEqual([finding()]);
     expect(ended.expired).toEqual([exception()]);
     expect(ended.unused).toEqual([]);
+  });
+
+  it('lets an exception cover nothing before its first day', () => {
+    const later = exception({ since: '2027-11-01', until: '2027-12-01' });
+    const before = judgeFindings([finding()], [later], '2026-12-05');
+    expect(before.blocking).toEqual([finding()]);
+    expect(before.covered).toEqual([]);
+    expect(before.pending).toEqual([later]);
+    expect(before.unused).toEqual([]);
+    const parsed = scanReportOf(report([match()]));
+    if (typeof parsed === 'string') throw new Error(parsed);
+    expect(
+      reportLines('image:dev', parsed, { deb: 15, npm: [], node: '' }, before),
+    ).toContain(
+      '  Gilt erst ab 2027-11-01: die Ausnahme für libexample1 1.0-1.',
+    );
+    const first = judgeFindings([finding()], [later], '2027-11-01');
+    expect(first.blocking).toEqual([]);
+    expect(first.pending).toEqual([]);
   });
 
   it('covers only the vulnerability, package and version it names', () => {
@@ -452,8 +513,10 @@ describe('the configuration of Grype', () => {
     /^exclude: \[\]$/mu,
     /^vex-documents: \[\]$/mu,
     /^fail-on-severity: ''$/mu,
+    /^include-matcher-suppressions: false$/mu,
     /^ {2}auto-update: true$/mu,
     /^ {2}require-update-check: true$/mu,
+    /^ {2}validate-by-hash-on-start: true$/mu,
     /^ {2}validate-age: true$/mu,
     /^ {2}max-allowed-built-age: 120h$/mu,
   ];
@@ -477,6 +540,7 @@ describe('the configuration of Grype', () => {
       'exclude',
       'vex-documents',
       'fail-on-severity',
+      'include-matcher-suppressions',
       'db',
       'auto-update',
       'require-update-check',
@@ -484,5 +548,115 @@ describe('the configuration of Grype', () => {
       'validate-age',
       'max-allowed-built-age',
     ]);
+  });
+});
+
+describe('the call of Grype', () => {
+  it('reads the images of a call, also after the -- that pnpm passes on', () => {
+    expect(scanTargets([])).toEqual([]);
+    expect(scanTargets(['--'])).toEqual([]);
+    expect(scanTargets(['--image', 'node:26.10.0'])).toEqual(['node:26.10.0']);
+    expect(scanTargets(['--', '--image', 'a:1', '--image', 'b:2'])).toEqual([
+      'a:1',
+      'b:2',
+    ]);
+    for (const wrong of [
+      ['--image'],
+      ['--image', ''],
+      ['--image', '-o'],
+      ['--images', 'a:1'],
+      ['a:1'],
+      ['--', '--', '--image', 'a:1'],
+      ['--image', 'a:1', 'b:2'],
+    ]) {
+      expect(scanTargets(wrong), JSON.stringify(wrong)).toBeUndefined();
+    }
+  });
+
+  it('hands Grype no variable of its own from the environment', () => {
+    const environment = {
+      PATH: '/usr/bin',
+      HOME: '/home/demo',
+      GRYPE_ONLY_FIXED: 'true',
+      GRYPE_DB_AUTO_UPDATE: 'false',
+      GRYPE_CONFIG: '/tmp/other.yaml',
+    };
+    expect(grypeEnvironment(environment)).toEqual({
+      PATH: '/usr/bin',
+      HOME: '/home/demo',
+    });
+    expect(environment.GRYPE_ONLY_FIXED).toBe('true');
+  });
+
+  it('scans the saved image with the configuration of the repository alone', () => {
+    expect(
+      grypeArguments({
+        archive: '/work/0.tar',
+        config: '/repo/deploy/images/grype.yaml',
+        report: '/work/0.json',
+        sbom: '/work/0.cdx.json',
+      }),
+    ).toEqual([
+      'docker-archive:/work/0.tar',
+      '--config',
+      '/repo/deploy/images/grype.yaml',
+      '--quiet',
+      '--output',
+      'json=/work/0.json',
+      '--output',
+      'cyclonedx-json=/work/0.cdx.json',
+    ]);
+  });
+
+  it('runs only the Grype that mise.toml pins', () => {
+    const pinned = pinnedGrype(text('mise.toml'));
+    expect(pinned).toMatch(/^\d+\.\d+\.\d+$/u);
+    expect(
+      grypeVersionProblem(
+        pinned,
+        JSON.stringify({ application: 'grype', version: pinned }),
+      ),
+    ).toBeUndefined();
+    for (const output of [
+      JSON.stringify({ application: 'grype', version: '0.121.0' }),
+      JSON.stringify({ application: 'grype' }),
+      `grype ${pinned ?? ''}`,
+      '',
+    ]) {
+      expect(grypeVersionProblem(pinned, output), output).toMatch(
+        /mise\.toml verlangt/u,
+      );
+    }
+    expect(
+      grypeVersionProblem(undefined, JSON.stringify({ version: pinned })),
+    ).toMatch(/verlangt keine/u);
+    expect(pinnedGrype('[tools]\nnode = "26.14.0"\n')).toBeUndefined();
+  });
+
+  it('fails a scan that saw too little or from which Grype left findings out', () => {
+    const expected = expectedOfDockerfile(text('deploy/images/Dockerfile'));
+    if (typeof expected === 'string') throw new Error(expected);
+    const clean = scanReportOf(report([]));
+    const ignoring = scanReportOf(report([], { ignoredMatches: [match()] }));
+    if (typeof clean === 'string') throw new Error(clean);
+    if (typeof ignoring === 'string') throw new Error(ignoring);
+    const seen: Inventory = {
+      deb: 15,
+      npm: ['@ecclium/mcp-churchtools', 'zod'],
+      node: '26.14.0',
+    };
+    const nothing: Inventory = { deb: 0, npm: [], node: '' };
+    const left = [expect.stringMatching(/1 Befunde selbst ausgeblendet/u)];
+    expect(imageProblems(clean, seen, expected)).toEqual([]);
+    expect(imageProblems(ignoring, seen, expected)).toEqual(left);
+    expect(imageProblems(clean, nothing, expected)).not.toEqual([]);
+    expect(imageProblems(clean, seen, undefined)).toEqual([]);
+    expect(
+      imageProblems(clean, { deb: 0, npm: [], node: '26.10.0' }, undefined),
+    ).toEqual([]);
+    expect(imageProblems(clean, nothing, undefined)).toEqual([
+      'Grype sieht keine Pakete.',
+    ]);
+    expect(imageProblems(ignoring, seen, undefined)).toEqual(left);
   });
 });

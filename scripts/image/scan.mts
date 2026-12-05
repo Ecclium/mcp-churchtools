@@ -20,8 +20,9 @@
 // With --image the scan judges any local image the same way but expects
 // no more than some packages; that is the way to show the check failing on
 // an image with known vulnerabilities. Prints lines in German. Ends with 0
-// if every image passes, 1 if one does not, 69 if the scan could not run
-// and 78 if the file of exceptions is invalid. Leaves nothing behind.
+// if every image passes, 1 if one does not or the call or the Dockerfile
+// do not fit, 69 if the scan could not run and 78 if the file of
+// exceptions is invalid. Removes its temporary files unless interrupted.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,13 +35,17 @@ import {
   exceptionsOf,
   type Expected,
   expectedOfDockerfile,
-  type Inventory,
+  grypeArguments,
+  grypeEnvironment,
+  grypeVersionProblem,
+  imageProblems,
   inventoryOf,
-  inventoryProblems,
   judgeFindings,
+  pinnedGrype,
   reportLines,
   type ScanException,
   scanReportOf,
+  scanTargets,
   type Verdict,
 } from './scan-verdict.mts';
 
@@ -65,15 +70,9 @@ const readJson = (path: string): unknown => {
   }
 };
 
-const args = process.argv.slice(2);
-const images: string[] = [];
-for (let index = 0; index < args.length; index += 2) {
-  const value = args[index + 1];
-  if (args[index] !== '--image' || value === undefined || value === '') {
-    stop(1, 'Aufruf: node scripts/image/scan.mts [--image <Image>]...');
-  }
-  images.push(value);
-}
+const images =
+  scanTargets(process.argv.slice(2)) ??
+  stop(1, 'Aufruf: node scripts/image/scan.mts [--image <Image>]...');
 const ownImages = images.length === 0;
 if (ownImages) images.push(imageNames.server, imageNames.runner);
 
@@ -94,23 +93,12 @@ const expectedOrProblem = expectedOfDockerfile(
 if (typeof expectedOrProblem === 'string') stop(1, expectedOrProblem);
 const expected: Expected = expectedOrProblem;
 
-// With --image the scan expects no more than some packages.
-const scanProblems = (distro: string, inventory: Inventory): string[] => {
-  if (ownImages) return inventoryProblems(distro, inventory, expected);
-  return inventory.deb + inventory.npm.length === 0 && inventory.node === ''
-    ? ['Grype sieht keine Pakete.']
-    : [];
-};
-
-// Only the Grype that mise.toml pins and mise.lock checks; a variable such
-// as GRYPE_ONLY_FIXED or GRYPE_DB_AUTO_UPDATE could otherwise change what
-// the scan reports.
-const pinned = /^"aqua:anchore\/grype" = "([^"]+)"$/mu.exec(
-  readFileSync(join(root, 'mise.toml'), 'utf8'),
-)?.[1];
-const environment = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !name.startsWith('GRYPE_')),
-);
+// Only the Grype that mise.toml pins and mise.lock checks, and none of the
+// GRYPE_ variables of the environment.
+const pinned =
+  pinnedGrype(readFileSync(join(root, 'mise.toml'), 'utf8')) ??
+  stop(69, 'mise.toml legt keine Version von Grype fest.');
+const environment = grypeEnvironment(process.env);
 const version = spawnSync('grype', ['version', '-o', 'json'], {
   encoding: 'utf8',
   env: environment,
@@ -118,19 +106,8 @@ const version = spawnSync('grype', ['version', '-o', 'json'], {
 if (version.error !== undefined || version.status !== 0) {
   stop(69, 'Grype fehlt. Installieren Sie die Werkzeuge mit «mise install».');
 }
-const found = ((): string => {
-  try {
-    return (JSON.parse(version.stdout) as { version?: string }).version ?? '';
-  } catch {
-    return '';
-  }
-})();
-if (pinned === undefined || found !== pinned) {
-  stop(
-    69,
-    `Grype ${found || 'unbekannter Version'} läuft, mise.toml verlangt ${pinned ?? 'keine'}.`,
-  );
-}
+const versionProblem = grypeVersionProblem(pinned, version.stdout);
+if (versionProblem !== undefined) stop(69, versionProblem);
 
 const today = new Date().toISOString().slice(0, 10);
 const work = mkdtempSync(join(tmpdir(), 'ecclium-image-scan-'));
@@ -166,16 +143,7 @@ const scanImage = (index: number, image: string): Scanned | Abort => {
   const sbom = join(work, `${String(index)}.cdx.json`);
   const scan = spawnSync(
     'grype',
-    [
-      `docker-archive:${archive}`,
-      '--config',
-      config,
-      '--quiet',
-      '--output',
-      `json=${json}`,
-      '--output',
-      `cyclonedx-json=${sbom}`,
-    ],
+    grypeArguments({ archive, config, report: json, sbom }),
     {
       encoding: 'utf8',
       env: environment,
@@ -206,12 +174,11 @@ const scanImage = (index: number, image: string): Scanned | Abort => {
   for (const line of reportLines(image, report, inventory, verdict)) {
     say(line);
   }
-  const problems = scanProblems(report.distro, inventory);
-  if (report.ignored > 0) {
-    problems.push(
-      `Grype hat ${String(report.ignored)} Befunde selbst ausgeblendet. Ausnahmen stehen nur in deploy/images/scan-exceptions.json.`,
-    );
-  }
+  const problems = imageProblems(
+    report,
+    inventory,
+    ownImages ? expected : undefined,
+  );
   for (const problem of problems) say(`  ${problem}`);
   return {
     verdict,

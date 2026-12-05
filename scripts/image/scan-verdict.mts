@@ -9,9 +9,14 @@
  * remove it. A finding without a fix (`not-fixed`, `wont-fix`) is listed
  * but does not block, since no update removes it. A fix that the
  * distribution has published but no base image carries yet is covered by
- * an exception with a reason and an end at most 31 days after its start.
- * The exception names the version of the package, so that it covers
- * nothing once the base image brings the fixed one.
+ * an exception with a reason and an end at most 31 days after its start;
+ * it covers from its start through its end. The exception names the
+ * version of the package, so that it covers nothing once the base image
+ * brings the fixed one. A severity or state of a fix that Grype 0.122.1
+ * does not write fails the scan rather than pass a finding unjudged.
+ *
+ * The helpers at the end hold what the driver passes to Grype and how it
+ * reads its arguments, so that each rule there has a test as well.
  *
  * @packageDocumentation
  */
@@ -22,10 +27,35 @@ export const blockingSeverities: readonly string[] = Object.freeze([
   'High',
 ]);
 
-/** The states of a fix that block: a fix exists, or Grype does not know. */
-export const blockingFixStates: readonly string[] = Object.freeze([
+/**
+ * Every severity Grype 0.122.1 writes. A report with another one cannot
+ * be judged, so that a finding never slips past the verdict because Grype
+ * changed how it writes a value.
+ */
+export const knownSeverities: readonly string[] = Object.freeze([
+  'Critical',
+  'High',
+  'Medium',
+  'Low',
+  'Negligible',
+  'Unknown',
+]);
+
+/**
+ * Every state of a fix Grype 0.122.1 writes. `fixed` and `unknown` block;
+ * a report with another state cannot be judged.
+ */
+export const knownFixStates: readonly string[] = Object.freeze([
   'fixed',
+  'not-fixed',
+  'wont-fix',
   'unknown',
+]);
+
+/** The states of a fix that never block: Grype knows there is none. */
+export const withoutFixStates: readonly string[] = Object.freeze([
+  'not-fixed',
+  'wont-fix',
 ]);
 
 /** The longest an exception may last, from `since` to `until`, in days. */
@@ -96,7 +126,7 @@ export interface ScanException {
   readonly version: string;
   /** Why the finding may stay until `until`. */
   readonly reason: string;
-  /** The day it was added, `YYYY-MM-DD`. */
+  /** The first day it covers, `YYYY-MM-DD`. */
   readonly since: string;
   /** The last day it covers, `YYYY-MM-DD`. */
   readonly until: string;
@@ -125,6 +155,8 @@ export interface Verdict {
   readonly withoutFix: readonly Finding[];
   /** Exceptions that would cover a finding but ended before today. */
   readonly expired: readonly ScanException[];
+  /** Exceptions that would cover a finding but begin after today. */
+  readonly pending: readonly ScanException[];
   /** Exceptions that covered no finding of this image. */
   readonly unused: readonly ScanException[];
 }
@@ -142,7 +174,7 @@ const text = (value: unknown): string | undefined =>
 const isStrings = (value: unknown): value is readonly string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
 
-const findingOf = (match: unknown): Finding | undefined => {
+const findingOf = (match: unknown): Finding | string => {
   const vulnerability = record(record(match)?.['vulnerability']);
   const fix = record(vulnerability?.['fix']);
   const artifact = record(record(match)?.['artifact']);
@@ -164,7 +196,13 @@ const findingOf = (match: unknown): Finding | undefined => {
     packageType === undefined ||
     !isStrings(versions)
   ) {
-    return undefined;
+    return 'Ein Befund im Bericht von Grype hat nicht die erwartete Form.';
+  }
+  if (!knownSeverities.includes(severity)) {
+    return `Grype nennt für ${id} die Schwere «${severity}», die der Scan nicht kennt.`;
+  }
+  if (!knownFixStates.includes(fixState)) {
+    return `Grype nennt für ${id} den Zustand «${fixState}» des Fixes, den der Scan nicht kennt.`;
   }
   return {
     id,
@@ -192,9 +230,7 @@ export function scanReportOf(report: unknown): ScanReport | string {
   const findings: Finding[] = [];
   for (const match of matches as readonly unknown[]) {
     const finding = findingOf(match);
-    if (finding === undefined) {
-      return 'Ein Befund im Bericht von Grype hat nicht die erwartete Form.';
-    }
+    if (typeof finding === 'string') return finding;
     findings.push(finding);
   }
   const ignored = top['ignoredMatches'] ?? [];
@@ -439,9 +475,10 @@ const covers = (exception: ScanException, finding: Finding): boolean =>
  * @param findings - The findings of its report.
  * @param exceptions - The exceptions of the file, already checked.
  * @param today - The day of the scan, `YYYY-MM-DD` in UTC. An exception
- *   covers through its `until`.
+ *   covers from its `since` through its `until`, so that none covers more
+ *   than the longest time from today on.
  * @returns What blocks, what an exception covers, what has no fix, and
- *   which exceptions ended or covered nothing.
+ *   which exceptions ended, have not begun or covered nothing.
  */
 export function judgeFindings(
   findings: readonly Finding[],
@@ -453,18 +490,23 @@ export function judgeFindings(
   const withoutFix: Finding[] = [];
   const used = new Set<ScanException>();
   const expired = new Set<ScanException>();
+  const pending = new Set<ScanException>();
+  const inForce = (exception: ScanException): boolean =>
+    exception.since <= today && today <= exception.until;
   for (const finding of findings) {
     if (!blockingSeverities.includes(finding.severity)) continue;
-    if (!blockingFixStates.includes(finding.fixState)) {
+    if (withoutFixStates.includes(finding.fixState)) {
       withoutFix.push(finding);
       continue;
     }
     const matching = exceptions.filter((exception) =>
       covers(exception, finding),
     );
-    const valid = matching.find((exception) => today <= exception.until);
+    const valid = matching.find(inForce);
     for (const exception of matching) {
-      (today <= exception.until ? used : expired).add(exception);
+      if (inForce(exception)) used.add(exception);
+      else if (today > exception.until) expired.add(exception);
+      else pending.add(exception);
     }
     if (valid === undefined) blocking.push(finding);
     else covered.push({ finding, until: valid.until });
@@ -473,9 +515,13 @@ export function judgeFindings(
     blocking,
     covered,
     withoutFix,
-    expired: [...expired].filter((exception) => !used.has(exception)),
+    expired: [...expired],
+    pending: [...pending],
     unused: exceptions.filter(
-      (exception) => !used.has(exception) && !expired.has(exception),
+      (exception) =>
+        !used.has(exception) &&
+        !expired.has(exception) &&
+        !pending.has(exception),
     ),
   };
 }
@@ -531,5 +577,148 @@ export function reportLines(
       `  Abgelaufen am ${exception.until}: die Ausnahme für ${exception.package} ${exception.version}.`,
     );
   }
+  for (const exception of verdict.pending) {
+    lines.push(
+      `  Gilt erst ab ${exception.since}: die Ausnahme für ${exception.package} ${exception.version}.`,
+    );
+  }
   return lines;
+}
+
+/**
+ * The images a call of the scan names.
+ *
+ * @param args - The arguments after the script. One leading `--` is
+ *   dropped, because `pnpm run image:scan -- --image <image>` passes it on.
+ * @returns The image of each `--image`, empty for the own images, or
+ *   undefined for a wrong call.
+ */
+export function scanTargets(args: readonly string[]): string[] | undefined {
+  const rest = args[0] === '--' ? args.slice(1) : args;
+  const images: string[] = [];
+  for (let index = 0; index < rest.length; index += 2) {
+    const value = rest[index + 1];
+    // A value that starts with - would reach docker image save as an option.
+    if (
+      rest[index] !== '--image' ||
+      value === undefined ||
+      value === '' ||
+      value.startsWith('-')
+    ) {
+      return undefined;
+    }
+    images.push(value);
+  }
+  return images;
+}
+
+/**
+ * The environment for Grype: the one of the scan without any `GRYPE_`
+ * variable, so that a variable such as `GRYPE_ONLY_FIXED` or
+ * `GRYPE_DB_AUTO_UPDATE` cannot change what the scan reports.
+ *
+ * @param environment - The environment of the scan.
+ * @returns The same variables without those of Grype.
+ */
+export function grypeEnvironment(
+  environment: Readonly<Record<string, string | undefined>>,
+): Record<string, string | undefined> {
+  return Object.fromEntries(
+    Object.entries(environment).filter(([name]) => !name.startsWith('GRYPE_')),
+  );
+}
+
+/** Where the scan of one image reads and writes. */
+export interface GrypePaths {
+  /** The image, saved by `docker image save`. */
+  readonly archive: string;
+  /** `deploy/images/grype.yaml`. */
+  readonly config: string;
+  /** The report in JSON. */
+  readonly report: string;
+  /** The SBOM in CycloneDX. */
+  readonly sbom: string;
+}
+
+/**
+ * The arguments for Grype to scan one saved image with the configuration
+ * of the repository alone. With `--config`, Grype reads no other file of
+ * configuration, neither in the working folder nor in the home folder.
+ *
+ * @param paths - Where it reads and writes.
+ * @returns The arguments.
+ */
+export function grypeArguments(paths: GrypePaths): string[] {
+  return [
+    `docker-archive:${paths.archive}`,
+    '--config',
+    paths.config,
+    '--quiet',
+    '--output',
+    `json=${paths.report}`,
+    '--output',
+    `cyclonedx-json=${paths.sbom}`,
+  ];
+}
+
+/**
+ * The version of Grype that `mise.toml` pins.
+ *
+ * @param miseToml - The text of `mise.toml`.
+ * @returns The version, or undefined if the file pins none.
+ */
+export function pinnedGrype(miseToml: string): string | undefined {
+  return /^"aqua:anchore\/grype" = "([^"]+)"$/mu.exec(miseToml)?.[1];
+}
+
+/**
+ * Whether the Grype on the path is the one `mise.toml` pins and
+ * `mise.lock` checks.
+ *
+ * @param pinned - The pinned version, from {@link pinnedGrype}.
+ * @param versionOutput - What `grype version -o json` printed.
+ * @returns A sentence if it is another one, otherwise undefined.
+ */
+export function grypeVersionProblem(
+  pinned: string | undefined,
+  versionOutput: string,
+): string | undefined {
+  const found = ((): string => {
+    try {
+      return text(record(JSON.parse(versionOutput))?.['version']) ?? '';
+    } catch {
+      return '';
+    }
+  })();
+  return pinned !== undefined && found === pinned
+    ? undefined
+    : `Grype ${found || 'unbekannter Version'} läuft, mise.toml verlangt ${pinned ?? 'keine'}.`;
+}
+
+/**
+ * Why the scan of one image does not count, apart from its findings.
+ *
+ * @param report - Its report.
+ * @param inventory - What the scan saw.
+ * @param expected - What an own image holds; undefined for another image,
+ *   of which the scan expects no more than some packages.
+ * @returns One sentence per problem; empty if the scan counts.
+ */
+export function imageProblems(
+  report: ScanReport,
+  inventory: Inventory,
+  expected: Expected | undefined,
+): string[] {
+  const problems =
+    expected === undefined
+      ? inventory.deb + inventory.npm.length === 0 && inventory.node === ''
+        ? ['Grype sieht keine Pakete.']
+        : []
+      : inventoryProblems(report.distro, inventory, expected);
+  if (report.ignored > 0) {
+    problems.push(
+      `Grype hat ${String(report.ignored)} Befunde selbst ausgeblendet. Ausnahmen stehen nur in deploy/images/scan-exceptions.json.`,
+    );
+  }
+  return problems;
 }
