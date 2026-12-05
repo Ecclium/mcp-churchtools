@@ -397,10 +397,30 @@ describe('the stand-in of the model', () => {
 });
 
 describe('the sources of the job', () => {
-  it('takes the image of Node.js from compose.yaml, pinned by digest', () => {
-    expect(nodeImageOf(read('scripts/e2e/compose.yaml'))).toMatch(
+  it('takes the image of Node.js from the build stage of the images, pinned by digest', () => {
+    const dockerfile = read('deploy/images/Dockerfile');
+    expect(nodeImageOf(dockerfile)).toMatch(
       /^node:24-trixie-slim@sha256:[0-9a-f]{64}$/,
     );
+    // compose.yaml names no image of Node.js of its own, so that an update
+    // of the digest in the Dockerfile reaches the job.
+    const compose = read('scripts/e2e/compose.yaml');
+    expect(compose).toMatch(
+      /^x-node-image: &node-image \$\{E2E_NODE_IMAGE:\?\}$/mu,
+    );
+    expect(compose).not.toMatch(/\bnode:[^\s]*@sha256:/u);
+    // Counter-check: without a digest, or from another stage, the driver
+    // finds no image.
+    for (const changed of [
+      dockerfile.replace(/(AS build)$/mu, 'AS compile'),
+      dockerfile.replace(
+        /^(FROM node:\S+)@sha256:[0-9a-f]{64}( AS build)$/mu,
+        '$1$2',
+      ),
+    ]) {
+      expect(changed).not.toBe(dockerfile);
+      expect(() => nodeImageOf(changed)).toThrow(/kein Image/u);
+    }
   });
 
   it('takes the image of Squid from the header of the template', () => {

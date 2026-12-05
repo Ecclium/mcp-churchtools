@@ -73,7 +73,9 @@ const composeText = readFileSync(
   join(repo, 'scripts/e2e/compose.yaml'),
   'utf8',
 );
-const nodeImage = nodeImageOf(composeText);
+const nodeImage = nodeImageOf(
+  readFileSync(join(repo, 'deploy/images/Dockerfile'), 'utf8'),
+);
 const limits = limitsOf(composeText);
 const version = versionOf(
   readFileSync(join(repo, 'packages/cli/src/version.ts'), 'utf8'),
