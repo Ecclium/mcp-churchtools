@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # The images of Ecclium (ADR 0004, ADR 0038): the server and the runner,
 # built from the same packed tarballs, with the same layers. Only the

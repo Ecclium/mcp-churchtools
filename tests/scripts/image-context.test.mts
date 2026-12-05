@@ -210,7 +210,11 @@ describe('the Dockerfile', () => {
   );
   const healthchecks = lines.filter((line) => line.startsWith('HEALTHCHECK '));
 
-  it('pins every image of a stage by its digest', () => {
+  it('pins the frontend and every image of a stage by its digest', () => {
+    // BuildKit fetches the frontend of the syntax line as an image, too.
+    expect(lines[0]).toMatch(
+      /^# syntax=docker\/dockerfile:1@sha256:[0-9a-f]{64}$/,
+    );
     const froms = lines.filter((line) => line.startsWith('FROM '));
     expect(froms).toHaveLength(4);
     for (const from of froms.filter((line) => !line.startsWith('FROM base '))) {
