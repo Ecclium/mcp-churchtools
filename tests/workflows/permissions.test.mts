@@ -45,7 +45,7 @@ const keyLines = [
   },
   {
     where: 'security-review.yml review',
-    line: '          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}',
+    line: '          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
   },
 ];
 
@@ -270,14 +270,14 @@ describe('rights and secrets of the workflows', () => {
         (text) =>
           text.replace(
             /^ {10}RESULT: /m,
-            '          KEY: ${{ secrets.ANTHROPIC_API_KEY }}\n          RESULT: ',
+            '          KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n          RESULT: ',
           ),
       ],
       [
         'security-review.yml',
         (text) =>
           text.replace(
-            '${{ secrets.ANTHROPIC_API_KEY }}',
+            '${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
             '${{ toJSON(secrets) }}',
           ),
       ],
@@ -321,14 +321,17 @@ describe('rights and secrets of the workflows', () => {
         'code-review.yml',
         (text) => text.replace(/^ {10}claude_code_oauth_token: .*\n/m, ''),
       ],
-      [
-        'code-review.yml',
-        (text) =>
-          text.replace(
-            /^( {10}claude_code_oauth_token: .*\n)/m,
-            '$1          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}\n',
-          ),
-      ],
+      ...['code-review.yml', 'security-review.yml'].map(
+        (file) =>
+          [
+            file,
+            (text: string) =>
+              text.replace(
+                /^( {10}claude_code_oauth_token: .*\n)/m,
+                '$1          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}\n',
+              ),
+          ] as const,
+      ),
       [
         'ci.yml',
         (text) => text.replace(/^on:\n/m, '"on":\n  pull_request_target:\n'),
