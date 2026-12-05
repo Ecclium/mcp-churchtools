@@ -52,7 +52,7 @@ export const providersFieldMeanings: Readonly<Record<string, string>> =
     'providers[].structuredOutput':
       'Ob der Anbieter die Antwort nach einem JSON Schema strukturiert (`response_format` vom Typ `json_schema`). Mit `false` bittet Ecclium im Text um JSON. Nach einer Antwort, die nicht zählt, versucht Ecclium es in beiden Fällen genau einmal mehr.',
     'providers[].apiKeyFile':
-      'Absoluter Pfad der Datei mit dem Schlüssel. Ecclium prüft sie wie die Token-Datei von ChurchTools: kein Link, eine gewöhnliche Datei Ihres Benutzers, keine Rechte für Gruppe und andere, etwa mit den Rechten 600, nur sichtbare ASCII-Zeichen. Der Schlüssel selbst steht nie in dieser Datei.',
+      'Absoluter Pfad der Datei mit dem Schlüssel. Ecclium prüft sie wie die Token-Datei von ChurchTools: kein Link, eine gewöhnliche Datei Ihres Benutzers, keine Rechte für Gruppe und andere, etwa mit den Rechten 600, nur sichtbare ASCII-Zeichen. Eigentümer und Rechte kann im offiziellen Image `ECCLIUM_SECRET_FILE_CHECK` ungeprüft lassen ([Container](betrieb/container.md#geheimnisse-einer-plattform)). Der Schlüssel selbst steht nie in dieser Datei.',
     'providers[].transferBasis':
       'Die Grundlage der Übermittlung, Pflicht ausserhalb der Schweiz und des EWR und dort verboten, siehe unten.',
   });

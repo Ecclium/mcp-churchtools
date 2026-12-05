@@ -262,7 +262,7 @@ Ecclium liest jedes Geheimnis aus einer Datei, die dem eigenen Benutzer gehört 
 
 - **Was bleibt:** Ein Link am Ende des Pfads, eine Datei, die keine gewöhnliche ist, eine zu grosse Datei und fremde Zeichen weist Ecclium weiter ab. Richtlinie, Routinen, Anbieter, Zustand und Audit prüft es weiter streng.
 - **Was es kostet:** Wer im Container oder auf dem Host die Dateien lesen kann, liest die Geheimnisse mit, und wer sie schreiben kann, schiebt ein eigenes Token unter. Binden Sie die Secrets nur lesbar ein, in einen Container, in dem allein Ecclium läuft.
-- **Sichtbar:** Jeder Start warnt, und `ecclium doctor` meldet einen Befund. Ausserhalb des offiziellen Images endet jeder Start mit 78.
+- **Sichtbar:** Jeder Start von Server und Runner warnt, und `ecclium doctor` meldet einen Befund. Ausserhalb des offiziellen Images endet jeder Start mit 78.
 
 ## Was später kommt
 
