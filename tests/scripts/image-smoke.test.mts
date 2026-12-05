@@ -24,6 +24,7 @@ import {
   judgeAppTree,
   judgeImages,
   judgeServerAnswers,
+  judgeShellProbe,
   nodeWarningLines,
   peakScript,
   type ServerAnswers,
@@ -285,6 +286,21 @@ describe('the walk through /app', () => {
     expect(judgeAppTree(good, '4.6.8')).toEqual([
       'Im Image liegt zod 4.6.7, der Kern pinnt 4.6.8.',
     ]);
+  });
+});
+
+describe('the verdict on the probe for a shell', () => {
+  it('passes only the code of Docker for a command it did not find', () => {
+    expect(judgeShellProbe(127)).toEqual([]);
+  });
+
+  it('fails a shell that ran and every other end of docker run', () => {
+    expect(judgeShellProbe(0)).toEqual(['Das Image hat eine Shell.']);
+    for (const status of [125, 126, 1, null]) {
+      expect(judgeShellProbe(status)).toEqual([
+        `Die Probe auf eine Shell endete mit ${String(status)} statt 127.`,
+      ]);
+    }
   });
 });
 

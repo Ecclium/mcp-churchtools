@@ -226,6 +226,21 @@ export function judgeAppTree(tree: AppTree, zod: string): string[] {
 }
 
 /**
+ * Judges the probe for a shell, `docker run --entrypoint /bin/sh` against
+ * an image. Only 127, Docker found no /bin/sh to start, proves that the
+ * image has none: 0 means a shell ran, and any other code, such as 125 for
+ * a fault of Docker itself, proves nothing.
+ *
+ * @param status - The exit code of `docker run`, null after a signal.
+ * @returns A sentence for a failure, none when it holds.
+ */
+export function judgeShellProbe(status: number | null): string[] {
+  if (status === 127) return [];
+  if (status === 0) return ['Das Image hat eine Shell.'];
+  return [`Die Probe auf eine Shell endete mit ${String(status)} statt 127.`];
+}
+
+/**
  * Judges the answers of the server: /healthz with 200, a Host outside the
  * list with 403, initialize and the list of tools with a token, the list
  * without one with 401.
