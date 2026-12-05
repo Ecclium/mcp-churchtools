@@ -48,9 +48,11 @@
   ignorePaths: ['brand/**'],
 
   // Every update waits three days, the same age pnpm requires for every
-  // package it installs. For an action, Renovate reads the age from Git
-  // dates that whoever sets the tag controls, unless the version has a
-  // GitHub release; this is one reason why actions never merge on their own.
+  // package it installs, if its registry gives a date; only the digests of
+  // the images in deploy/images/Dockerfile come without one (see the rule
+  // below). For an action, Renovate reads the age from Git dates that
+  // whoever sets the tag controls, unless the version has a GitHub release;
+  // this is one reason why actions never merge on their own.
   minimumReleaseAge: '3 days',
 
   vulnerabilityAlerts: {
@@ -87,7 +89,7 @@
     },
     {
       customType: 'regex',
-      description: 'The image of Squid that the template of the proxy names and was checked with (ADR 0035). Like every digest it waits three days and for a person: the proxy is the boundary in the network of the runner.',
+      description: 'The image of Squid that the template of the proxy names and was checked with (ADR 0035). It waits three days and for a person: the proxy is the boundary in the network of the runner.',
       managerFilePatterns: ['/^deploy/selfhost/egress/squid\\.conf$/'],
       matchStrings: [
         '# Image: (?<depName>ubuntu/squid):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})',
@@ -207,6 +209,17 @@
       matchDepNames: ['node'],
       matchUpdateTypes: ['major'],
       enabled: false,
+    },
+    {
+      description: 'deploy/images/Dockerfile pins three images by digest: the frontend of its syntax line, Node.js for the build stage, which the e2e job and the smoke test use as well, and the distroless runtime (ADR 0038). Renovate proposes a new digest for the same tag even when the registry gives no date for it; with the default behaviour, a missing date counts as too young and holds the update for good. The documentation of Renovate names Docker Hub as the only registry with dates. Where the registry gives one, the three days still apply. A person merges: the image jobs build, prove and scan the images with the new digest first.',
+      matchFileNames: ['deploy/images/Dockerfile'],
+      matchDatasources: ['docker'],
+      matchUpdateTypes: ['digest'],
+      minimumReleaseAgeBehaviour: 'timestamp-optional',
+      automerge: false,
+      prBodyNotes: [
+        'If the new base image brings the fix for a package that deploy/images/scan-exceptions.json excuses, remove that exception in this pull request; the scan names an exception that covers nothing.',
+      ],
     },
     {
       description: 'The types follow the oldest supported line of Node.js (ADR 0019).',
