@@ -14,6 +14,7 @@ import { makeCanary } from '@ecclium/mcp-churchtools-testkit';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { exitCodes } from './exit-codes.js';
+import { healthTexts } from './health/texts.js';
 import { run, type RunOptions } from './main.js';
 import { problemText, warningText } from './messages/index.js';
 import { policyInitCallTexts } from './policy/texts.js';
@@ -1252,5 +1253,100 @@ describe('ecclium token in the command line', () => {
     expect(helpLines).toContain(
       '    --write             mit dem Scope ‹write› für Schreib-Tools, sonst nur ‹read›',
     );
+  });
+});
+
+describe('ecclium health in the command line', () => {
+  // The check asks a server or reads a file, so run gives a promise for
+  // it; its own tests stand in health/health.test.ts.
+  const runAsync = async (
+    args: readonly string[],
+    environment: Environment,
+    options: RunOptions = {},
+  ) => {
+    const taken = new Map<number, number[]>();
+    const writeSync: WriteSyncFn = (fd, buffer, offset, length) => {
+      const bytes = taken.get(fd) ?? [];
+      bytes.push(...buffer.subarray(offset, offset + length));
+      taken.set(fd, bytes);
+      return length;
+    };
+    const code = await run(args, environment, [], { ...options, writeSync });
+    const text = (fd: number): string =>
+      decoder.decode(new Uint8Array(taken.get(fd) ?? []));
+    return { code, stdout: text(1), stderr: text(2) };
+  };
+
+  it.each([
+    [['health'], 'command'],
+    [['health', 'stdio'], 'command'],
+    [['health', 'http', 'extra'], 'command'],
+    [['health', 'runner', '--runner'], 'option'],
+    [['health', 'http', '--show-values'], 'option'],
+  ] as const)('refuses %j with 64', (args, problem) => {
+    const result = capture(args, {});
+    expect(result.code).toBe(exitCodes.usage);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe(`${usageProblemTexts[problem]}\n${usageLine}\n`);
+  });
+
+  it('hands http to the check of the server, with its own configuration', async () => {
+    const asked: unknown[] = [];
+    const result = await runAsync(
+      ['health', 'http'],
+      { ECCLIUM_HTTP_PORT: '9000', ECCLIUM_CHURCHTOOLS_URL: 'not an address' },
+      {
+        health: {
+          probe: (options) => {
+            asked.push(options);
+            return Promise.resolve({ healthy: true });
+          },
+        },
+      },
+    );
+    expect(result).toEqual({
+      code: exitCodes.ok,
+      stdout: `${healthTexts.http_healthy}\n`,
+      stderr: '',
+    });
+    expect(asked).toEqual([
+      { address: '127.0.0.1', port: 9000, host: '127.0.0.1:9000' },
+    ]);
+  });
+
+  it('hands runner to the check of the metrics file', async () => {
+    const result = await runAsync(['health', 'runner'], {});
+    expect(result).toEqual({
+      code: exitCodes.invalidConfig,
+      stdout: '',
+      stderr: `${healthTexts.runner_unset}\n`,
+    });
+  });
+
+  it('turns a failure of the check into the internal error', async () => {
+    const result = await runAsync(
+      ['health', 'http'],
+      {},
+      {
+        health: {
+          probe: () => Promise.reject(new TypeError(plain())),
+        },
+      },
+    );
+    expect(result).toEqual({
+      code: exitCodes.internal,
+      stdout: '',
+      stderr: `${internalErrorText}\n`,
+    });
+  });
+
+  it('lists the health commands in the help', () => {
+    const lines = capture(['--help'], {}).stdout.split('\n');
+    for (const target of ['http', 'runner']) {
+      expect(lines.some((line) => line.startsWith(`  health ${target} `))).toBe(
+        true,
+      );
+      expect(usageLine).toContain(`| ecclium health ${target} |`);
+    }
   });
 });
