@@ -81,6 +81,7 @@ import {
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const composeFile = join(repo, 'scripts/e2e/compose.yaml');
 const squidTemplate = join(repo, 'deploy/selfhost/egress/squid.conf');
+const imagesDockerfile = join(repo, 'deploy/images/Dockerfile');
 const builtCli = join(repo, 'packages/cli/dist/bin.js');
 const builtSections = join(repo, 'packages/core/dist/marker/sections.js');
 const timeZone = 'Europe/Zurich';
@@ -223,16 +224,21 @@ const findOpenssl = (): string => {
 };
 
 /**
- * Reads the image of Node.js from compose.yaml, its one source.
+ * Reads the image of Node.js from the build stage of the Dockerfile of the
+ * images, its one source (ADR 0038): the stand-ins and the runner of the
+ * job run on the Node.js the images are built with, and an update of its
+ * digest reaches both.
  *
- * @param compose - The text of scripts/e2e/compose.yaml.
+ * @param dockerfile - The text of deploy/images/Dockerfile.
  * @returns The image with its digest.
- * @throws {Error} When the file names none.
+ * @throws {Error} When the build stage names none with a digest.
  */
-export const nodeImageOf = (compose: string): string => {
-  const image = /^x-node-image: &node-image (\S+)$/mu.exec(compose)?.[1];
+export const nodeImageOf = (dockerfile: string): string => {
+  const image = /^FROM (node:\S+@sha256:[0-9a-f]{64}) AS build$/mu.exec(
+    dockerfile,
+  )?.[1];
   if (image === undefined)
-    throw new Error('compose.yaml nennt kein Image für Node.js.');
+    throw new Error('Das Dockerfile nennt kein Image für Node.js mit Digest.');
   return image;
 };
 
@@ -835,13 +841,14 @@ const main = async (): Promise<number> => {
     return 1;
   }
   const composeText = readFileSync(composeFile, 'utf8');
-  const nodeImage = nodeImageOf(composeText);
+  const nodeImage = nodeImageOf(readFileSync(imagesDockerfile, 'utf8'));
   const squidImage = squidImageOf(readFileSync(squidTemplate, 'utf8'));
   const limits = limitsOf(composeText);
   const work = mkdtempSync(
     join(process.env['RUNNER_TEMP'] ?? tmpdir(), 'ecclium-e2e-'),
   );
   composeEnvironment['E2E_WORK'] = work;
+  composeEnvironment['E2E_NODE_IMAGE'] = nodeImage;
   composeEnvironment['E2E_SQUID_IMAGE'] = squidImage;
   // Volumes of no run yet, so that Compose can read the file to take down
   // what an aborted run left of the project.

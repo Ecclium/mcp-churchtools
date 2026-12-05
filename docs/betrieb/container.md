@@ -1,6 +1,6 @@
 # Container-Images
 
-**In Entwicklung.** Es gibt noch keine veröffentlichten Images. Diese Seite beschreibt, wie Sie die beiden Images von Ecclium aus dem Quellcode bauen, wie sie aufgebaut sind, wie Sie einen Container starten und wie Docker prüft, ob er gesund ist. Ein Bundle für das Self-Hosting mit einer Vorlage für Docker Compose und den Weg über einen Reverse-Proxy bringen spätere Schritte dieser Phase.
+**In Entwicklung.** Es gibt noch keine veröffentlichten Images. Diese Seite beschreibt, wie Sie die beiden Images von Ecclium aus dem Quellcode bauen und auf Schwachstellen scannen, wie sie aufgebaut sind, wie Sie einen Container starten und wie Docker prüft, ob er gesund ist. Ein Bundle für das Self-Hosting mit einer Vorlage für Docker Compose und den Weg über einen Reverse-Proxy bringen spätere Schritte dieser Phase.
 
 Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.
 
@@ -32,9 +32,76 @@ pnpm run image:build
 - `pnpm run image:build` legt in `dist/image/` die beiden Tarballs, eine `package.json` und eine erzeugte `package-lock.json` ab und baut daraus beide Images für die Architektur Ihres Docker. Die Sperrdatei nennt die Tarballs mit ihrer Prüfsumme und `zod` in der Version und mit der Prüfsumme, die der Kern festlegt. `npm ci` prüft beim Bau jede dieser Prüfsummen und führt kein Skript eines Pakets aus. Nennt ein Tarball ein anderes `zod` als der Kern, bricht der Bau ab.
 - `pnpm run image:build -- --context-only` legt nur `dist/image/` an und braucht kein Docker.
 - Die Images bleiben auf Ihrem Rechner. Ihre Namen nennen keine Registry, und veröffentlicht wird nichts.
-- Die Basis-Images und das Frontend von BuildKit sind per Digest festgelegt. Eine Korrektur in Node.js oder Debian kommt deshalb erst mit einem neuen Digest im Dockerfile.
+- Die Basis-Images und das Frontend von BuildKit sind per Digest festgelegt. Eine Korrektur in Node.js oder Debian kommt deshalb erst mit einem neuen Digest im Dockerfile. Renovate schlägt neue Digests vor, gemergt werden sie von Hand.
 
 `pnpm run image:smoke` prüft beide Images danach in Docker, gegen Stellvertreter für ChurchTools und ein Modell und ohne Verbindung nach aussen. In CI läuft dieselbe Prüfung auf amd64 und arm64.
+
+## Scan auf Schwachstellen
+
+`pnpm run image:scan` scannt beide Images mit Grype auf bekannte Schwachstellen ([ADR 0038](../adr/0038-container-images.md)). In CI läuft der Scan nach dem Smoke-Test, auf amd64 und auf arm64.
+
+```sh
+mise install
+pnpm run image:scan
+```
+
+- Grype kommt über mise in der Version, die `mise.toml` festlegt. Eine andere Version lehnt der Scan ab.
+- Der Scan speichert jedes Image mit `docker image save` als Archiv und gibt Grype das Archiv. So braucht Grype keinen Zugang zu Docker selbst.
+- Grype nimmt nur `deploy/images/grype.yaml`, keine Variable `GRYPE_` aus Ihrer Umgebung. Seine Datenbank lädt er aus dem Netz und fragt bei jedem Lauf nach einer neueren. Ist sie älter als fünf Tage, scheitert der Scan.
+- `pnpm run image:scan -- --image <Image>` scannt ein anderes Image nach denselben Regeln für Befunde und Ausnahmen, etwa ein neues Basis-Image vor dem Wechsel. Was Grype in den eigenen Images sehen muss, und der Hinweis auf eine Ausnahme ohne Befund gelten dann nicht.
+
+Blockierend ist ein hoher oder kritischer Befund, für den Grype einen Fix kennt oder keinen Zustand nennt, solange keine gültige Ausnahme ihn deckt. Hohe und kritische Befunde ohne Fix nennt der Scan unter «Ohne Fix, nicht blockierend», weniger schwere zählt er nur. Er prüft zudem, dass keine Regel von Grype einen Befund ausgeblendet hat, und für die eigenen Images, dass Grype Debian 13, Node.js in der Version der Laufzeit und die Pakete von Ecclium gesehen hat. Ein Scan, der nichts sah, besteht so nie.
+
+| Code | Bedeutung                                                                                                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Jedes Image besteht.                                                                                                                                                            |
+| 1    | Ein Image hat einen blockierenden Befund, auch wegen einer abgelaufenen Ausnahme, oder Grype sah nicht, was er sehen muss, oder Aufruf oder Dockerfile passen nicht.            |
+| 69   | Der Scan konnte nicht laufen: Grype fehlt oder hat eine andere Version, Docker oder die Datenbank ist nicht zu haben, oder Grype schreibt einen Wert, den der Scan nicht kennt. |
+| 78   | Die Datei der Ausnahmen ist ungültig.                                                                                                                                           |
+
+Was der Scan nicht sieht:
+
+- Das OpenSSL, das Node.js mitbringt. Node.js lädt die libssl von Debian nicht, eine Korrektur darin kommt nur mit einer neuen Version von Node.js.
+- Die Abhängigkeiten im Bündel des Produkts. Sie stehen in `pnpm-lock.yaml` und laufen über die Prüfungen der Abhängigkeiten im Repository.
+
+### Wenn der Scan scheitert
+
+Ein neuer Befund in der Datenbank von Grype lässt die Jobs der Images in jedem Pull Request scheitern, auch in einem, der die Images nicht berührt. Beheben Sie ihn in einem eigenen Pull Request:
+
+1. Gibt es ein Basis-Image mit dem Fix, nehmen Sie seinen Digest. Meist hat Renovate ihn schon vorgeschlagen.
+2. Gibt es noch keines, tragen Sie eine Ausnahme in `deploy/images/scan-exceptions.json` ein, wie unten beschrieben.
+3. Kommt der Fix mit einem neuen Digest, entfernen Sie die Ausnahme. Deckt eine Ausnahme in keinem der eigenen Images einen Befund mehr, nennt der Scan sie mit «Hinweis», ohne zu scheitern.
+
+Meldet der Scan, Grype habe Befunde selbst ausgeblendet, hat eine Regel in Grype selbst oder in `deploy/images/grype.yaml` gegriffen. Ausnahmen gehören nur in die Datei der Ausnahmen. Was die Matcher von Grype verwerfen, etwa weil Debian ein Paket als nicht betroffen führt, ist kein Befund und erscheint nicht.
+
+Nennt der Scan eine Schwere oder einen Zustand des Fixes, die er nicht kennt, hat eine neue Version von Grype ihre Werte geändert. Der Scan endet dann mit 69, bis `scripts/image/scan-verdict.mts` die neuen Werte kennt.
+
+### Ausnahmen
+
+Eine Ausnahme ist für einen Fix gedacht, den es gibt, den aber noch kein Basis-Image trägt. Sie deckt genau die genannten Befunde in genau der installierten Version eines Pakets und gilt von ihrem Beginn bis und mit ihrem Ende:
+
+```json
+{
+  "schema": "image-scan-exceptions.v1",
+  "exceptions": [
+    {
+      "vulnerabilities": ["CVE-2026-12345"],
+      "package": "libexample1",
+      "version": "1.2.3-1~deb13u1",
+      "reason": "Debian published the fix in 1.2.4-1~deb13u1, and no build of the runtime base carries it yet.",
+      "since": "2026-12-05",
+      "until": "2026-12-19"
+    }
+  ]
+}
+```
+
+- `vulnerabilities`: die Kennungen der Befunde, als CVE oder GHSA, ohne Doppel.
+- `package` und `version`: Name und installierte Version, wie der Scan sie nennt.
+- `reason`: warum es noch keinen Fix im Image gibt, auf Englisch, mindestens 40 Zeichen auf einer Zeile.
+- `since` und `until`: Beginn und Ende als Datum in UTC, höchstens 31 Tage auseinander. Vor ihrem Beginn und ab dem Tag nach ihrem Ende deckt die Ausnahme nichts, und der Scan nennt sie mit «Gilt erst ab» oder als abgelaufen.
+
+Mit einer neuen Version des Pakets deckt die Ausnahme nichts mehr, auch wenn der Befund bleibt. Eine falsche Datei lehnt der Scan mit 78 ab und nennt jeden Fehler.
 
 ## Container starten
 

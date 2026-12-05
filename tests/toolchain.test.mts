@@ -362,6 +362,10 @@ interface RenovateRule {
   readonly matchDepTypes?: readonly string[];
   readonly matchPackageNames?: readonly string[];
   readonly matchUpdateTypes?: readonly string[];
+  readonly matchFileNames?: readonly string[];
+  readonly matchDatasources?: readonly string[];
+  readonly minimumReleaseAge?: string | null;
+  readonly minimumReleaseAgeBehaviour?: string;
   readonly dependencyDashboardApproval?: boolean;
   readonly prBodyNotes?: readonly string[];
 }
@@ -654,6 +658,44 @@ describe('Renovate', () => {
       expect(other.dependencyDashboardApproval).not.toBe(false);
       expect(other.automerge).not.toBe(true);
     }
+  });
+
+  // The images are built from three images pinned by digest in
+  // deploy/images/Dockerfile (ADR 0038). Not every registry gives a date
+  // for a digest, and without one Renovate would hold the update for good.
+  // The rule lets such a digest through without a date, keeps the waiting
+  // time where there is one, and leaves the merge to a person.
+  it('proposes new digests of the images without a date and lets a person merge them', () => {
+    const forImages = rules.filter(
+      (rule) =>
+        rule.matchFileNames?.includes('deploy/images/Dockerfile') === true,
+    );
+    expect(forImages).toHaveLength(1);
+    const [rule] = forImages;
+    expect(Object.keys(rule ?? {}).sort()).toEqual([
+      'automerge',
+      'description',
+      'matchDatasources',
+      'matchFileNames',
+      'matchUpdateTypes',
+      'minimumReleaseAgeBehaviour',
+      'prBodyNotes',
+    ]);
+    expect(rule?.matchFileNames).toEqual(['deploy/images/Dockerfile']);
+    expect(rule?.matchDatasources).toEqual(['docker']);
+    expect(rule?.matchUpdateTypes).toEqual(['digest']);
+    expect(rule?.minimumReleaseAgeBehaviour).toBe('timestamp-optional');
+    expect(rule?.automerge).toBe(false);
+    // Only this rule lets an update through without a date, and no rule
+    // drops the waiting time.
+    expect(pathsOf('minimumReleaseAgeBehaviour')).toEqual([
+      `/packageRules/${String(rules.indexOf(rule ?? {}))}/minimumReleaseAgeBehaviour`,
+    ]);
+    expect(
+      everywhere
+        .filter((entry) => entry.key === 'minimumReleaseAge')
+        .map((entry) => entry.value),
+    ).toEqual(['3 days', '7 days']);
   });
 });
 

@@ -363,13 +363,16 @@ jobs:
       - name: Check that the E2E checks changed no tracked file
         run: git diff --exit-code
 
-  # The smoke test of the images (ADR 0038), once per architecture: the
-  # product is built and packed, both images are built from the tarballs
-  # and only kept on the runner, and scripts/image-smoke/run.mts says what
-  # each proof shows. Like e2e, it needs Docker and runs outside the
-  # network namespace of the checks (ADR 0052); the containers hang in an
-  # internal network or in none. Nothing is pushed: the images have no
-  # registry in their names, and the job has no token to push with.
+  # The smoke test and the scan of the images (ADR 0038), once per
+  # architecture: the product is built and packed, both images are built
+  # from the tarballs and only kept on the runner,
+  # scripts/image-smoke/run.mts says what each proof shows, and Grype scans
+  # both images against the exceptions in
+  # deploy/images/scan-exceptions.json. Like e2e, it needs
+  # Docker and runs outside the network namespace of the checks (ADR 0052);
+  # the containers hang in an internal network or in none, and only Grype
+  # fetches its database. Nothing is pushed: the images have no registry in
+  # their names, and the job has no token to push with.
   image-smoke-amd64:
     name: image-smoke-amd64
     runs-on: ubuntu-24.04
@@ -381,13 +384,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Node.js, pnpm and gitleaks
-        # gitleaks scans the tarballs while they are packed.
+      - name: Install Node.js, pnpm, gitleaks and Grype
+        # gitleaks scans the tarballs while they are packed, Grype the
+        # images once they passed the smoke test.
         uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         with:
           version: 2026.10.24
           cache: false
-          install_args: node aqua:pnpm/pnpm aqua:gitleaks/gitleaks
+          install_args: node aqua:pnpm/pnpm aqua:gitleaks/gitleaks aqua:anchore/grype
       - name: Install the dependencies from the lockfile
         run: pnpm install --frozen-lockfile
       - name: Check that the install changed no tracked file
@@ -400,7 +404,9 @@ jobs:
         run: pnpm run image:build
       - name: Run the smoke test of the images
         run: pnpm run image:smoke
-      - name: Check that the smoke test changed no tracked file
+      - name: Scan the images with Grype
+        run: pnpm run image:scan
+      - name: Check that the smoke test and the scan changed no tracked file
         run: git diff --exit-code
 
   # The same on arm64, where the base images and Node.js come in another
@@ -416,13 +422,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Node.js, pnpm and gitleaks
-        # gitleaks scans the tarballs while they are packed.
+      - name: Install Node.js, pnpm, gitleaks and Grype
+        # gitleaks scans the tarballs while they are packed, Grype the
+        # images once they passed the smoke test.
         uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         with:
           version: 2026.10.24
           cache: false
-          install_args: node aqua:pnpm/pnpm aqua:gitleaks/gitleaks
+          install_args: node aqua:pnpm/pnpm aqua:gitleaks/gitleaks aqua:anchore/grype
       - name: Install the dependencies from the lockfile
         run: pnpm install --frozen-lockfile
       - name: Check that the install changed no tracked file
@@ -435,7 +442,9 @@ jobs:
         run: pnpm run image:build
       - name: Run the smoke test of the images
         run: pnpm run image:smoke
-      - name: Check that the smoke test changed no tracked file
+      - name: Scan the images with Grype
+        run: pnpm run image:scan
+      - name: Check that the smoke test and the scan changed no tracked file
         run: git diff --exit-code
 
   deps-review:
