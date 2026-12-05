@@ -1,0 +1,23 @@
+{
+  "schema": "image-scan-exceptions.v1",
+  "exceptions": [
+    {
+      "vulnerabilities": [
+        "CVE-2026-84786",
+        "CVE-2026-88823",
+        "CVE-2026-95691",
+        "CVE-2026-95692",
+        "CVE-2026-107493",
+        "CVE-2026-107494",
+        "CVE-2026-107496",
+        "CVE-2026-121482",
+        "CVE-2026-124709"
+      ],
+      "package": "libssl3t64",
+      "version": "3.5.9-1~deb13u1",
+      "reason": "Debian 13 published the fix in 3.5.10-1~deb13u1 on 2026-12-04, and no build of the distroless runtime base carries it yet. Node.js in the image links OpenSSL statically and does not load this library; its own OpenSSL 3.5.9 is not covered by this scan.",
+      "since": "2026-12-05",
+      "until": "2026-12-19"
+    }
+  ]
+}

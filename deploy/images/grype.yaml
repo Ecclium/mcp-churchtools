@@ -1,0 +1,22 @@
+# The configuration of Grype for `pnpm run image:scan` (ADR 0038).
+# scripts/image/scan.mts passes this file with --config and removes every
+# GRYPE_ variable from the environment, so that nothing outside the
+# repository changes what the scan reports. No finding is left out here:
+# an exception needs a reason and an end and stands in
+# scan-exceptions.json, which the script reads.
+check-for-app-update: false
+only-fixed: false
+only-notfixed: false
+ignore-wontfix: ''
+ignore: []
+exclude: []
+vex-documents: []
+fail-on-severity: ''
+db:
+  auto-update: true
+  # Without a check for a newer database the scan fails rather than use an
+  # old one; a database more than five days old fails it in any case.
+  require-update-check: true
+  validate-by-hash-on-start: true
+  validate-age: true
+  max-allowed-built-age: 120h
