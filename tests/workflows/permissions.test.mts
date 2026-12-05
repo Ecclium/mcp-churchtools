@@ -29,7 +29,7 @@ const wider: Readonly<Record<string, string>> = {
   // Scorecard service, on main only.
   'scorecard.yml scorecard':
     'contents: read, id-token: write, security-events: write',
-  // Hold the API key and let the action and the model read the pull request.
+  // Hold the key and let the action and the model read the pull request.
   'code-review.yml review': 'contents: read, pull-requests: read',
   'security-review.yml review': 'contents: read, pull-requests: read',
   // Write the one comment of a review and hold no key.
@@ -38,12 +38,16 @@ const wider: Readonly<Record<string, string>> = {
 };
 
 /** The lines in all workflows that may read a secret, each once. */
-const keyLines = ['code-review.yml review', 'security-review.yml review'].map(
-  (where) => ({
-    where,
+const keyLines = [
+  {
+    where: 'code-review.yml review',
+    line: '          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
+  },
+  {
+    where: 'security-review.yml review',
     line: '          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}',
-  }),
-);
+  },
+];
 
 /**
  * The rights a job asks for, sorted and joined, `inline: …` for a value on
@@ -302,20 +306,28 @@ describe('rights and secrets of the workflows', () => {
         (text) =>
           text.replace(
             /^ {10}RESULT: /m,
-            '          KEY: ${{ secrets.ANTHROPIC_API_KEY }}\n          RESULT: ',
+            '          KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n          RESULT: ',
           ),
       ],
       [
         'code-review.yml',
         (text) =>
           text.replace(
-            /^ {10}anthropic_api_key: .*\n/m,
-            '          anthropic_api_key: ${{ secrets.OTHER_KEY }}\n',
+            /^ {10}claude_code_oauth_token: .*\n/m,
+            '          claude_code_oauth_token: ${{ secrets.OTHER_KEY }}\n',
           ),
       ],
       [
         'code-review.yml',
-        (text) => text.replace(/^ {10}anthropic_api_key: .*\n/m, ''),
+        (text) => text.replace(/^ {10}claude_code_oauth_token: .*\n/m, ''),
+      ],
+      [
+        'code-review.yml',
+        (text) =>
+          text.replace(
+            /^( {10}claude_code_oauth_token: .*\n)/m,
+            '$1          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}\n',
+          ),
       ],
       [
         'ci.yml',

@@ -26,14 +26,16 @@
 #
 # Supply chain (ADR 0021, ADR 0077, ADR 0079): the workflow starts without
 # permissions, and the key and the right to write never meet in one job.
-# review holds the API key of a separate workspace with a spending limit and
-# only reads; its token may only read, and the model gets no edits and no
-# web. --permission-mode default makes the allowed tools a strict list. With
-# CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, Claude Code starts the commands of the
-# model without the key in their environment and, with bubblewrap, in a
-# process namespace of their own, so that they cannot read the environment
-# of the action under /proc; the action does the same for runs on content of
-# users without write access. The job token stays in their environment for
+# review holds the key, an OAuth token of the Claude subscription of the
+# maintainer from claude setup-token, and only reads; its job token may only
+# read, and the model gets no edits and no web. --permission-mode default
+# makes the allowed tools a strict list. With
+# CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, Claude Code removes each variable whose
+# name or value looks like a credential, the key among them, from the
+# environment of the commands of the model and, with bubblewrap, starts them
+# in a process namespace of their own, so that they cannot read the
+# environment of the action under /proc; the action does the same for runs
+# on content of users without write access. The job token stays in their environment for
 # gh; it may only read and expires when the job ends. The setting
 # blockReadsOutsideWorkingDirectories makes the file tools and the commands
 # that only read refuse any path outside the working tree, and a rule denies
@@ -121,7 +123,7 @@ jobs:
         id: review
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           plugin_marketplaces: ./.github/claude-plugins
           plugins: code-review@ecclium-ci

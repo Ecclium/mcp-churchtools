@@ -93,7 +93,7 @@ const expressions = [
   'github.token',
   'github.workflow',
   'needs.review.outputs.result',
-  'secrets.ANTHROPIC_API_KEY',
+  'secrets.CLAUDE_CODE_OAUTH_TOKEN',
   'steps.review.outputs.structured_output',
   'vars.CODE_REVIEW_MODEL',
 ];
@@ -186,7 +186,7 @@ const readBlock = JSON.stringify({
 });
 
 const secretLine =
-  '          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}';
+  '          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}';
 
 /**
  * Every way the workflow could review other pull requests, read text of the
@@ -297,7 +297,7 @@ export function codeReviewViolations(workflow: string): string[] {
   // of the options are indented further.
   if (
     keysAt(action, 10).sort().join(',') !==
-    'anthropic_api_key,claude_args,github_token,plugin_marketplaces,plugins,prompt,settings'
+    'claude_args,claude_code_oauth_token,github_token,plugin_marketplaces,plugins,prompt,settings'
   ) {
     found.push('The action gets other inputs.');
   }
@@ -566,7 +566,11 @@ describe('code-review.yml', () => {
         ),
       afterLine(
         '          MODEL: ${{ vars.CODE_REVIEW_MODEL }}',
-        '          KEY: ${{ secrets.ANTHROPIC_API_KEY }}',
+        '          KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
+      ),
+      afterLine(
+        secretLine,
+        '          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}',
       ),
       (text) =>
         text.replace(
