@@ -1989,7 +1989,7 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
   secret_file_check_relaxed: message(
     `Die Prüfung der Dateien mit Geheimnissen ist gelockert, weil ${secretFileCheck} auf ‹relaxed› steht.`,
     `${relaxedFiles} prüft Ecclium weder Eigentümer noch Rechte. Wer im Container oder auf dem Host eine dieser Dateien lesen oder ersetzen kann, liest das Geheimnis mit oder schiebt ein eigenes unter. Link, gewöhnliche Datei, Grösse und Zeichen prüft Ecclium weiter.`,
-    `Geben Sie die Dateien nur als Secret Ihrer Plattform und nur lesbar in den Container. Erlaubt es die Plattform, legen Sie sie dem Benutzer des Images mit den Rechten 400 ab und entfernen Sie ${secretFileCheck}.`,
+    `Geben Sie die Dateien nur als Secret Ihrer Plattform und nur lesbar in den Container. Erlaubt es die Plattform, legen Sie sie dem Benutzer des Images mit den Rechten 400 oder 600 ab und entfernen Sie ${secretFileCheck}.`,
   ),
   // The report of `ecclium config check` names each variable with its
   // former name (ADR 0055).
