@@ -31,12 +31,13 @@
 # read, and the model gets no edits and no web. --permission-mode default
 # makes the allowed tools a strict list. With
 # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, Claude Code removes each variable whose
-# name or value looks like a credential, the key among them, from the
-# environment of the commands of the model and, with bubblewrap, starts them
-# in a process namespace of their own, so that they cannot read the
-# environment of the action under /proc; the action does the same for runs
-# on content of users without write access. The job token stays in their environment for
-# gh; it may only read and expires when the job ends. The setting
+# name or value looks like a credential from the environment of the commands
+# of the model, the key by its name (ADR 0079 asks the acceptance run to
+# show it), and, with bubblewrap, starts them in a process namespace of
+# their own, so that they cannot read the environment of the action under
+# /proc; the action does the same for runs on content of users without
+# write access. The job token stays in their environment for gh; it may
+# only read and expires when the job ends. The setting
 # blockReadsOutsideWorkingDirectories makes the file tools and the commands
 # that only read refuse any path outside the working tree, and a rule denies
 # reading under /proc and /sys as well. comment may write the comment, holds

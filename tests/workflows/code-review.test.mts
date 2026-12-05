@@ -20,7 +20,7 @@ import { jobsOf, runCommand } from '../support/workflows.mts';
 // The advisory code review of pull requests with the official code-review
 // plugin of Claude Code (ADR 0079). These tests read code-review.yml as
 // text and pin its shape: it runs only for pull requests from branches of
-// this repository, the job that holds the API key reads only, the model may
+// this repository, the job that holds the key reads only, the model may
 // run only the gh commands that read the pull request and gets no edits and
 // no web, its commands run without the key in their environment and in a
 // process namespace of their own, the plugin comes from the marketplace of

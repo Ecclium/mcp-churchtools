@@ -18,7 +18,7 @@ import { jobsOf, runCommand } from '../support/workflows.mts';
 
 // The advisory security review of pull requests (ADR 0077). These tests
 // read security-review.yml as text and pin its shape: it runs only for pull
-// requests from branches of this repository, the job that holds the API key
+// requests from branches of this repository, the job that holds the key
 // reads only and gives the model no shell, no edits and no web, the action
 // keeps its safe defaults and gets the job token, the workflow reads no
 // text of the pull request into an expression, and the job that writes the
