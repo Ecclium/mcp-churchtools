@@ -68,7 +68,7 @@ describe('readRunnerToken', () => {
   it('reads the file of the alias as a secret that shows nothing of it', () => {
     const canary = makeCanary('token');
     tokenFile('berichte', `${canary.value}\n`);
-    const result = readRunnerToken(folder, 'berichte');
+    const result = readRunnerToken(folder, 'berichte', undefined, 'strict');
     expect(result.ok).toBe(true);
     const token = result.ok ? result.value : undefined;
     expect(token).toBeInstanceOf(Secret);
@@ -79,9 +79,9 @@ describe('readRunnerToken', () => {
   it('opens the file of its alias anew on each call, so a new token counts at once', () => {
     tokenFile('wechsel', makeCanary('token').value);
     const { fs, opened } = recording();
-    expect(readRunnerToken(folder, 'wechsel', fs).ok).toBe(true);
+    expect(readRunnerToken(folder, 'wechsel', fs, 'strict').ok).toBe(true);
     tokenFile('wechsel', makeCanary('token').value);
-    expect(readRunnerToken(folder, 'wechsel', fs).ok).toBe(true);
+    expect(readRunnerToken(folder, 'wechsel', fs, 'strict').ok).toBe(true);
     expect(opened).toEqual([
       `${folder}/ct_token_wechsel`,
       `${folder}/ct_token_wechsel`,
@@ -91,7 +91,7 @@ describe('readRunnerToken', () => {
   it('reads only the file of its alias', () => {
     const canary = makeCanary('token');
     tokenFile('andere', canary.value);
-    expect(readRunnerToken(folder, 'fehlt')).toEqual({
+    expect(readRunnerToken(folder, 'fehlt', undefined, 'strict')).toEqual({
       ok: false,
       code: 'token_file_missing',
     });
@@ -99,7 +99,19 @@ describe('readRunnerToken', () => {
 
   it('refuses a file the group may read, like the token file', () => {
     tokenFile('offen', makeCanary('token').value, 0o640);
-    expect(readRunnerToken(folder, 'offen')).toEqual({
+    expect(readRunnerToken(folder, 'offen', undefined, 'strict')).toEqual({
+      ok: false,
+      code: 'token_file_mode',
+    });
+  });
+
+  // The check goes through to the reader of the token file (ADR 0038).
+  it('takes a file the group may read only when relaxed', () => {
+    tokenFile('geteilt', makeCanary('token').value, 0o644);
+    expect(readRunnerToken(folder, 'geteilt', undefined, 'relaxed').ok).toBe(
+      true,
+    );
+    expect(readRunnerToken(folder, 'geteilt', undefined, 'strict')).toEqual({
       ok: false,
       code: 'token_file_mode',
     });
@@ -109,7 +121,7 @@ describe('readRunnerToken', () => {
     const target = join(folder, 'target');
     writeFileSync(target, makeCanary('token').value, { mode: 0o600 });
     symlinkSync(target, join(folder, 'ct_token_link'));
-    expect(readRunnerToken(folder, 'link')).toEqual({
+    expect(readRunnerToken(folder, 'link', undefined, 'strict')).toEqual({
       ok: false,
       code: 'token_file_symlink',
     });
@@ -117,7 +129,9 @@ describe('readRunnerToken', () => {
 
   it('refuses a folder in place of the file', () => {
     mkdirSync(join(folder, 'ct_token_ordner'), { mode: 0o700 });
-    expect(readRunnerToken(folder, 'ordner').ok).toBe(false);
+    expect(readRunnerToken(folder, 'ordner', undefined, 'strict').ok).toBe(
+      false,
+    );
   });
 
   it.each([
@@ -128,13 +142,17 @@ describe('readRunnerToken', () => {
     '-berichte',
     'a'.repeat(64),
   ])('throws for the alias %j, which no policy names', (alias) => {
-    expect(() => readRunnerToken(folder, alias)).toThrow(TypeError);
+    expect(() => readRunnerToken(folder, alias, undefined, 'strict')).toThrow(
+      TypeError,
+    );
   });
 
   it.each(['tokens', '/path/to/tokens/', '/path/../tokens', '/path//tokens'])(
     'throws for the folder %s, which the configuration refuses',
     (dir) => {
-      expect(() => readRunnerToken(dir, 'berichte')).toThrow(TypeError);
+      expect(() =>
+        readRunnerToken(dir, 'berichte', undefined, 'strict'),
+      ).toThrow(TypeError);
     },
   );
 });

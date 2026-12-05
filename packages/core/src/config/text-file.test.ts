@@ -6,6 +6,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { Buffer } from 'node:buffer';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -85,6 +86,68 @@ describe('readConfigTextFile', () => {
       ok: false,
       reason: 'missing',
     });
+  });
+
+  // Relaxed is only for the file of the tokens over HTTP in the official
+  // image (ADR 0038); every caller but that one leaves the check strict.
+  it('takes a file of another owner that others may write only when relaxed', () => {
+    const text = 'a: 1\n';
+    const bytes = Buffer.from(text);
+    const one = (isFile = true): ConfigFileSystem => {
+      let position = 0;
+      return {
+        openSync: () => {
+          position = 0;
+          return 3;
+        },
+        fstatSync: () => ({
+          isFile: () => isFile,
+          uid: 0,
+          mode: 0o100666,
+          size: bytes.length,
+        }),
+        readSync: (_fd, buffer, offset, length) => {
+          const chunk = bytes.subarray(position, position + length);
+          buffer.set(chunk, offset);
+          position += chunk.length;
+          return chunk.length;
+        },
+        closeSync: () => undefined,
+        getuid: () => 1000,
+        constants: { O_RDONLY: 0, O_NOFOLLOW: 1, O_NONBLOCK: 2, O_NOCTTY: 4 },
+      };
+    };
+    expect(readConfigTextFile('/path/to/tokens', 10, one(), 'relaxed')).toEqual(
+      { ok: true, text },
+    );
+    expect(readConfigTextFile('/path/to/tokens', 10, one())).toEqual({
+      ok: false,
+      reason: 'owner',
+    });
+    expect(
+      readConfigTextFile('/path/to/tokens', 10, one(false), 'relaxed'),
+    ).toEqual({ ok: false, reason: 'not_regular' });
+    expect(readConfigTextFile('/path/to/tokens', 2, one(), 'relaxed')).toEqual({
+      ok: false,
+      reason: 'too_large',
+    });
+    const writable = file(join(root, 'writable.yaml'), text, 0o666);
+    expect(readConfigTextFile(writable, 10)).toEqual({
+      ok: false,
+      reason: 'mode',
+    });
+    expect(readConfigTextFile(writable, 10, undefined, 'relaxed')).toEqual({
+      ok: true,
+      text,
+    });
+  });
+
+  it('refuses a check other than strict and relaxed', () => {
+    for (const check of ['RELAXED', 'off', '', null]) {
+      expect(() =>
+        readConfigTextFile('/path/to/file', 10, undefined, check as 'strict'),
+      ).toThrow(TypeError);
+    }
   });
 
   it.each([0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1])(

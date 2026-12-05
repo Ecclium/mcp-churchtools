@@ -15,6 +15,10 @@ import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { isProxy } from 'node:util/types';
 
+// Only the type: a test runs this file from source, where an import of a
+// sibling would not resolve.
+import type { SecretFileCheck } from './secret-files.js';
+
 /**
  * The reasons to refuse a token file, frozen. A code never carries the path
  * or the content of the file.
@@ -123,11 +127,17 @@ const readOpen = <T>(
   uid: number,
   buffer: Buffer,
   wrap: (value: string) => T,
+  check: SecretFileCheck,
 ): TokenFileResult<T> => {
   const stats = fs.fstatSync(fd);
   if (!stats.isFile()) return refuse('token_file_not_regular');
-  if (stats.uid !== uid) return refuse('token_file_owner');
-  if ((stats.mode & 0o077) !== 0) return refuse('token_file_mode');
+  // Relaxed only in the official image, where Docker Desktop and some NAS
+  // do not map owner and rights of a mounted file (ADR 0038). Every other
+  // check below stays.
+  if (check === 'strict') {
+    if (stats.uid !== uid) return refuse('token_file_owner');
+    if ((stats.mode & 0o077) !== 0) return refuse('token_file_mode');
+  }
   // Only a quick answer: the file can still grow, so the read below keeps
   // its own bound.
   if (stats.size > maxTokenFileBytes) return refuse('token_file_too_large');
@@ -193,11 +203,16 @@ const readOpen = <T>(
  *
  * Folders above the file are trusted: no flag of open checks them.
  *
+ * With `relaxed`, which the loader allows only in the official image, the
+ * owner and the rights are not checked (ADR 0038); every other check is.
+ *
  * @param path - The absolute path of the file.
  * @param wrap - Wraps the value. A RangeError from it refuses the token.
  * @param fs - The file functions, only for tests.
+ * @param check - How owner and rights are checked, `strict` by default.
  * @returns The wrapped token, or the code of the first check that failed.
- * @throws {TypeError} When the path is not a string or wrap no function.
+ * @throws {TypeError} When the path is not a string, wrap no function or
+ *   the way to check neither `strict` nor `relaxed`.
  * @example
  * ```ts
  * const token = readTokenFile('/path/to/token-file', (value) => new Secret(value));
@@ -208,12 +223,18 @@ export function readTokenFile<T>(
   path: string,
   wrap: (value: string) => T,
   fs: TokenFileSystem = nodeFileSystem,
+  check: SecretFileCheck = 'strict',
 ): TokenFileResult<T> {
   if (typeof path !== 'string') {
     throw new TypeError('The path of a token file must be a string.');
   }
   if (typeof wrap !== 'function') {
     throw new TypeError('A token file needs a function that wraps the value.');
+  }
+  // A caller from plain JavaScript can pass anything; only the two values
+  // count, so that no other one ever relaxes a check (ADR 0038).
+  if ((check as unknown) !== 'strict' && (check as unknown) !== 'relaxed') {
+    throw new TypeError('The check of a token file is strict or relaxed.');
   }
   if (!isAbsolute(path)) return refuse('token_file_relative');
   // Without these flags or the ID of the user, as on Windows, the checks
@@ -238,7 +259,7 @@ export function readTokenFile<T>(
   }
   const buffer = Buffer.alloc(maxTokenFileBytes + 1);
   try {
-    return readOpen(fs, fd, uid, buffer, wrap);
+    return readOpen(fs, fd, uid, buffer, wrap, check);
   } catch {
     return refuse('token_file_unsafe');
   } finally {

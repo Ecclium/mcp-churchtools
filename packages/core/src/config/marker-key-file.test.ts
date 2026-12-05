@@ -44,9 +44,23 @@ const oneFile = (
 
 describe('readMarkerKeyFile', () => {
   it('reads a key of 64 hex digits', () => {
-    const read = readMarkerKeyFile('/path/to/key', oneFile(`${hex}\n`));
+    const read = readMarkerKeyFile(
+      '/path/to/key',
+      oneFile(`${hex}\n`),
+      'strict',
+    );
     expect(read.ok).toBe(true);
     expect(read.ok && read.value.sameAs(new KeyMaterial(hex))).toBe(true);
+  });
+
+  // The check goes through to the reader of the token file (ADR 0038).
+  it('takes a key of another owner with rights for all only when relaxed', () => {
+    const foreign = oneFile(`${hex}\n`, { uid: 0, mode: 0o100444 });
+    expect(readMarkerKeyFile('/path/to/key', foreign, 'relaxed').ok).toBe(true);
+    expect(readMarkerKeyFile('/path/to/key', foreign, 'strict')).toEqual({
+      ok: false,
+      code: 'marker_key_file_owner',
+    });
   });
 
   it.each([
@@ -71,7 +85,7 @@ describe('readMarkerKeyFile', () => {
     ],
     ['no key', '/path/to/key', oneFile('not-a-key\n'), 'marker_key_invalid'],
   ])('refuses %s with its own code', (_name, path, fs, code) => {
-    expect(readMarkerKeyFile(path, fs)).toEqual({ ok: false, code });
+    expect(readMarkerKeyFile(path, fs, 'strict')).toEqual({ ok: false, code });
   });
 
   it('has a code of its own for every reason of the token file', () => {

@@ -17,6 +17,10 @@ import { constants, lstatSync } from 'node:fs';
 import { isAbsolute, normalize } from 'node:path';
 import { isProxy } from 'node:util/types';
 
+// Only the type: a test runs this file from source, where an import of a
+// sibling would not resolve.
+import type { SecretFileCheck } from './secret-files.js';
+
 /**
  * The reasons to refuse a folder of state, frozen. A code never carries the
  * path.
@@ -382,11 +386,14 @@ const checkFolder = <Code extends string>(
   uid: number,
   checks: Checks<Code>,
   forbidden: number,
+  check: SecretFileCheck,
 ): Code | undefined => {
   if (stats.isSymbolicLink()) return checks.symlink;
   if (!stats.isDirectory()) return checks.notDirectory;
-  if (stats.uid !== uid) return checks.owner;
-  if ((stats.mode & forbidden) !== 0) return checks.mode;
+  if (check === 'strict') {
+    if (stats.uid !== uid) return checks.owner;
+    if ((stats.mode & forbidden) !== 0) return checks.mode;
+  }
   return undefined;
 };
 
@@ -395,6 +402,7 @@ const checkDir = <Code extends string>(
   path: string,
   fs: StateDirFileSystem,
   kind: Kind<Code>,
+  check: SecretFileCheck = 'strict',
 ): { readonly ok: true } | { readonly ok: false; readonly code: Code } => {
   if (typeof path !== 'string') throw new TypeError(kind.notString);
   // Without these flags or the ID of the user, the start could not open
@@ -425,7 +433,7 @@ const checkDir = <Code extends string>(
     return refuse(errorCode(error) === 'ENOENT' ? kind.missing : kind.unsafe);
   }
   try {
-    const code = checkFolder(folder, uid, kind.checks, kind.forbidden);
+    const code = checkFolder(folder, uid, kind.checks, kind.forbidden, check);
     if (code !== undefined) return refuse(code);
   } catch {
     return refuse(kind.unsafe);
@@ -441,7 +449,7 @@ const checkDir = <Code extends string>(
       return refuse(unsafe);
     }
     try {
-      const code = checkFolder(inside, uid, checks, kind.forbidden);
+      const code = checkFolder(inside, uid, checks, kind.forbidden, check);
       if (code !== undefined) return refuse(code);
     } catch {
       return refuse(unsafe);
@@ -585,20 +593,33 @@ export function checkKeysDir(
  *
  * Folders above it are trusted: `lstat` follows links there.
  *
+ * With `relaxed`, which the loader allows only in the official image, the
+ * owner and the rights of the folder are not checked, because it lies on
+ * the same mount as the files in it (ADR 0038). It must still be a folder
+ * and no link.
+ *
  * @param path - The value of `ECCLIUM_RUNNER_TOKENS_DIR`.
  * @param fs - The file functions, only for tests.
+ * @param check - How owner and rights are checked (ADR 0038).
  * @returns Whether the folder passed, or the code of the first check that
  *   failed.
- * @throws {TypeError} When the path is not a string.
+ * @throws {TypeError} When the path is not a string or the way to check
+ *   neither `strict` nor `relaxed`.
  * @example
  * ```ts
- * const checked = checkRunnerTokensDir('/run/secrets');
+ * const checked = checkRunnerTokensDir('/run/secrets', undefined, 'strict');
  * if (!checked.ok) report(checked.code);
  * ```
  */
 export function checkRunnerTokensDir(
   path: string,
-  fs: StateDirFileSystem = nodeFileSystem,
+  fs: StateDirFileSystem | undefined,
+  check: SecretFileCheck,
 ): RunnerTokensDirResult {
-  return checkDir(path, fs, runnerTokensDirKind);
+  // A caller from plain JavaScript can pass anything; only the two values
+  // count, so that no other one ever relaxes a check (ADR 0038).
+  if ((check as unknown) !== 'strict' && (check as unknown) !== 'relaxed') {
+    throw new TypeError('The check of the folder is strict or relaxed.');
+  }
+  return checkDir(path, fs ?? nodeFileSystem, runnerTokensDirKind, check);
 }

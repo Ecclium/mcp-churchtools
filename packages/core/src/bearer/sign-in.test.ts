@@ -67,7 +67,11 @@ const setup = (overrides: Partial<BearerTokenEntry> = {}) => {
 describe('a token that holds', () => {
   it('gives the identity of source bearer with the name and the scopes of its entry', async () => {
     const { token, path } = setup({ scopes: ['read', 'write'] });
-    const signIn = createBearerSignIn({ tokensFile: path, clock: today });
+    const signIn = createBearerSignIn({
+      check: 'strict',
+      tokensFile: path,
+      clock: today,
+    });
     const result = await signIn(`Bearer ${token}`);
     expect(result).toEqual({
       ok: true,
@@ -91,7 +95,11 @@ describe('a token that holds', () => {
     ['more than one space', (token: string) => `Bearer   ${token}`],
   ])('takes %s', async (_name, header) => {
     const { token, path } = setup();
-    const signIn = createBearerSignIn({ tokensFile: path, clock: today });
+    const signIn = createBearerSignIn({
+      check: 'strict',
+      tokensFile: path,
+      clock: today,
+    });
     await expect(signIn(header(token))).resolves.toMatchObject({ ok: true });
   });
 
@@ -105,6 +113,7 @@ describe('a token that holds', () => {
       Date.UTC(2026, 11, 3, 23, 59, 59, 999),
     ]) {
       const signIn = createBearerSignIn({
+        check: 'strict',
         tokensFile: path,
         clock: clockAt(time),
       });
@@ -124,7 +133,11 @@ describe('a refused sign-in', () => {
     ['an empty header', ''],
   ])('refuses %s as missing', async (_name, header) => {
     const { path } = setup();
-    const signIn = createBearerSignIn({ tokensFile: path, clock: today });
+    const signIn = createBearerSignIn({
+      check: 'strict',
+      tokensFile: path,
+      clock: today,
+    });
     await expect(signIn(header)).resolves.toEqual(refused('missing'));
   });
 
@@ -136,7 +149,11 @@ describe('a refused sign-in', () => {
     ['a longer scheme', (token: string) => `Bearers ${token}`],
   ])('refuses %s as scheme', async (_name, header) => {
     const { token, path } = setup();
-    const signIn = createBearerSignIn({ tokensFile: path, clock: today });
+    const signIn = createBearerSignIn({
+      check: 'strict',
+      tokensFile: path,
+      clock: today,
+    });
     await expect(signIn(header(token))).resolves.toEqual(refused('scheme'));
   });
 
@@ -156,7 +173,11 @@ describe('a refused sign-in', () => {
     ],
   ])('refuses %s as form', async (_name, header) => {
     const { token, path } = setup();
-    const signIn = createBearerSignIn({ tokensFile: path, clock: today });
+    const signIn = createBearerSignIn({
+      check: 'strict',
+      tokensFile: path,
+      clock: today,
+    });
     await expect(signIn(header(token))).resolves.toEqual(refused('form'));
   });
 
@@ -164,7 +185,11 @@ describe('a refused sign-in', () => {
     const { token, path } = setup();
     const last = token.slice(-1);
     const changed = `${token.slice(0, -1)}${last === 'A' ? 'B' : 'A'}`;
-    const signIn = createBearerSignIn({ tokensFile: path, clock: today });
+    const signIn = createBearerSignIn({
+      check: 'strict',
+      tokensFile: path,
+      clock: today,
+    });
     await expect(signIn(`Bearer ${changed}`)).resolves.toEqual(
       refused('checksum'),
     );
@@ -172,6 +197,7 @@ describe('a refused sign-in', () => {
 
   it('checks the form before it reads the file', async () => {
     const signIn = createBearerSignIn({
+      check: 'strict',
       tokensFile: join(folder, 'no-such-file.yaml'),
       clock: today,
     });
@@ -186,7 +212,11 @@ describe('a refused sign-in', () => {
 
   it('refuses a token that no entry has', async () => {
     const { path } = setup();
-    const signIn = createBearerSignIn({ tokensFile: path, clock: today });
+    const signIn = createBearerSignIn({
+      check: 'strict',
+      tokensFile: path,
+      clock: today,
+    });
     await expect(signIn(`Bearer ${createBearerToken()}`)).resolves.toEqual(
       refused('unknown'),
     );
@@ -198,6 +228,7 @@ describe('a refused sign-in', () => {
       expiresAt: '2026-12-03',
     });
     const after = createBearerSignIn({
+      check: 'strict',
       tokensFile: path,
       clock: clockAt(Date.UTC(2026, 11, 4)),
     });
@@ -208,6 +239,7 @@ describe('a refused sign-in', () => {
       name: 'claude-code-office',
     });
     const before = createBearerSignIn({
+      check: 'strict',
       tokensFile: path,
       clock: clockAt(Date.UTC(2026, 10, 25, 23, 59, 59, 999)),
     });
@@ -219,7 +251,11 @@ describe('a refused sign-in', () => {
 
   it('reads the file anew for every request: a revoke holds from the next one on, a new token as well', async () => {
     const { token, path } = setup();
-    const signIn = createBearerSignIn({ tokensFile: path, clock: today });
+    const signIn = createBearerSignIn({
+      check: 'strict',
+      tokensFile: path,
+      clock: today,
+    });
     await expect(signIn(`Bearer ${token}`)).resolves.toMatchObject({
       ok: true,
     });
@@ -237,6 +273,30 @@ describe('a refused sign-in', () => {
     });
   });
 
+  // The file is read anew for every request, with the check of the start
+  // (ADR 0038): in the official image a platform may mount it so that
+  // others may write it, which only the relaxed check takes.
+  it('reads a file others may write for every request only when relaxed', async () => {
+    const { token, path } = setup();
+    chmodSync(path, 0o666);
+    const relaxed = createBearerSignIn({
+      check: 'relaxed',
+      tokensFile: path,
+      clock: today,
+    });
+    await expect(relaxed(`Bearer ${token}`)).resolves.toMatchObject({
+      ok: true,
+    });
+    const strict = createBearerSignIn({
+      check: 'strict',
+      tokensFile: path,
+      clock: today,
+    });
+    await expect(strict(`Bearer ${token}`)).resolves.toEqual(
+      refused('tokens_file'),
+    );
+  });
+
   it.each([
     ['a missing file', () => join(folder, 'missing.yaml')],
     ['a file that is no YAML', () => fileWith('version: [\n')],
@@ -250,7 +310,11 @@ describe('a refused sign-in', () => {
     async (_name, pathOf) => {
       const token = createBearerToken();
       const path = pathOf();
-      const signIn = createBearerSignIn({ tokensFile: path, clock: today });
+      const signIn = createBearerSignIn({
+        check: 'strict',
+        tokensFile: path,
+        clock: today,
+      });
       await expect(signIn(`Bearer ${token}`)).resolves.toEqual(
         refused('tokens_file'),
       );
@@ -273,13 +337,18 @@ describe('a refused sign-in', () => {
     ['a clock before 1970', () => Date.UTC(1969, 11, 31)],
   ])('refuses with failed for %s', async (_name, now) => {
     const { token, path } = setup();
-    const signIn = createBearerSignIn({ tokensFile: path, clock: { now } });
+    const signIn = createBearerSignIn({
+      check: 'strict',
+      tokensFile: path,
+      clock: { now },
+    });
     await expect(signIn(`Bearer ${token}`)).resolves.toEqual(refused('failed'));
   });
 
   it('names a reason of the fixed list only, and never the token', async () => {
     const { token, path } = setup({ expiresAt: '2026-11-26' });
     const signIn = createBearerSignIn({
+      check: 'strict',
       tokensFile: path,
       clock: clockAt(noon(2026, 11, 27)),
     });
@@ -314,6 +383,7 @@ describe('the last use of a token', () => {
     const store = createMemoryQuotaStore();
     const { lines, logger } = recording();
     const signIn = createBearerSignIn({
+      check: 'strict',
       tokensFile: path,
       clock: today,
       lastUse: { store, logger },
@@ -330,6 +400,7 @@ describe('the last use of a token', () => {
     const store = createMemoryQuotaStore();
     const { logger } = recording();
     const signIn = createBearerSignIn({
+      check: 'strict',
       tokensFile: path,
       clock: today,
       lastUse: { store, logger },
@@ -347,6 +418,7 @@ describe('the last use of a token', () => {
     };
     const { lines, logger } = recording();
     const signIn = createBearerSignIn({
+      check: 'strict',
       tokensFile: path,
       clock: today,
       lastUse: { store: failing, logger },
@@ -368,6 +440,7 @@ describe('the last use of a token', () => {
     };
     const { lines, logger } = recording();
     const signIn = createBearerSignIn({
+      check: 'strict',
       tokensFile: path,
       clock: today,
       lastUse: { store: hanging, logger },
@@ -396,6 +469,7 @@ describe('the last use of a token', () => {
     const { token, path } = setup();
     const { logger } = recording();
     const signIn = createBearerSignIn({
+      check: 'strict',
       tokensFile: path,
       clock: today,
       lastUse: { store: createMemoryQuotaStore(), logger },
@@ -428,6 +502,7 @@ describe('the last use of a token', () => {
       error: () => undefined,
     };
     const signIn = createBearerSignIn({
+      check: 'strict',
       tokensFile: path,
       clock: today,
       lastUse: { store: throwing, logger },
@@ -440,14 +515,21 @@ describe('the last use of a token', () => {
 
 describe('createBearerSignIn', () => {
   it.each([
-    ['a path that is no string', { tokensFile: 7, clock: today }],
-    ['no clock', { tokensFile: '/config/tokens.yaml' }],
-    ['a clock without now', { tokensFile: '/config/tokens.yaml', clock: {} }],
+    [
+      'a path that is no string',
+      { tokensFile: 7, clock: today, check: 'strict' },
+    ],
+    ['no clock', { tokensFile: '/config/tokens.yaml', check: 'strict' }],
+    [
+      'a clock without now',
+      { tokensFile: '/config/tokens.yaml', clock: {}, check: 'strict' },
+    ],
     [
       'a last use without its logger',
       {
         tokensFile: '/config/tokens.yaml',
         clock: today,
+        check: 'strict',
         lastUse: { store: createMemoryQuotaStore() },
       },
     ],
@@ -456,11 +538,29 @@ describe('createBearerSignIn', () => {
       {
         tokensFile: '/config/tokens.yaml',
         clock: today,
+        check: 'strict',
         lastUse: { logger: { warn: () => undefined } },
       },
     ],
+    ['no check', { tokensFile: '/config/tokens.yaml', clock: today }],
+    [
+      'a check other than strict and relaxed',
+      { tokensFile: '/config/tokens.yaml', clock: today, check: 'RELAXED' },
+    ],
   ])('refuses %s', (_name, options) => {
     expect(() => createBearerSignIn(options as never)).toThrow(TypeError);
+  });
+
+  it('takes both checks', () => {
+    for (const check of ['strict', 'relaxed'] as const) {
+      expect(
+        typeof createBearerSignIn({
+          tokensFile: '/config/tokens.yaml',
+          clock: today,
+          check,
+        }),
+      ).toBe('function');
+    }
   });
 });
 
@@ -549,7 +649,11 @@ describe('createHttpSignIn', () => {
 
   it('sends every token to the bearer tokens without the OAuth mode, which refuse a JWT for its form', async () => {
     const signIn = createHttpSignIn({
-      bearer: createBearerSignIn({ tokensFile: setup().path, clock: today }),
+      bearer: createBearerSignIn({
+        check: 'strict',
+        tokensFile: setup().path,
+        clock: today,
+      }),
     });
     const result = await signIn(`Bearer ${jwtText}`);
     expect(result).toEqual({ ok: false, reason: 'form' });

@@ -18,6 +18,7 @@
  */
 import { Secret } from '../http/index.js';
 import { tenantIdPattern } from '../logger/index.js';
+import type { SecretFileCheck } from './secret-files.js';
 import { isNormalizedAbsolutePath } from './state-dir.js';
 import {
   readTokenFile,
@@ -95,6 +96,7 @@ export function runnerTokenCodeOf(
  *   path in its unique form.
  * @param alias - The alias of the account, as the policy names it.
  * @param fs - The file functions, only for tests.
+ * @param check - How owner and rights are checked (ADR 0038).
  * @returns The token as a `Secret`, or the code of the first check of the
  *   token file that failed, such as `token_file_missing`.
  * @throws {TypeError} When the folder is no absolute path in unique form
@@ -102,14 +104,15 @@ export function runnerTokenCodeOf(
  *   built from both, so neither may climb out of the folder.
  * @example
  * ```ts
- * const token = readRunnerToken(config.runnerTokensDir, 'berichte');
+ * const token = readRunnerToken(config.runnerTokensDir, 'berichte', undefined, config.secretFileCheck);
  * if (!token.ok) report(token.code);
  * ```
  */
 export function readRunnerToken(
   dir: string,
   alias: string,
-  fs?: TokenFileSystem,
+  fs: TokenFileSystem | undefined,
+  check: SecretFileCheck,
 ): TokenFileResult<Secret> {
   if (typeof dir !== 'string' || !isNormalizedAbsolutePath(dir)) {
     throw new TypeError('The folder of the tokens must be an absolute path.');
@@ -123,5 +126,6 @@ export function readRunnerToken(
     `${dir}/${runnerTokenPrefix}${alias}`,
     (value) => new Secret(value),
     fs,
+    check,
   );
 }

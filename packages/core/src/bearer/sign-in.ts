@@ -24,6 +24,7 @@ import {
   type TenantId,
 } from '@ecclium/mcp-churchtools-plugin-api';
 
+import type { SecretFileCheck } from '../config/secret-files.js';
 import type { ConfigFileSystem } from '../config/text-file.js';
 import type {
   NamedSignInRefusal,
@@ -63,6 +64,11 @@ export interface BearerSignInOptions {
    * is noted.
    */
   readonly lastUse?: BearerLastUse;
+  /**
+   * How owner and rights of the file are checked at every read, as the
+   * loader allowed it (ADR 0038).
+   */
+  readonly check: SecretFileCheck;
   /** The file functions of the reader, only for tests. */
   readonly fs?: ConfigFileSystem;
 }
@@ -176,25 +182,29 @@ const presentedOf = (
  * the day changes and waits at most two seconds for the lock of another
  * process (ADR 0063).
  *
- * @param options - The file of the tokens, the clock, the store of the
- *   last use and, for tests, the file functions.
+ * @param options - The file of the tokens, the clock, how owner and
+ *   rights of the file are checked (ADR 0038), the store of the last use
+ *   and, for tests, the file functions.
  * @returns The check. Its promise never rejects: a failure of the check
  *   itself is the reason `failed`.
  * @throws {TypeError} When the path is no string, the clock has no
- *   function `now`, or `lastUse` lacks its store or its logger.
+ *   function `now`, the check is neither `strict` nor `relaxed`, or
+ *   `lastUse` lacks its store or its logger.
  * @example
  * ```ts
  * const signIn = createBearerSignIn({ tokensFile, clock: systemClock,
- *   lastUse: { store, logger } });
+ *   check: config.secretFileCheck, lastUse: { store, logger } });
  * const result = await signIn(request.headers.get('authorization'));
  * if (!result.ok) refuse(result.reason);
  * ```
  */
 export function createBearerSignIn(options: BearerSignInOptions): BearerSignIn {
-  const { tokensFile, clock, fs, lastUse } = options;
+  const { tokensFile, clock, fs, lastUse, check: fileCheck } = options;
   if (
     typeof tokensFile !== 'string' ||
     typeof (clock as Partial<Clock> | null)?.now !== 'function' ||
+    ((fileCheck as unknown) !== 'strict' &&
+      (fileCheck as unknown) !== 'relaxed') ||
     (lastUse !== undefined &&
       (typeof (lastUse.store as Partial<QuotaStore> | null)?.noteLastUse !==
         'function' ||
@@ -202,7 +212,7 @@ export function createBearerSignIn(options: BearerSignInOptions): BearerSignIn {
         (lastUse.logger as unknown) === null))
   ) {
     throw new TypeError(
-      'The check of the sign-in needs the file of the tokens and a clock.',
+      'The check of the sign-in needs the file of the tokens, a clock and how to check the file.',
     );
   }
   const tenantId = toTenantId(defaultTenantId);
@@ -215,7 +225,7 @@ export function createBearerSignIn(options: BearerSignInOptions): BearerSignIn {
     if (problem !== undefined) return { result: refuse(problem) };
     // A time that is no date throws here, a day before 1970 in the lookup.
     const today = new Date(clock.now()).toISOString().slice(0, 10) as IsoDate;
-    const read = readBearerTokensFile(tokensFile, fs);
+    const read = readBearerTokensFile(tokensFile, fs, fileCheck);
     if (!read.ok) return { result: refuse('tokens_file') };
     const found = findBearerToken(read.entries, presented.text, today);
     if (!found.ok) {
