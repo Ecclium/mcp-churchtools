@@ -25,6 +25,7 @@ import {
   usageProblemTexts,
 } from './output/index.js';
 import type { WriteSyncFn } from './send.js';
+import { version } from './version.js';
 
 type Environment = Record<string, string | undefined>;
 
@@ -312,6 +313,15 @@ describe('the command line', () => {
       'option',
     ],
     [['queue', 'list', '--runner', '--runner'], 'repeated'],
+    // The version stands alone.
+    [['config', 'check', '--version'], 'option'],
+    [['--version', 'stdio'], 'option'],
+    [['--version', '--help'], 'option'],
+    [['-h', '--version'], 'option'],
+    [['--version', '--show-values'], 'option'],
+    [['--show-values', '--version'], 'option'],
+    [['--version=1'], 'value'],
+    [['--version', '--version'], 'repeated'],
   ])('refuses %j as %s with a fixed text on stderr', (args, problem) => {
     const result = capture(args, validEnvironment());
     expect(result.code).toBe(exitCodes.usage);
@@ -337,6 +347,20 @@ describe('the command line', () => {
     expect(result.code).toBe(exitCodes.ok);
     expect(result.stderr).toBe('');
     expect(result.stdout).toBe(`${helpLines.join('\n')}\n`);
+  });
+
+  it('writes only the version to stdout for --version', () => {
+    const result = capture(['--version'], {});
+    expect(result.code).toBe(exitCodes.ok);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toBe(`${version}\n`);
+  });
+
+  it('names --version in the help', () => {
+    expect(
+      helpLines.some((line) => line.trimStart().startsWith('--version')),
+    ).toBe(true);
+    expect(usageLine.endsWith('| ecclium --version')).toBe(true);
   });
 
   it.each([
