@@ -339,11 +339,19 @@ describe('the warnings of Node.js', () => {
 
 describe('the peaks of a container', () => {
   it('prints a line the e2e job reads, with - where the kernel gives nothing', () => {
-    // Outside a cgroup v2 container the files are missing: both values are -.
+    // Outside a cgroup v2 container the files are missing and both values
+    // are -; inside one, as in CI, they are numbers.
     const output = execFileSync(process.execPath, ['-e', peakScript], {
       encoding: 'utf8',
     });
-    expect(output).toMatch(/^e2e-peak \S+ \S+\n$/);
-    expect(peakOf(output)).toBeDefined();
+    const [, memory = '', pids = ''] =
+      /^e2e-peak (\S+) (\S+)\n$/.exec(output) ?? [];
+    for (const value of [memory, pids]) expect(value).toMatch(/^(?:-|\d+)$/);
+    const number = (value: string): number | undefined =>
+      value === '-' ? undefined : Number(value);
+    expect(peakOf(output)).toEqual({
+      ...(number(memory) === undefined ? {} : { memory: number(memory) }),
+      ...(number(pids) === undefined ? {} : { pids: number(pids) }),
+    });
   });
 });

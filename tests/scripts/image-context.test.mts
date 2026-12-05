@@ -13,6 +13,8 @@ import {
   versionOf,
   zodOfLockfile,
 } from '../../scripts/image/context.mts';
+import { runnerHealthLimits } from '../../packages/cli/src/health/health.ts';
+import { healthProbeLimits } from '../../packages/core/src/http/health-probe.ts';
 
 // The context of the images (ADR 0038): the generated lockfile, zod from
 // pnpm-lock.yaml, and the Dockerfile whose healthchecks must start Node.js
@@ -170,7 +172,13 @@ describe('the lockfile of the context', () => {
     });
     expect(
       lock.packages['node_modules/@ecclium/mcp-churchtools-plugin-api'],
-    ).toMatchObject({ peerDependencies: { zod: '^4.6.5' } });
+    ).toEqual({
+      version: '1.2.3',
+      resolved: 'file:ecclium-mcp-churchtools-plugin-api-1.2.3.tgz',
+      integrity: integrity('b'),
+      license: 'Elastic-2.0',
+      peerDependencies: { zod: '^4.6.5' },
+    });
     expect(lock.packages['node_modules/zod']).toEqual({
       version: '4.6.7',
       resolved: 'https://registry.npmjs.org/zod/-/zod-4.6.7.tgz',
@@ -238,6 +246,26 @@ describe('the Dockerfile', () => {
       [...entrypoint, 'health', 'http'],
       [...entrypoint, 'health', 'runner'],
     ]);
+  });
+
+  it('gives each check more time than the probe needs and looks at the runner more often than its limit', () => {
+    const milliseconds = (line: string, flag: string): number => {
+      const value = new RegExp(`--${flag}=(\\d+)s `).exec(line)?.[1];
+      return value === undefined ? Number.NaN : Number(value) * 1000;
+    };
+    const [server = '', runner = ''] = healthchecks;
+    // The probe ends with its own verdict, 69 and a sentence, before
+    // Docker stops it: the connection, then the head and the body of the
+    // answer, each with its own limit.
+    const probe = healthProbeLimits.connectMs + 2 * healthProbeLimits.answerMs;
+    for (const line of [server, runner]) {
+      expect(milliseconds(line, 'timeout')).toBeGreaterThan(probe);
+      expect(milliseconds(line, 'start-period')).toBeGreaterThan(0);
+      expect(line).toMatch(/ --retries=[1-9] /);
+    }
+    expect(milliseconds(runner, 'interval')).toBeLessThan(
+      runnerHealthLimits.quietMs,
+    );
   });
 
   it('runs as user 65532 and keeps the metrics file of the runner where the healthcheck reads it', () => {
