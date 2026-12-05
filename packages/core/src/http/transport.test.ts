@@ -1201,6 +1201,8 @@ describe('createHttpTransport', () => {
   it('passes on nothing but the factories, the checks of the outbound path and the types', () => {
     expect(Object.keys(compose)).toEqual([
       'probeDirect',
+      // The check of the healthcheck of the images (ADR 0038).
+      'probeHealth',
       'isProbeTarget',
       'probeEgressProxy',
       'probeEgressTarget',
