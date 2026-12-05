@@ -79,6 +79,15 @@ export {
   type StateDirStats,
 } from './state-dir.js';
 export {
+  type ImageMarkerFileSystem,
+  type ImageMarkerStats,
+  isOfficialImage,
+  isSecretFileCheck,
+  officialImageMarker,
+  type SecretFileCheck,
+  secretFileChecks,
+} from './secret-files.js';
+export {
   type ConfigDirectoryResult,
   type ConfigDirectoryStats,
   type ConfigDirectorySystem,
