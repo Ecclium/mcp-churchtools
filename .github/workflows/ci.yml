@@ -368,10 +368,13 @@ jobs:
   # from the tarballs and only kept on the runner,
   # scripts/image-smoke/run.mts says what each proof shows, and Grype scans
   # both images against the exceptions in
-  # deploy/images/scan-exceptions.json. Like e2e, it needs
-  # Docker and runs outside the network namespace of the checks (ADR 0052);
-  # the containers hang in an internal network or in none, and only Grype
-  # fetches its database. Nothing is pushed: the images have no registry in
+  # deploy/images/scan-exceptions.json. Between the two,
+  # scripts/selfhost/run.mts builds the images again from a copy of their
+  # context with the bundle deploy/selfhost/ and checks it behind its proxy
+  # (ADR 0078). Like e2e, it needs Docker and runs outside the network
+  # namespace of the checks (ADR 0052); the containers hang in an internal
+  # network or in none, and only the builds, the pulls of images and Grype
+  # fetch from outside. Nothing is pushed: the images have no registry in
   # their names, and the job has no token to push with.
   image-smoke-amd64:
     name: image-smoke-amd64
@@ -404,9 +407,11 @@ jobs:
         run: pnpm run image:build
       - name: Run the smoke test of the images
         run: pnpm run image:smoke
+      - name: Check the bundle for self-hosting behind its proxy
+        run: pnpm run selfhost:check
       - name: Scan the images with Grype
         run: pnpm run image:scan
-      - name: Check that the smoke test and the scan changed no tracked file
+      - name: Check that the smoke test, the check and the scan changed no tracked file
         run: git diff --exit-code
 
   # The same on arm64, where the base images and Node.js come in another
@@ -442,9 +447,11 @@ jobs:
         run: pnpm run image:build
       - name: Run the smoke test of the images
         run: pnpm run image:smoke
+      - name: Check the bundle for self-hosting behind its proxy
+        run: pnpm run selfhost:check
       - name: Scan the images with Grype
         run: pnpm run image:scan
-      - name: Check that the smoke test and the scan changed no tracked file
+      - name: Check that the smoke test, the check and the scan changed no tracked file
         run: git diff --exit-code
 
   deps-review:

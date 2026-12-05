@@ -1,0 +1,1085 @@
+// The check of the bundle for self-hosting behind its proxy (ADR 0078), in
+// the jobs image-smoke-amd64 and image-smoke-arm64 of ci.yml and on any
+// Linux host with Docker and Docker Compose:
+//
+//   pnpm run selfhost:check     (after pnpm run image:build)
+//
+// It walks through docs/betrieb/selfhost.md in a work folder outside the
+// repository, as an operator would: copies the examples of deploy/selfhost/
+// and the context of the images from dist/image/, compares the copy with
+// SHA256SUMS, builds both images with Docker Compose, lays out config/ and
+// secrets/ as the user of the job, hands them over with fix-perms, makes a
+// token with the service cli, writes the list of egress with runner-cli
+// and starts the bundle with the profile tls. A second Compose file adds
+// only what an installation has outside the bundle: stand-ins for
+// ChurchTools and a model (scripts/e2e/mock.mts) in the network
+// egress-ext, whose certificates the runner trusts, and egress-ext
+// internal, so that nothing leaves the job.
+//
+// The proofs, each of which fails the run:
+//
+// 1. The context: the copy fits SHA256SUMS, and Compose builds both images
+//    from it, equal to those of image:build but for the label of the
+//    version.
+// 2. The strict check: before fix-perms `config check` ends with 78 at an
+//    owner; fix-perms ends with 0 twice and hands config/ and the folders
+//    of secrets/ to 65532, while secrets/ and config/stop stay the
+//    operator's; then `config check` and `config check --runner` end with
+//    0, and `init egress` lists ChurchTools and the model.
+// 3. The start: egress, server and runner become healthy and Caddy runs;
+//    only the server and Caddy publish a port, each on 127.0.0.1.
+// 4. Through Caddy, trusting only its own authority: /healthz and the
+//    metadata of the OAuth mode reach the server; /readyz, /metrics, / and
+//    any other path end at Caddy with 404; initialize without a token or
+//    with a wrong one gets 401 with WWW-Authenticate, with the token 200,
+//    and tools/list lists tools.
+// 5. The networks: the metrics answer in frontend, never on the host; from
+//    edge, the network of Caddy towards the outside, the server cannot be
+//    reached; on the host the server answers on its published port.
+// 6. Forged X-Forwarded-For: refused sign-ins from the host, each with
+//    another forged address, end with 429; a client in edge still gets 401.
+// 7. The runner: the daemon becomes healthy; a run by hand with runner-cli
+//    reads the wiki, asks the model and leaves a draft, through Squid.
+// 8. The audit: lines before `docker compose up -d --force-recreate`, as
+//    many after, and one more after a further refused sign-in.
+//
+// The project of Compose has a name of its own, and everything is removed
+// at the end: containers, networks, volumes, the work folder, and the tags
+// :local of the images unless they were there before. The images of
+// image:build stay. Only under Linux: macOS does not show the owners of
+// mounted files as Linux does, and the strict check is the point.
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+import type { MockConfig, MockReport } from '../e2e/mock.mts';
+import { makeCertificates, nodeImageOf, squidImageOf } from '../e2e/run.mts';
+import { imageNames, versionOf } from '../image/context.mts';
+import { ask, type ClientAnswer, type ClientRequest } from './client.mts';
+import {
+  auditLinesOf,
+  type Bindings,
+  bindingsOf,
+  judgeAudit,
+  judgeBuiltImage,
+  judgeContext,
+  judgeForgedFlood,
+  judgePorts,
+  judgeProxyAnswers,
+  judgeReach,
+  judgeRunner,
+  tunnelsOf,
+} from './verdict.mts';
+
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const examples = join(repo, 'deploy/selfhost');
+const builtContext = join(repo, 'dist/image');
+const composeExample = readFileSync(
+  join(examples, 'docker-compose.example.yml'),
+  'utf8',
+);
+const nodeImage = nodeImageOf(
+  readFileSync(join(repo, 'deploy/images/Dockerfile'), 'utf8'),
+);
+const squidImage = squidImageOf(
+  readFileSync(join(examples, 'egress/squid.conf'), 'utf8'),
+);
+const caddyImage = /^ {4}image: (caddy:\S+@sha256:[0-9a-f]{64})$/mu.exec(
+  composeExample,
+)?.[1];
+const version = versionOf(
+  readFileSync(join(repo, 'packages/cli/src/version.ts'), 'utf8'),
+);
+
+// A mark of this run in the name of the project, so that its containers,
+// networks and volumes never meet those of an installation on the host.
+const project = `ecclium-selfhost-${randomBytes(3).toString('hex')}`;
+const localImages = {
+  server: imageNames.server.replace(/:dev$/u, ':local'),
+  runner: imageNames.runner.replace(/:dev$/u, ':local'),
+} as const;
+// A name below localhost, for which Caddy issues a certificate of its own
+// authority instead of asking Let's Encrypt.
+const mcpHost = 'mcp.localhost';
+const httpPort = 8765;
+const caddyRoot = '/data/caddy/pki/authorities/local/root.crt';
+const routineId = 'selfhost-entwurf';
+const category = { id: 7, name: 'Berichte' } as const;
+const targets = ['churchtools.e2e.test:443', 'model.e2e.test:443'];
+
+interface Proof {
+  readonly name: string;
+  readonly failures: string[];
+}
+const proofs: Proof[] = [];
+
+// The work folder and the bundle in it, set once the run has them.
+const paths = { work: '', bundle: '', override: '' };
+// The token of the client, from `ecclium token create`, only in memory.
+const client = { token: '' };
+// The image behind each tag :local before the run, if any.
+const previousLocal = new Map<string, string | undefined>();
+
+const say = (line: string): void => {
+  process.stdout.write(`${line}\n`);
+};
+
+/** Ends the run after a proof that later ones build on. */
+class Stop extends Error {}
+
+const proof = async (
+  name: string,
+  body: (failures: string[]) => Promise<void> | void,
+): Promise<boolean> => {
+  const failures: string[] = [];
+  try {
+    await body(failures);
+  } catch (error) {
+    failures.push(error instanceof Error ? error.message : String(error));
+  }
+  proofs.push({ name, failures });
+  say(`${failures.length === 0 ? 'OK    ' : 'FEHLER'} ${name}`);
+  for (const failure of failures) say(`       ${failure}`);
+  return failures.length === 0;
+};
+
+// --- Processes ----------------------------------------------------------------
+
+// Without the variables that Compose would take before .env of the bundle.
+const dropped = new Set([
+  'MCP_HOST',
+  'HTTP_PORT',
+  'PUBLIC_ADDRESS',
+  'COMPOSE_FILE',
+  'COMPOSE_PROFILES',
+  'COMPOSE_PROJECT_NAME',
+  'COMPOSE_ENV_FILES',
+]);
+const environment: NodeJS.ProcessEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !dropped.has(name)),
+);
+
+const docker = (args: readonly string[]): SpawnSyncReturns<string> =>
+  spawnSync('docker', args, {
+    encoding: 'utf8',
+    input: '',
+    maxBuffer: 64 * 1024 * 1024,
+    env: environment,
+  });
+
+const compose = (
+  args: readonly string[],
+  profiles: readonly string[] = ['tls'],
+): SpawnSyncReturns<string> =>
+  docker([
+    'compose',
+    '--project-name',
+    project,
+    '--project-directory',
+    paths.bundle,
+    '--file',
+    join(paths.bundle, 'docker-compose.yml'),
+    '--file',
+    paths.override,
+    ...profiles.flatMap((profile) => ['--profile', profile]),
+    ...args,
+  ]);
+
+const tail = (result: SpawnSyncReturns<string>): string =>
+  `${result.stderr}${result.stdout}`.trim().split('\n').slice(-3).join(' | ');
+
+const must = (
+  result: SpawnSyncReturns<string>,
+  what: string,
+): SpawnSyncReturns<string> => {
+  if (result.status !== 0) {
+    throw new Error(
+      `${what} endete mit ${String(result.status)}: ${tail(result)}`,
+    );
+  }
+  return result;
+};
+
+const pull = async (image: string): Promise<void> => {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    if (docker(['pull', '-q', image]).status === 0) return;
+    if (attempt < 3) await sleep(attempt * 10_000);
+  }
+  throw new Error(`Das Image ${image} liess sich nicht laden.`);
+};
+
+const imageId = (name: string): string | undefined => {
+  const result = docker(['image', 'inspect', '-f', '{{.Id}}', name]);
+  return result.status === 0 ? result.stdout.trim() : undefined;
+};
+
+const inspectImage = (name: string): unknown => {
+  const result = docker(['image', 'inspect', name]);
+  if (result.status !== 0) return undefined;
+  return (JSON.parse(result.stdout) as unknown[])[0];
+};
+
+// --- The bundle -------------------------------------------------------------------
+
+// Sets a variable of an example file, as an operator edits it: the line
+// `NAME=…`, or the commented one `# NAME=…`, must be there once.
+const setting = (text: string, name: string, value: string): string => {
+  const line = new RegExp(`^(?:# )?${name}=.*$`, 'mu');
+  if (text.split('\n').filter((item) => line.test(item)).length !== 1) {
+    throw new Error(`Das Beispiel nennt ${name} nicht genau einmal.`);
+  }
+  return text.replace(line, `${name}=${value}`);
+};
+
+const copyExample = (
+  from: string,
+  to: string,
+  settings: Readonly<Record<string, string>> = {},
+): void => {
+  let text = readFileSync(join(examples, from), 'utf8');
+  for (const [name, value] of Object.entries(settings)) {
+    text = setting(text, name, value);
+  }
+  writeFileSync(join(paths.bundle, to), text, { mode: 0o644 });
+};
+
+const secret = (): string => randomBytes(32).toString('hex');
+
+const providersYaml = `schema: providers.v1
+providers:
+  - alias: default
+    vendor: example
+    model: example-model-1
+    hostingCountry: CH
+    endpoint: https://model.e2e.test/v1/chat/completions
+    structuredOutput: true
+    apiKeyFile: /run/secrets/model_api_key
+`;
+
+// A draft from the pages of one category, which the policy of the example
+// allows without an entry for routines. Its schedule is never due during
+// the run; the run by hand starts it.
+const routineYaml = `schema: routine.v1
+id: ${routineId}
+schedule: '0 6 1 1 *'
+inputs:
+  - name: seiten
+    tool: ct_wiki_pages_list
+    params: { categoryId: ${String(category.id)} }
+    maxItems: 25
+generate:
+  prompt: prompts/${routineId}.md
+  model: default
+  output:
+    blocks:
+      punkte:
+        maxItems: 3
+        fields:
+          text: { type: text, maxLength: 80 }
+template: templates/${routineId}.md
+output:
+  target: draft
+  channel: file
+  idempotencyKey: '${routineId}:{isoWeek}'
+notify:
+  - channel: stdout
+`;
+
+// The stand-ins and what the runner needs to trust them. Paths are
+// absolute, so that they do not depend on the folder of the bundle.
+const overrideYaml = (): string => {
+  const quoted = (value: string): string => JSON.stringify(value);
+  const standIns = join(paths.work, 'standins');
+  const standIn = (role: string): string => `
+  ${role}:
+    image: ${nodeImage}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    user: '1000:1000'
+    init: true
+    command: [node, /app/scripts/e2e/mock.mts, ${role}]
+    volumes:
+      - ${quoted(`${join(repo, 'scripts/e2e')}:/app/scripts/e2e:ro`)}
+      - ${quoted(`${join(standIns, 'tls')}:/e2e/tls:ro`)}
+      - ${quoted(`${join(standIns, 'mock.json')}:/e2e/mock.json:ro`)}
+    networks:
+      egress-ext:
+        aliases: [${role}.e2e.test]`;
+  const trusting = (service: string): string => `
+  ${service}:
+    environment:
+      NODE_EXTRA_CA_CERTS: /standins/ca.pem
+    volumes:
+      - ${quoted(`${join(standIns, 'tls', 'ca.pem')}:/standins/ca.pem:ro`)}`;
+  return `# Written by scripts/selfhost/run.mts for one run; not part of the bundle.
+services:${standIn('churchtools')}${standIn('model')}${trusting('runner')}${trusting('runner-cli')}
+networks:
+  egress-ext:
+    internal: true
+`;
+};
+
+// Lays out the bundle as docs/betrieb/selfhost.md says, as the user of the
+// job, and beside it the stand-ins.
+const layOut = (): void => {
+  const bundle = join(paths.work, 'bundle');
+  paths.bundle = bundle;
+  mkdirSync(bundle, { mode: 0o700 });
+  copyExample('docker-compose.example.yml', 'docker-compose.yml');
+  copyExample('Caddyfile.example', 'Caddyfile');
+  copyExample('fix-perms.mjs', 'fix-perms.mjs');
+  copyExample('.env.example', '.env', { MCP_HOST: mcpHost });
+  copyExample('server.env.example', 'server.env', {
+    ECCLIUM_CHURCHTOOLS_URL: 'https://churchtools.e2e.test',
+  });
+  copyExample('runner.env.example', 'runner.env', {
+    ECCLIUM_CHURCHTOOLS_URL: 'https://churchtools.e2e.test',
+    // The stand-ins have private addresses in the network of Docker, like
+    // a model in the network of a congregation.
+    ECCLIUM_EGRESS_ALLOW_LAN: targets.join(','),
+  });
+  mkdirSync(join(bundle, 'egress'), { mode: 0o755 });
+  copyExample('egress/squid.conf', 'egress/squid.conf');
+  // Empty before the first start, so that Docker mounts a file there and
+  // not a folder.
+  writeFileSync(join(bundle, 'egress', 'targets.conf'), '', { mode: 0o644 });
+
+  const config = join(bundle, 'config');
+  mkdirSync(join(config, 'routines', 'prompts'), {
+    recursive: true,
+    mode: 0o755,
+  });
+  mkdirSync(join(config, 'routines', 'templates'), { mode: 0o755 });
+  mkdirSync(join(config, 'stop'), { mode: 0o755 });
+  copyExample('policy.example.yaml', 'config/policy.yaml');
+  writeFileSync(join(config, 'providers.yaml'), providersYaml, { mode: 0o644 });
+  writeFileSync(join(config, 'routines', `${routineId}.yaml`), routineYaml, {
+    mode: 0o644,
+  });
+  writeFileSync(
+    join(config, 'routines', 'prompts', `${routineId}.md`),
+    'Fasse die Seiten in kurzen Punkten zusammen.\n',
+    { mode: 0o644 },
+  );
+  writeFileSync(
+    join(config, 'routines', 'templates', `${routineId}.md`),
+    '{{#punkte}}\n- {{text}}\n{{/punkte}}\n',
+    { mode: 0o644 },
+  );
+
+  const runnerToken = `canary-runner-${secret()}`;
+  const modelKey = `canary-model-${secret()}`;
+  const secrets = join(bundle, 'secrets');
+  mkdirSync(join(secrets, 'server'), { recursive: true, mode: 0o700 });
+  mkdirSync(join(secrets, 'runner'), { mode: 0o700 });
+  const files: Record<string, string> = {
+    'server/ct_token_server': `canary-server-${secret()}`,
+    'server/server_mac_key': secret(),
+    'runner/ct_token_runner': runnerToken,
+    'runner/model_api_key': modelKey,
+    'runner/pseudonym_key': secret(),
+    'runner/runner_mac_key': secret(),
+  };
+  for (const [file, value] of Object.entries(files)) {
+    writeFileSync(join(secrets, file), `${value}\n`, { mode: 0o600 });
+  }
+  cpSync(builtContext, join(bundle, 'image'), { recursive: true });
+
+  const standIns = join(paths.work, 'standins');
+  mkdirSync(join(standIns, 'tls'), { recursive: true, mode: 0o755 });
+  makeCertificates(join(standIns, 'tls'), ['churchtools', 'model']);
+  const mock: MockConfig = {
+    churchtools: {
+      accounts: [
+        // The account of the runner: the routine has no account of its
+        // own and reads the wiki with this one.
+        {
+          token: runnerToken,
+          id: 101,
+          rights: {
+            churchwiki: { view: true, 'view category': [category.id] },
+          },
+        },
+      ],
+      category,
+      page: {
+        guid: randomUUID(),
+        title: 'Wochenbericht',
+        text: 'Berichte der Gemeinde.',
+      },
+    },
+    model: { key: modelKey, block: 'punkte', field: 'text' },
+  };
+  writeFileSync(join(standIns, 'mock.json'), JSON.stringify(mock), {
+    mode: 0o644,
+  });
+  paths.override = join(paths.work, 'selfhost-check.override.yml');
+  writeFileSync(paths.override, overrideYaml(), { mode: 0o644 });
+};
+
+// --- Containers -------------------------------------------------------------------
+
+const containerOf = (service: string): string =>
+  compose(['ps', '--all', '--quiet', service]).stdout.trim().split('\n')[0] ??
+  '';
+
+const stateOf = (service: string): string => {
+  const id = containerOf(service);
+  if (id === '') return 'fehlt';
+  const result = docker([
+    'inspect',
+    '-f',
+    '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}',
+    id,
+  ]);
+  return result.stdout.trim();
+};
+
+// Waits until each service is healthy, Caddy and the stand-ins running.
+const waitForBundle = async (seconds: number): Promise<string[]> => {
+  const wanted: Readonly<Record<string, string>> = {
+    egress: 'running healthy',
+    server: 'running healthy',
+    runner: 'running healthy',
+    caddy: 'running',
+    churchtools: 'running',
+    model: 'running',
+  };
+  let states: Record<string, string> = {};
+  for (let second = 0; second < seconds; second += 1) {
+    states = Object.fromEntries(
+      Object.keys(wanted).map((service) => [service, stateOf(service)]),
+    );
+    if (Object.entries(wanted).every(([name, state]) => states[name] === state))
+      return [];
+    await sleep(1000);
+  }
+  return Object.entries(wanted)
+    .filter(([name, state]) => states[name] !== state)
+    .map(
+      ([name, state]) =>
+        `${name} ist nach ${String(seconds)} s «${states[name] ?? ''}» statt «${state}».`,
+    );
+};
+
+const reportOf = (role: string): MockReport | undefined => {
+  const result = compose([
+    'exec',
+    '-T',
+    role,
+    'node',
+    '-e',
+    "fetch('http://127.0.0.1:8081/').then((r) => r.text()).then((t) => process.stdout.write(t))",
+  ]);
+  if (result.status !== 0) return undefined;
+  try {
+    return JSON.parse(result.stdout) as MockReport;
+  } catch {
+    return undefined;
+  }
+};
+
+let clients = 0;
+
+// Runs the client in a container of the image of the server, in one of
+// the networks of the bundle, as another machine there would.
+const inNetwork = (network: string, call: ClientRequest): ClientAnswer => {
+  clients += 1;
+  const result = docker([
+    'run',
+    '--rm',
+    '--name',
+    `${project}-client-${String(clients)}`,
+    '--network',
+    `${project}_${network}`,
+    '--read-only',
+    '--cap-drop',
+    'ALL',
+    '--security-opt',
+    'no-new-privileges:true',
+    '--user',
+    '1000:1000',
+    '--volume',
+    `${join(repo, 'scripts/selfhost')}:/check:ro`,
+    '--entrypoint',
+    '/nodejs/bin/node',
+    localImages.server,
+    '/check/client.mts',
+    JSON.stringify(call),
+  ]);
+  try {
+    return JSON.parse(result.stdout) as ClientAnswer;
+  } catch {
+    return {
+      status: -1,
+      error: `Client endete mit ${String(result.status)}: ${tail(result)}`,
+      tools: -1,
+    };
+  }
+};
+
+// --- Through Caddy ----------------------------------------------------------------
+
+const authority = { pem: '' };
+
+const viaCaddy = (
+  path: string,
+  extra: Partial<ClientRequest> = {},
+): Promise<ClientAnswer> =>
+  ask({
+    url: `https://127.0.0.1:443${path}`,
+    host: mcpHost,
+    ca: authority.pem,
+    ...extra,
+  });
+
+const rpc = (id: number, method: string, params: object): string =>
+  JSON.stringify({ jsonrpc: '2.0', id, method, params });
+
+const initialize = rpc(1, 'initialize', {
+  protocolVersion: '2025-11-25',
+  capabilities: {},
+  clientInfo: { name: 'selfhost-check', version: '0' },
+});
+
+const mcpHeaders = (
+  token: string | undefined,
+  extra: Readonly<Record<string, string>> = {},
+): Record<string, string> => ({
+  'content-type': 'application/json',
+  accept: 'application/json, text/event-stream',
+  'mcp-protocol-version': '2025-11-25',
+  ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+  ...extra,
+});
+
+const mcp = (
+  body: string,
+  token?: string,
+  extra: Readonly<Record<string, string>> = {},
+): Promise<ClientAnswer> =>
+  viaCaddy('/mcp', {
+    method: 'POST',
+    headers: mcpHeaders(token, extra),
+    body,
+  });
+
+// Caddy makes its authority at the start and the certificate for the name
+// right after; both survive in the volume caddy-data.
+const waitForCaddy = async (): Promise<void> => {
+  for (let second = 0; second < 60; second += 1) {
+    const root = compose(['exec', '-T', 'caddy', 'cat', caddyRoot]);
+    if (root.status === 0 && root.stdout.includes('BEGIN CERTIFICATE')) {
+      authority.pem = root.stdout;
+      if ((await viaCaddy('/healthz')).status === 200) return;
+    }
+    await sleep(1000);
+  }
+  throw new Error('Caddy antwortete nach 60 s nicht mit 200 auf /healthz.');
+};
+
+// --- Proofs -----------------------------------------------------------------------
+
+const proveContext = (): Promise<boolean> =>
+  proof(
+    'Kontext: Die Kopie passt zu SHA256SUMS, Compose baut beide Images wie image:build',
+    (failures) => {
+      const copy = join(paths.bundle, 'image');
+      const actual = new Map<string, string>();
+      for (const name of readdirSync(copy).sort()) {
+        if (name === 'SHA256SUMS') continue;
+        actual.set(
+          name,
+          createHash('sha256')
+            .update(readFileSync(join(copy, name)))
+            .digest('hex'),
+        );
+      }
+      const context = judgeContext(
+        readFileSync(join(copy, 'SHA256SUMS'), 'utf8'),
+        actual,
+      );
+      failures.push(...context);
+      if (context.length > 0) return;
+      const build = compose(['build']);
+      if (build.status !== 0) {
+        failures.push(
+          `docker compose build endete mit ${String(build.status)}: ${tail(build)}`,
+        );
+        return;
+      }
+      for (const role of ['server', 'runner'] as const) {
+        failures.push(
+          ...judgeBuiltImage(
+            localImages[role],
+            inspectImage(imageNames[role]),
+            inspectImage(localImages[role]),
+          ),
+        );
+      }
+    },
+  );
+
+const ownerOf = (path: string): string => {
+  const stats = statSync(path);
+  return `${String(stats.uid)} ${(stats.mode & 0o777).toString(8)}`;
+};
+
+const proveHandOver = (): Promise<boolean> =>
+  proof(
+    'Strenge Prüfung: vor fix-perms 78, fix-perms zweimal 0, danach config check 0 für Server und Runner',
+    (failures) => {
+      const before = compose(['run', '--rm', '-T', 'cli', 'config', 'check']);
+      if (
+        before.status !== 78 ||
+        !`${before.stdout}${before.stderr}`.includes(
+          'gehört einem anderen Benutzer',
+        )
+      ) {
+        failures.push(
+          `Vor fix-perms endete config check nicht mit 78 an einem Besitzer, sondern mit ${String(before.status)}.`,
+        );
+      }
+      for (const round of [1, 2]) {
+        const fixed = compose(['run', '--rm', '-T', 'fix-perms'], ['setup']);
+        if (fixed.status !== 0) {
+          failures.push(
+            `fix-perms endete im ${String(round)}. Lauf mit ${String(fixed.status)}: ${tail(fixed)}`,
+          );
+        }
+      }
+      const operator = String(process.getuid?.() ?? -1);
+      const expected: Readonly<Record<string, string>> = {
+        config: '65532 755',
+        'config/policy.yaml': '65532 644',
+        'config/routines': '65532 755',
+        'config/stop': `${operator} 755`,
+        secrets: `${operator} 700`,
+        'secrets/server': '65532 700',
+        'secrets/runner': '65532 700',
+      };
+      for (const [path, owner] of Object.entries(expected)) {
+        const own = ownerOf(join(paths.bundle, path));
+        if (own !== owner) {
+          failures.push(
+            `${path} hat Besitzer und Rechte «${own}» statt «${owner}».`,
+          );
+        }
+      }
+      const created = compose([
+        'run',
+        '--rm',
+        '-T',
+        'cli',
+        'token',
+        'create',
+        'selfhost-check',
+      ]);
+      client.token = created.stdout.trim();
+      if (created.status !== 0 || !/^\S{20,}$/u.test(client.token)) {
+        failures.push(
+          `token create endete mit ${String(created.status)} und ohne Token.`,
+        );
+      }
+      for (const args of [
+        ['cli', 'config', 'check'],
+        ['runner-cli', 'config', 'check', '--runner'],
+      ]) {
+        const checked = compose(['run', '--rm', '-T', ...args]);
+        if (checked.status !== 0) {
+          failures.push(
+            `${args.join(' ')} endete mit ${String(checked.status)}: ${tail(checked)}`,
+          );
+        }
+      }
+      const listed = compose([
+        'run',
+        '--rm',
+        '-T',
+        'runner-cli',
+        'init',
+        'egress',
+      ]);
+      if (listed.status !== 0) {
+        failures.push(
+          `init egress endete mit ${String(listed.status)}: ${tail(listed)}`,
+        );
+        return;
+      }
+      for (const target of ['churchtools.e2e.test', 'model.e2e.test']) {
+        if (!listed.stdout.includes(target)) {
+          failures.push(`Die Liste von init egress nennt ${target} nicht.`);
+        }
+      }
+      writeFileSync(
+        join(paths.bundle, 'egress', 'targets.conf'),
+        listed.stdout,
+      );
+    },
+  );
+
+const portsOfBundle = (): Record<string, Bindings> => {
+  const ports: Record<string, Bindings> = {};
+  for (const id of compose(['ps', '--quiet']).stdout.trim().split('\n')) {
+    if (id === '') continue;
+    const inspect = (
+      JSON.parse(must(docker(['inspect', id]), 'docker inspect').stdout) as {
+        Config?: { Labels?: Record<string, string> };
+      }[]
+    )[0];
+    const service = inspect?.Config?.Labels?.['com.docker.compose.service'];
+    if (service !== undefined) ports[service] = bindingsOf(inspect);
+  }
+  return ports;
+};
+
+const proveStart = (): Promise<boolean> =>
+  proof(
+    'Start: egress, Server und Runner gesund, Caddy läuft, Ports nur von Server und Caddy an 127.0.0.1',
+    async (failures) => {
+      const up = compose(['up', '--detach']);
+      if (up.status !== 0) {
+        failures.push(
+          `docker compose up endete mit ${String(up.status)}: ${tail(up)}`,
+        );
+        return;
+      }
+      failures.push(...(await waitForBundle(180)));
+      failures.push(
+        ...judgePorts(portsOfBundle(), {
+          server: { '8765/tcp': [`127.0.0.1:${String(httpPort)}`] },
+          caddy: { '443/tcp': ['127.0.0.1:443'] },
+          egress: {},
+          runner: {},
+          churchtools: {},
+          model: {},
+        }),
+      );
+      for (const role of ['churchtools', 'model']) {
+        if (reportOf(role) === undefined) {
+          failures.push(`Der Stellvertreter ${role} gibt keinen Bericht.`);
+        }
+      }
+    },
+  );
+
+const proveProxy = (): Promise<boolean> =>
+  proof(
+    'Über Caddy: /healthz, MCP und Metadaten zum Server, /readyz, /metrics und alles andere 404 von Caddy',
+    async (failures) => {
+      await waitForCaddy();
+      const inside: Record<string, ClientAnswer> = {};
+      for (const path of ['/readyz', '/metrics', '/', '/nirgends']) {
+        inside[path] = await viaCaddy(path);
+      }
+      const metadata: Record<string, ClientAnswer> = {};
+      for (const path of [
+        '/.well-known/oauth-protected-resource',
+        '/.well-known/oauth-protected-resource/mcp',
+      ]) {
+        metadata[path] = await viaCaddy(path);
+      }
+      failures.push(
+        ...judgeProxyAnswers({
+          healthz: await viaCaddy('/healthz'),
+          inside,
+          metadata,
+          withoutToken: await mcp(initialize),
+          wrongToken: await mcp(initialize, `ecclium_${secret()}`),
+          initialize: await mcp(initialize, client.token),
+          toolsList: await mcp(rpc(2, 'tools/list', {}), client.token),
+        }),
+      );
+    },
+  );
+
+const proveReach = (): Promise<boolean> =>
+  proof(
+    'Netze: Metriken nur in frontend, aus edge kein Weg zum Server, auf dem Rechner nur sein Port',
+    async (failures) => {
+      failures.push(
+        ...judgeReach({
+          metricsFromFrontend: inNetwork('frontend', {
+            url: 'http://server:9464/metrics',
+            host: 'server:9464',
+          }),
+          fromEdge: Object.fromEntries(
+            ['http://server:8765/healthz', 'http://server:9464/metrics'].map(
+              (url) => [url, inNetwork('edge', { url })],
+            ),
+          ),
+          metricsFromHost: await ask({ url: 'http://127.0.0.1:9464/metrics' }),
+          healthzFromHost: await ask({
+            url: `http://127.0.0.1:${String(httpPort)}/healthz`,
+            host: `127.0.0.1:${String(httpPort)}`,
+          }),
+        }),
+      );
+    },
+  );
+
+const proveForgedAddresses = (): Promise<boolean> =>
+  proof(
+    'Gefälschtes X-Forwarded-For: Fehlversuche des Rechners enden mit 429, ein anderer Client bekommt 401',
+    async (failures) => {
+      // More than twice the limit of 10 a minute, so that a window that
+      // ends during the flood still leaves one over the limit.
+      const flood: number[] = [];
+      for (let n = 1; n <= 24; n += 1) {
+        const answer = await mcp(initialize, `ecclium_${secret()}`, {
+          'x-forwarded-for': `203.0.113.${String(n)}`,
+        });
+        flood.push(answer.status);
+      }
+      const other = inNetwork('edge', {
+        url: 'https://caddy:443/mcp',
+        host: mcpHost,
+        ca: authority.pem,
+        method: 'POST',
+        headers: mcpHeaders(`ecclium_${secret()}`),
+        body: initialize,
+      });
+      failures.push(...judgeForgedFlood(flood, other.status));
+    },
+  );
+
+const draftsScript = [
+  "const fs = require('node:fs');",
+  "let n = 0; try { n = fs.readdirSync('/data/output', { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length; } catch {}",
+  "process.stdout.write(String(n) + '\\n');",
+].join('\n');
+
+const proveRunner = (): Promise<boolean> =>
+  proof(
+    'Runner: Daemon gesund, ein Lauf von Hand liest das Wiki, fragt das Modell und legt einen Entwurf ab, über Squid',
+    async (failures) => {
+      const runOnce: (number | null)[] = [];
+      let last = '';
+      // The daemon may hold the lock of the routine for a moment.
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        const run = compose([
+          'run',
+          '--rm',
+          '-T',
+          'runner-cli',
+          'run-once',
+          routineId,
+        ]);
+        runOnce.push(run.status);
+        last = tail(run);
+        if (run.status === 0) break;
+        await sleep(5000);
+      }
+      const drafts = compose([
+        'run',
+        '--rm',
+        '-T',
+        '--entrypoint',
+        '/nodejs/bin/node',
+        'runner-cli',
+        '-e',
+        draftsScript,
+      ]);
+      const churchtools = reportOf('churchtools');
+      const model = reportOf('model');
+      const found = judgeRunner({
+        healthy: stateOf('runner') === 'running healthy',
+        runOnce,
+        pageLists:
+          churchtools?.calls.filter(
+            (call) => call.method === 'GET' && call.path === '/api/wiki/pages',
+          ).length ?? 0,
+        modelCalls:
+          model?.calls.filter((call) => call.method === 'POST').length ?? 0,
+        drafts: Number(drafts.stdout.trim()) || 0,
+        tunnels: tunnelsOf(compose(['logs', '--no-color', 'egress']).stdout),
+        targets,
+      });
+      failures.push(...found);
+      if (found.length > 0 && runOnce.at(-1) !== 0) {
+        failures.push(`Letzte Zeilen des Laufs: ${last}`);
+      }
+    },
+  );
+
+const auditLines = (failures: string[]): number | undefined => {
+  const verified = compose(['run', '--rm', '-T', 'cli', 'audit', 'verify']);
+  if (verified.status !== 0) {
+    failures.push(
+      `audit verify endete mit ${String(verified.status)}: ${tail(verified)}`,
+    );
+  }
+  return auditLinesOf(`${verified.stdout}${verified.stderr}`);
+};
+
+const proveAudit = (): Promise<boolean> =>
+  proof(
+    'Audit: Zeilen vor docker compose up --force-recreate, ebenso viele danach, eine mehr nach einem Fehlversuch',
+    async (failures) => {
+      const before = auditLines(failures);
+      const recreated = compose(['up', '--detach', '--force-recreate']);
+      if (recreated.status !== 0) {
+        failures.push(
+          `docker compose up --force-recreate endete mit ${String(recreated.status)}: ${tail(recreated)}`,
+        );
+        return;
+      }
+      failures.push(...(await waitForBundle(180)));
+      await waitForCaddy();
+      const kept = auditLines(failures);
+      const refused = await mcp(initialize, `ecclium_${secret()}`);
+      if (refused.status !== 401) {
+        failures.push(
+          `Ein Fehlversuch nach dem Neuaufbau bekam ${String(refused.status)} statt 401.`,
+        );
+      }
+      // The line of the refusal may follow the answer by a moment.
+      await sleep(1000);
+      const after = auditLines(failures);
+      say(
+        `       Zeilen des Audits: ${String(before)}, nach dem Neuaufbau ${String(kept)}, danach ${String(after)}`,
+      );
+      failures.push(...judgeAudit(before, kept, after));
+    },
+  );
+
+// --- Run ------------------------------------------------------------------------
+
+const cleanup = (): void => {
+  if (paths.override !== '') {
+    compose(
+      ['down', '--volumes', '--remove-orphans', '--timeout', '30'],
+      ['tls', 'cli', 'setup'],
+    );
+  }
+  if (paths.work !== '') {
+    // Back to the user of the job, so that it can remove the folder.
+    docker([
+      'run',
+      '--rm',
+      '--network',
+      'none',
+      '--cap-drop',
+      'ALL',
+      '--cap-add',
+      'CHOWN',
+      '--cap-add',
+      'DAC_READ_SEARCH',
+      '--volume',
+      `${paths.work}:/v`,
+      nodeImage,
+      'chown',
+      '-R',
+      `${String(process.getuid?.() ?? 0)}:${String(process.getgid?.() ?? 0)}`,
+      '/v',
+    ]);
+    rmSync(paths.work, { recursive: true, force: true });
+  }
+  for (const [name, id] of previousLocal) {
+    if (id === undefined) docker(['image', 'rm', name]);
+    else docker(['tag', id, name]);
+  }
+  const left = [
+    docker(['ps', '--all', '--quiet', '--filter', `name=${project}`]).stdout,
+    docker(['volume', 'ls', '--quiet', '--filter', `name=${project}`]).stdout,
+    docker(['network', 'ls', '--quiet', '--filter', `name=${project}`]).stdout,
+  ]
+    .join('')
+    .trim();
+  const failures: string[] = [];
+  if (left !== '') {
+    failures.push('Container, Volumes oder Netze des Laufs sind geblieben.');
+  }
+  for (const [name, id] of previousLocal) {
+    if (imageId(name) !== id) {
+      failures.push(`${name} ist nicht wie vor dem Lauf.`);
+    }
+  }
+  if (failures.length > 0) proofs.push({ name: 'Abbau', failures });
+};
+
+const main = async (): Promise<number> => {
+  if (process.platform !== 'linux') {
+    say(
+      'selfhost:check prüft Besitzer und Rechte eingebundener Dateien, wie nur Linux sie zeigt. Führen Sie es unter Linux aus, etwa in einer virtuellen Maschine.',
+    );
+    return 1;
+  }
+  for (const image of Object.values(imageNames)) {
+    if (imageId(image) === undefined) {
+      say(`${image} fehlt. Führen Sie zuerst «pnpm run image:build» aus.`);
+      return 1;
+    }
+  }
+  try {
+    readFileSync(join(builtContext, 'SHA256SUMS'));
+  } catch {
+    say(
+      'dist/image/SHA256SUMS fehlt. Führen Sie zuerst «pnpm run image:build» aus.',
+    );
+    return 1;
+  }
+  if (caddyImage === undefined) {
+    say('Die Compose-Datei des Bundles nennt kein Image von Caddy mit Digest.');
+    return 1;
+  }
+  say(
+    `Docker ${docker(['version', '--format', '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}']).stdout.trim()}, Compose ${docker(['compose', 'version', '--short']).stdout.trim()}`,
+  );
+  for (const name of Object.values(localImages)) {
+    previousLocal.set(name, imageId(name));
+  }
+  const started = Date.now();
+  paths.work = mkdtempSync(
+    join(process.env['RUNNER_TEMP'] ?? tmpdir(), 'ecclium-selfhost-'),
+  );
+  try {
+    for (const image of [nodeImage, squidImage, caddyImage]) await pull(image);
+    layOut();
+    // Each of these builds on the one before.
+    for (const step of [proveContext, proveHandOver, proveStart]) {
+      if (!(await step())) throw new Stop();
+    }
+    await proveProxy();
+    await proveReach();
+    await proveForgedAddresses();
+    await proveRunner();
+    await proveAudit();
+  } catch (error) {
+    if (!(error instanceof Stop)) {
+      const message = error instanceof Error ? error.message : String(error);
+      proofs.push({ name: 'Ablauf', failures: [message] });
+      say(`FEHLER ${message}`);
+    }
+  } finally {
+    cleanup();
+  }
+  const failed = proofs.filter((item) => item.failures.length > 0);
+  say(
+    failed.length === 0
+      ? `Das Bundle von Ecclium ${version} besteht alle ${String(proofs.length)} Proben hinter dem Proxy, in ${String(Math.round((Date.now() - started) / 1000))} s.`
+      : `${String(failed.length)} von ${String(proofs.length)} Proben des Bundles scheiterten.`,
+  );
+  for (const item of failed) {
+    if (item.name === 'Abbau') say(`FEHLER Abbau: ${item.failures.join(' ')}`);
+  }
+  return failed.length === 0 ? 0 : 1;
+};
+
+if (import.meta.main) process.exitCode = await main();
