@@ -52,12 +52,12 @@ pnpm run image:scan
 
 Blockierend ist ein hoher oder kritischer Befund, für den Grype einen Fix kennt oder keinen Zustand nennt, solange keine gültige Ausnahme ihn deckt. Hohe und kritische Befunde ohne Fix nennt der Scan unter «Ohne Fix, nicht blockierend», weniger schwere zählt er nur. Er prüft zudem, dass Grype keinen Befund selbst ausgeblendet hat, und für die eigenen Images, dass Grype Debian 13, Node.js in der Version der Laufzeit und die Pakete von Ecclium gesehen hat. Ein Scan, der nichts sah, besteht so nie.
 
-| Code | Bedeutung                                                                                                                                                            |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Jedes Image besteht.                                                                                                                                                 |
-| 1    | Ein Image hat einen blockierenden Befund, auch wegen einer abgelaufenen Ausnahme, oder Grype sah nicht, was er sehen muss, oder Aufruf oder Dockerfile passen nicht. |
-| 69   | Der Scan konnte nicht laufen: Grype fehlt oder hat eine andere Version, Docker oder die Datenbank ist nicht zu haben.                                                |
-| 78   | Die Datei der Ausnahmen ist ungültig.                                                                                                                                |
+| Code | Bedeutung                                                                                                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Jedes Image besteht.                                                                                                                                                            |
+| 1    | Ein Image hat einen blockierenden Befund, auch wegen einer abgelaufenen Ausnahme, oder Grype sah nicht, was er sehen muss, oder Aufruf oder Dockerfile passen nicht.            |
+| 69   | Der Scan konnte nicht laufen: Grype fehlt oder hat eine andere Version, Docker oder die Datenbank ist nicht zu haben, oder Grype schreibt einen Wert, den der Scan nicht kennt. |
+| 78   | Die Datei der Ausnahmen ist ungültig.                                                                                                                                           |
 
 Was der Scan nicht sieht:
 
@@ -72,11 +72,13 @@ Ein neuer Befund in der Datenbank von Grype lässt die Jobs der Images in jedem 
 2. Gibt es noch keines, tragen Sie eine Ausnahme in `deploy/images/scan-exceptions.json` ein, wie unten beschrieben.
 3. Kommt der Fix mit einem neuen Digest, entfernen Sie die Ausnahme. Deckt eine Ausnahme in keinem der eigenen Images einen Befund mehr, nennt der Scan sie mit «Hinweis», ohne zu scheitern.
 
-Meldet der Scan, Grype habe Befunde selbst ausgeblendet, hat eine Regel in Grype selbst oder in `deploy/images/grype.yaml` gegriffen. Ausnahmen gehören nur in die Datei der Ausnahmen.
+Meldet der Scan, Grype habe Befunde selbst ausgeblendet, hat eine Regel in Grype selbst oder in `deploy/images/grype.yaml` gegriffen. Ausnahmen gehören nur in die Datei der Ausnahmen. Was die Matcher von Grype verwerfen, etwa weil Debian ein Paket als nicht betroffen führt, ist kein Befund und erscheint nicht.
+
+Nennt der Scan eine Schwere oder einen Zustand des Fixes, die er nicht kennt, hat eine neue Version von Grype ihre Werte geändert. Der Scan endet dann mit 69, bis `scripts/image/scan-verdict.mts` die neuen Werte kennt.
 
 ### Ausnahmen
 
-Eine Ausnahme ist für einen Fix gedacht, den es gibt, den aber noch kein Basis-Image trägt. Sie deckt genau die genannten Befunde in genau der installierten Version eines Pakets und gilt bis und mit ihrem Ende:
+Eine Ausnahme ist für einen Fix gedacht, den es gibt, den aber noch kein Basis-Image trägt. Sie deckt genau die genannten Befunde in genau der installierten Version eines Pakets und gilt von ihrem Beginn bis und mit ihrem Ende:
 
 ```json
 {
@@ -97,7 +99,7 @@ Eine Ausnahme ist für einen Fix gedacht, den es gibt, den aber noch kein Basis-
 - `vulnerabilities`: die Kennungen der Befunde, als CVE oder GHSA, ohne Doppel.
 - `package` und `version`: Name und installierte Version, wie der Scan sie nennt.
 - `reason`: warum es noch keinen Fix im Image gibt, auf Englisch, mindestens 40 Zeichen auf einer Zeile.
-- `since` und `until`: Beginn und Ende als Datum, höchstens 31 Tage auseinander. Am Tag nach dem Ende deckt die Ausnahme nichts mehr, und der Scan nennt sie als abgelaufen.
+- `since` und `until`: Beginn und Ende als Datum in UTC, höchstens 31 Tage auseinander. Vor ihrem Beginn und ab dem Tag nach ihrem Ende deckt die Ausnahme nichts, und der Scan nennt sie mit «Gilt erst ab» oder als abgelaufen.
 
 Mit einer neuen Version des Pakets deckt die Ausnahme nichts mehr, auch wenn der Befund bleibt. Eine falsche Datei lehnt der Scan mit 78 ab und nennt jeden Fehler.
 
