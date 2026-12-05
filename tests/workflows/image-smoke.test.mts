@@ -8,8 +8,9 @@ import { jobsOf, runValues } from '../support/workflows.mts';
 // each builds the product, packs it, builds both images from the tarballs
 // and proves them in Docker, outside the network namespace of the checks
 // (ADR 0052). These tests read the workflow as text: each job only reads,
-// has no secret and no cache, always runs on its architecture, and runs
-// the steps in order, so that a failed proof fails the job.
+// has no secret and no cache, always runs on its architecture, waits for
+// no other job, skips no step, and runs the steps in order, so that a
+// failed proof fails the job.
 
 const ci = readFileSync(
   new URL('../../.github/workflows/ci.yml', import.meta.url),
@@ -42,9 +43,21 @@ export function imageSmokeViolations(
   if (permissions?.trim() !== 'contents: read') {
     found.push('Der Job darf mehr als lesen.');
   }
-  if (!/^ {4}timeout-minutes: \d+$/m.test(job))
-    found.push('Der Job hat keine Frist.');
-  if (/^ {4}if:/m.test(job)) found.push('Der Job hat eine Bedingung.');
+  const minutes = /^ {4}timeout-minutes: (\d+)$/m.exec(job)?.[1];
+  if (minutes === undefined || Number(minutes) > 30) {
+    found.push('Der Job hat keine Frist von höchstens 30 Minuten.');
+  }
+  // A condition on the job or on a step would skip the proof and leave
+  // the job green; so would a job it waits for and that fails.
+  if (/^\s+(?:- )?if:/m.test(job)) {
+    found.push('Der Job oder ein Schritt hat eine Bedingung.');
+  }
+  if (/^\s+needs:/m.test(job)) found.push('Der Job wartet auf einen anderen.');
+  if (/^\s+(?:- )?(?:working-directory|shell):/m.test(job)) {
+    found.push(
+      'Ein Schritt läuft in einem anderen Ordner oder einer anderen Shell.',
+    );
+  }
   if (/continue-on-error/.test(job)) found.push('Ein Fehler wird übergangen.');
   if (/\bsecrets\./.test(job)) found.push('Der Job nutzt ein Geheimnis.');
   if (!/persist-credentials: false/.test(job))
@@ -130,6 +143,74 @@ describe.each(Object.keys(runners) as ImageJob[])('the job %s', (name) => {
     [
       'a cache of mise',
       ci.replace(job, job.replace('cache: false', 'cache: true')),
+    ],
+    [
+      'a right beside reading',
+      ci.replace(
+        job,
+        job.replace('contents: read', 'contents: read\n      id-token: write'),
+      ),
+    ],
+    [
+      'a limit of time too long',
+      ci.replace(
+        job,
+        job.replace(/^ {4}timeout-minutes: \d+$/m, '    timeout-minutes: 999'),
+      ),
+    ],
+    [
+      'a token kept by checkout',
+      ci.replace(
+        job,
+        job.replace('persist-credentials: false', 'fetch-depth: 1'),
+      ),
+    ],
+    [
+      'a condition on the step of the smoke test',
+      ci.replace(
+        job,
+        job.replace(
+          '        run: pnpm run image:smoke',
+          '        if: false\n        run: pnpm run image:smoke',
+        ),
+      ),
+    ],
+    [
+      'a job it waits for',
+      ci.replace(
+        job,
+        job.replace('    runs-on:', '    needs: check\n    runs-on:'),
+      ),
+    ],
+    [
+      'another folder for a step',
+      ci.replace(
+        job,
+        job.replace(
+          '        run: pnpm run image:smoke',
+          '        working-directory: docs\n        run: pnpm run image:smoke',
+        ),
+      ),
+    ],
+    [
+      'the smoke test before the build of the images',
+      ci.replace(
+        job,
+        job
+          .replace('run: pnpm run image:build', 'run: SWAP')
+          .replace('run: pnpm run image:smoke', 'run: pnpm run image:build')
+          .replace('run: SWAP', 'run: pnpm run image:smoke'),
+      ),
+    ],
+    [
+      'no check for changed files at the end',
+      ci.replace(
+        job,
+        job.replace(
+          /\n {6}- name: Check that the smoke test changed no tracked file\n {8}run: git diff --exit-code\n/,
+          '\n',
+        ),
+      ),
     ],
     [
       'a secret',
