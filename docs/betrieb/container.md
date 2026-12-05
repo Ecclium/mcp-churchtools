@@ -48,16 +48,16 @@ pnpm run image:scan
 - Grype kommt über mise in der Version, die `mise.toml` festlegt. Eine andere Version lehnt der Scan ab.
 - Der Scan speichert jedes Image mit `docker image save` als Archiv und gibt Grype das Archiv. So braucht Grype keinen Zugang zu Docker selbst.
 - Grype nimmt nur `deploy/images/grype.yaml`, keine Variable `GRYPE_` aus Ihrer Umgebung. Seine Datenbank lädt er aus dem Netz und fragt bei jedem Lauf nach einer neueren. Ist sie älter als fünf Tage, scheitert der Scan.
-- `pnpm run image:scan -- --image <Image>` scannt ein anderes Image nach denselben Regeln, etwa ein neues Basis-Image vor dem Wechsel.
+- `pnpm run image:scan -- --image <Image>` scannt ein anderes Image nach denselben Regeln für Befunde und Ausnahmen, etwa ein neues Basis-Image vor dem Wechsel. Was Grype in den eigenen Images sehen muss, und der Hinweis auf eine Ausnahme ohne Befund gelten dann nicht.
 
 Blockierend ist ein hoher oder kritischer Befund, für den Grype einen Fix kennt oder keinen Zustand nennt, solange keine gültige Ausnahme ihn deckt. Hohe und kritische Befunde ohne Fix nennt der Scan unter «Ohne Fix, nicht blockierend», weniger schwere zählt er nur. Er prüft zudem, dass Grype keinen Befund selbst ausgeblendet hat, und für die eigenen Images, dass Grype Debian 13, Node.js in der Version der Laufzeit und die Pakete von Ecclium gesehen hat. Ein Scan, der nichts sah, besteht so nie.
 
-| Code | Bedeutung                                                                                                             |
-| ---- | --------------------------------------------------------------------------------------------------------------------- |
-| 0    | Jedes Image besteht.                                                                                                  |
-| 1    | Ein Image hat einen blockierenden Befund oder eine abgelaufene Ausnahme, oder Grype sah nicht, was er sehen muss.     |
-| 69   | Der Scan konnte nicht laufen: Grype fehlt oder hat eine andere Version, Docker oder die Datenbank ist nicht zu haben. |
-| 78   | Die Datei der Ausnahmen ist ungültig.                                                                                 |
+| Code | Bedeutung                                                                                                                                                            |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Jedes Image besteht.                                                                                                                                                 |
+| 1    | Ein Image hat einen blockierenden Befund, auch wegen einer abgelaufenen Ausnahme, oder Grype sah nicht, was er sehen muss, oder Aufruf oder Dockerfile passen nicht. |
+| 69   | Der Scan konnte nicht laufen: Grype fehlt oder hat eine andere Version, Docker oder die Datenbank ist nicht zu haben.                                                |
+| 78   | Die Datei der Ausnahmen ist ungültig.                                                                                                                                |
 
 Was der Scan nicht sieht:
 
@@ -70,7 +70,7 @@ Ein neuer Befund in der Datenbank von Grype lässt die Jobs der Images in jedem 
 
 1. Gibt es ein Basis-Image mit dem Fix, nehmen Sie seinen Digest. Meist hat Renovate ihn schon vorgeschlagen.
 2. Gibt es noch keines, tragen Sie eine Ausnahme in `deploy/images/scan-exceptions.json` ein, wie unten beschrieben.
-3. Kommt der Fix mit einem neuen Digest, entfernen Sie die Ausnahme. Deckt eine Ausnahme keinen Befund mehr, nennt der Scan sie mit «Hinweis».
+3. Kommt der Fix mit einem neuen Digest, entfernen Sie die Ausnahme. Deckt eine Ausnahme in keinem der eigenen Images einen Befund mehr, nennt der Scan sie mit «Hinweis», ohne zu scheitern.
 
 Meldet der Scan, Grype habe Befunde selbst ausgeblendet, hat eine Regel in Grype selbst oder in `deploy/images/grype.yaml` gegriffen. Ausnahmen gehören nur in die Datei der Ausnahmen.
 
