@@ -2,7 +2,7 @@
 
 **In Entwicklung.** Es gibt noch keine veröffentlichte Version. Diese Seite beschreibt, wie Sie Ecclium aus dem Quellcode als Server über HTTP starten und Claude Code mit einem Bearer-Token anbinden. Über HTTP läuft der Server als eigener, langlebiger Prozess, und Clients verbinden sich mit ihm über eine Adresse wie `http://127.0.0.1:8765/mcp`.
 
-Ohne weitere Angaben liest der Server über HTTP nur. Wie er schreibt, steht unter «Schreiben über HTTP». Neben den Bearer-Tokens nimmt er im OAuth-Modus auch JWT eines Anmeldediensts an, den Sie betreiben (siehe «OAuth-Modus»). Ein Image, eine Vorlage für Docker Compose und den Weg über einen Reverse-Proxy bringen spätere Schritte dieser Phase.
+Ohne weitere Angaben liest der Server über HTTP nur. Wie er schreibt, steht unter «Schreiben über HTTP». Neben den Bearer-Tokens nimmt er im OAuth-Modus auch JWT eines Anmeldediensts an, den Sie betreiben (siehe «OAuth-Modus»). Das Image des Servers beschreibt [Container-Images](container.md). Eine Vorlage für Docker Compose und den Weg über einen Reverse-Proxy bringen spätere Schritte dieser Phase.
 
 Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.
 
@@ -143,6 +143,8 @@ Zwei Pfade antworten auf dem Port für MCP ohne Anmeldung, aber erst nach der Pr
 
 - `/healthz` antwortet mit 200 und `ok`, solange der Prozess Anfragen annimmt. Er fragt nichts, auch ChurchTools nicht.
 - `/readyz` antwortet mit 200 und `ready`, wenn ChurchTools für das Konto des Servers antwortet, sonst mit 503 und `not ready`. Der Server fragt dafür höchstens einmal je Minute `GET /api/whoami`, über dieselbe Drosselung wie jeder Aufruf eines Tools. Alle Anfragen dieser Minute erhalten dieselbe Antwort, auch eine 503. Antwortet ChurchTools nicht innerhalb von zehn Sekunden oder hat die Drosselung keinen Platz frei, gilt der Server als nicht bereit. Vor der ersten Anfrage an `/readyz` fragt der Server ChurchTools nichts.
+
+Im Image fragt der Healthcheck von Docker `/healthz` mit `ecclium health http` ab, im selben Container und ohne Token ([Container-Images](container.md#healthcheck)).
 
 Die Frage von `/readyz` schreibt keine Zeile ins Audit: Sie ist kein Aufruf eines Tools und gibt vom Konto nichts weiter ([Datenschutz](../privacy.md)). Ein Wechsel zwischen bereit und nicht bereit steht im Log als `http_ready` oder `http_not_ready`; den Grund nennen die Zeilen des Clients davor ([Logzeilen](../log-events.md)).
 

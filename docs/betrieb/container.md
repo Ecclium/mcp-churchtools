@@ -1,0 +1,124 @@
+# Container-Images
+
+**In Entwicklung.** Es gibt noch keine veröffentlichten Images. Diese Seite beschreibt, wie Sie die beiden Images von Ecclium aus dem Quellcode bauen, wie sie aufgebaut sind, wie Sie einen Container starten und wie Docker prüft, ob er gesund ist. Ein Bundle für das Self-Hosting mit einer Vorlage für Docker Compose und den Weg über einen Reverse-Proxy bringen spätere Schritte dieser Phase.
+
+Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.
+
+## Zwei Images
+
+| Image                                | Startet                                                         | Healthcheck             | Port   |
+| ------------------------------------ | --------------------------------------------------------------- | ----------------------- | ------ |
+| `ecclium-mcp-churchtools-server:dev` | `ecclium serve-http`, den Server über HTTP ([HTTP](http.md))    | `ecclium health http`   | 8765   |
+| `ecclium-mcp-churchtools-runner:dev` | `ecclium runner`, den Daemon der Routinen ([Runner](runner.md)) | `ecclium health runner` | keiner |
+
+Beide entstehen aus `deploy/images/Dockerfile` und haben dieselben Schichten. Sie unterscheiden sich nur im Befehl, im Healthcheck, im Port und darin, dass das Image des Runners `ECCLIUM_RUNNER_METRICS_FILE` auf `/data/metrics/runner.prom` voreinstellt ([ADR 0004](../adr/0004-getrennte-images.md), [ADR 0038](../adr/0038-container-images.md)).
+
+- Die Laufzeit ist das distroless Image mit Node.js 26 auf Debian 13, ohne Shell und ohne Paketverwaltung. Der Prozess läuft als Benutzer 65532.
+- Ecclium liegt unter `/app`. Alles dort gehört root, und nur root darf es schreiben. Der Prozess kann es nur lesen.
+- Im Entrypoint stehen Node.js und der Einstieg von Ecclium, im Befehl nur der Unterbefehl. Hängen Sie einen anderen Unterbefehl an den Namen des Images, etwa `queue list`, startet er dasselbe Node.js mit demselben Einstieg.
+- An arm64 gemessen nennt Docker für jedes Image 277 MB. Ecclium selbst trägt 17,5 MB bei, der Rest ist Node.js mit den Bibliotheken von Debian. Weil beide Images dieselben Schichten haben, belegen sie zusammen kaum mehr Platz als eines.
+
+## Bauen
+
+Sie brauchen einen Checkout wie unter «Bauen» in [Betrieb über stdio](stdio.md) und Docker mit BuildKit, etwa Docker Engine 25 oder neuer. Im Checkout:
+
+```sh
+pnpm run build
+pnpm run product:pack
+pnpm run image:build
+```
+
+- `pnpm run product:pack` packt das Produkt und die Schnittstelle für Erweiterungen als zwei geprüfte Tarballs in `dist/pack/` ([ADR 0075](../adr/0075-produktpaket.md)).
+- `pnpm run image:build` legt in `dist/image/` die beiden Tarballs, eine `package.json` und eine erzeugte `package-lock.json` ab und baut daraus beide Images für die Architektur Ihres Docker. Die Sperrdatei nennt die Tarballs mit ihrer Prüfsumme und `zod` in der Version und mit der Prüfsumme, die der Kern festlegt. `npm ci` prüft beim Bau jede dieser Prüfsummen und führt kein Skript eines Pakets aus. Nennt ein Tarball ein anderes `zod` als der Kern, bricht der Bau ab.
+- `pnpm run image:build -- --context-only` legt nur `dist/image/` an und braucht kein Docker.
+- Die Images bleiben auf Ihrem Rechner. Ihre Namen nennen keine Registry, und veröffentlicht wird nichts.
+- Die Basis-Images und das Frontend von BuildKit sind per Digest festgelegt. Eine Korrektur in Node.js oder Debian kommt deshalb erst mit einem neuen Digest im Dockerfile.
+
+`pnpm run image:smoke` prüft beide Images danach in Docker, gegen Stellvertreter für ChurchTools und ein Modell und ohne Verbindung nach aussen. In CI läuft dieselbe Prüfung auf amd64 und arm64.
+
+## Container starten
+
+Starten Sie jeden Container der Images so wie der Smoke-Test:
+
+| Flag                                    | Wirkung                                                                                                    |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `--read-only`                           | Das Dateisystem des Containers ist nur lesbar.                                                             |
+| `--tmpfs /tmp`                          | `/tmp` liegt im Speicher und ist schreibbar.                                                               |
+| `--cap-drop ALL`                        | Der Prozess hat keine Capabilities.                                                                        |
+| `--security-opt no-new-privileges:true` | Kein Programm im Container gewinnt Rechte dazu.                                                            |
+| `--init`                                | Ein init gibt die Signale weiter (siehe «Benutzer und Rechte» in [Runner](runner.md#benutzer-und-rechte)). |
+| `--pids-limit 32` und `--memory 256m`   | Grenzen für Prozesse und Speicher (siehe «Grenzen» in [Runner](runner.md#grenzen)).                        |
+
+Im Smoke-Test am 05.12.2026 brauchten Server und Daemon samt Healthcheck an arm64 höchstens 92,2 MiB und 16 Prozesse.
+
+Ein neues Volume von Docker gehört root. Übergeben Sie es vor dem ersten Start dem Benutzer 65532, wie unter «Benutzer und Rechte» in [Runner](runner.md#benutzer-und-rechte) beschrieben. Die Images selbst haben dafür keine Shell.
+
+### Ohne Permission Model
+
+Die Images starten Node.js ohne sein Permission Model (`--permission`). Unter diesem Modell lehnt Node.js 26 `fsync` auf jeder Datei ab, gleich welche Ordner es freigibt, und Ecclium sichert die Datei der Bearer-Tokens, die Audit-Dateien und seinen Zustand mit `fsync` auf dem Datenträger ab ([ADR 0038](../adr/0038-container-images.md)). Den Prozess begrenzt stattdessen der Container: der Benutzer 65532, Programmdateien, die er nicht schreiben kann, keine Shell und die Flags oben.
+
+Ohne diese Flags hat der Prozess alle Rechte des Benutzers 65532 im Container. Ohne `--read-only` schreibt er etwa in `/tmp` und in sein Home in der obersten Schicht. `/app` bleibt in jedem Fall geschützt.
+
+### Server
+
+Im Container muss `ECCLIUM_HTTP_ADDRESS` `0.0.0.0` oder `::` sein. Die Voreinstellung `127.0.0.1` ist nur im Container selbst erreichbar. Ausserhalb von Loopback verlangt der Server `ECCLIUM_ALLOWED_HOSTS` ([HTTP](http.md)).
+
+Die Datei der Bearer-Tokens legen Sie mit dem Image selbst an, dann gehört sie dem Benutzer 65532. Das neue Token geht allein auf stdout, hier direkt in eine Datei, die nur Ihr Benutzer lesen kann:
+
+```sh
+(umask 077 && docker run --rm --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  -v ecclium-server-config:/config \
+  -e ECCLIUM_HTTP_TOKENS_FILE=/config/http-tokens.yaml \
+  ecclium-mcp-churchtools-server:dev token create claude-code-buero \
+  > /pfad/zum/client-token)
+```
+
+Danach starten Sie den Server, hier nur für Clients auf demselben Rechner:
+
+```sh
+docker run -d --name ecclium-server \
+  --read-only --tmpfs /tmp --cap-drop ALL \
+  --security-opt no-new-privileges:true --init \
+  --pids-limit 32 --memory 256m \
+  -p 127.0.0.1:8765:8765 \
+  -v /pfad/zu/secrets:/run/secrets:ro \
+  -v ecclium-server-config:/config:ro \
+  -v ecclium-server-data:/data \
+  -e ECCLIUM_CHURCHTOOLS_URL=https://example.church.tools \
+  -e ECCLIUM_CHURCHTOOLS_TOKEN_FILE=/run/secrets/ct_token_server \
+  -e ECCLIUM_TIME_ZONE=Europe/Zurich \
+  -e ECCLIUM_STATE_DIR=/data \
+  -e ECCLIUM_HTTP_TOKENS_FILE=/config/http-tokens.yaml \
+  -e ECCLIUM_HTTP_ADDRESS=0.0.0.0 \
+  -e ECCLIUM_ALLOWED_HOSTS=127.0.0.1:8765 \
+  ecclium-mcp-churchtools-server:dev
+```
+
+Clients verbinden sich dann mit `http://127.0.0.1:8765/mcp`. Ohne `ECCLIUM_TOOLSETS` listet der Server nur `ct_whoami` ([Konfiguration](../configuration.md)).
+
+### Runner
+
+Pfade, Variablen, Rechte und Grenzen des Runners beschreibt «Container» in [Runner](runner.md#container). Das Image setzt `ECCLIUM_RUNNER_METRICS_FILE` schon auf `/data/metrics/runner.prom`, den Wert der Tabelle dort.
+
+## Healthcheck
+
+Jedes Image ruft für seinen Healthcheck `ecclium health` auf, ohne Shell und mit demselben Node.js und Einstieg wie der Entrypoint. Der Befehl braucht weder ChurchTools noch ein Token, schreibt nichts und nennt in seiner Ausgabe keinen Pfad und keinen Host. Docker zeigt die Ausgabe der letzten Prüfungen mit `docker inspect`.
+
+| Code | Bedeutung                                                                                                                     |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 0    | gesund                                                                                                                        |
+| 69   | nicht gesund, der Satz in der Ausgabe nennt den Grund                                                                         |
+| 78   | Die Konfiguration ist ungültig. Mit ihr startet auch der Server oder der Runner nicht; prüfen Sie mit `ecclium config check`. |
+
+Docker zählt jeden Code ausser 0 als gescheiterte Prüfung. Ein anderer Code, etwa 1, heisst, dass Node.js selbst abgebrochen ist.
+
+- **`ecclium health http`** fragt den Server im selben Container einmal nach `/healthz`: an `127.0.0.1`, wenn `ECCLIUM_HTTP_ADDRESS` `0.0.0.0` oder `::` ist, sonst an diese Adresse, am Port aus `ECCLIUM_HTTP_PORT` und mit dem ersten Eintrag aus `ECCLIUM_ALLOWED_HOSTS` als `Host`. Er geht ohne Proxy, ohne TLS und ohne Token und wartet höchstens eine Sekunde auf die Verbindung und anderthalb auf die Antwort. Gesund ist der Server bei 200.
+- **`ecclium health runner`** liest die Metrikdatei aus `ECCLIUM_RUNNER_METRICS_FILE`. Gesund ist der Daemon, solange er sie vor höchstens 20 Minuten plus 30 Minuten je Routine in der Datei geschrieben hat. Er schreibt sie bei seinem Start und nach jedem Durchgang, und er schaut mindestens alle 15 Minuten nach seinen Routinen ([Runner](runner.md#metrikdatei)).
+
+| Image  | Intervall   | Frist      | Anlauf                               | Versuche |
+| ------ | ----------- | ---------- | ------------------------------------ | -------- |
+| Server | 30 Sekunden | 5 Sekunden | 30 Sekunden, alle 2 Sekunden geprüft | 3        |
+| Runner | 60 Sekunden | 5 Sekunden | 60 Sekunden, alle 5 Sekunden geprüft | 3        |
+
+Den Abstand der Prüfungen im Anlauf kennt Docker Engine ab Version 25. Docker selbst startet einen ungesunden Container nicht neu. Das tut erst ein Werkzeug wie autoheal oder ein Orchestrator, der den Zustand liest.

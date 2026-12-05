@@ -113,7 +113,7 @@ Was der Runner zu jeder Routine tut, steht ausserdem auf Deutsch auf stderr, zwi
 
 ## Metrikdatei
 
-Mit `ECCLIUM_RUNNER_METRICS_FILE` schreibt der Runner eine Metrikdatei im Textformat von Prometheus, der Daemon nach jedem Durchgang, `run-once` nach jedem Aufruf ausser einer Vorschau. Die Datei enthält keine Personendaten:
+Mit `ECCLIUM_RUNNER_METRICS_FILE` schreibt der Runner eine Metrikdatei im Textformat von Prometheus, der Daemon bei seinem Start und nach jedem Durchgang, `run-once` nach jedem Aufruf ausser einer Vorschau. Die Datei enthält keine Personendaten:
 
 ```text
 ecclium_runner_next_run_timestamp_seconds{routine="dienstplan-report"} 1794805200
@@ -259,7 +259,7 @@ Liest eine Routine viel, etwa die Einteilungen vieler Events, kann ihr Lauf mehr
 
 - Den Daemon startet der Aufseher nach 75, 69 und 70 neu. Erst ein Neustart hebt die Sperre des Schreibens nach einer Zeile des Audits, die ihre Datei nicht erreichte. 69 heisst, dass der Proxy beim Start keinen Tunnel gab, etwa weil er noch nicht bereit war. Nach 78 und 64 hilft ein Neustart nicht: Der Grund steht im Log, und der Ping bleibt aus. Docker Compose unterscheidet die Codes nicht: Mit `restart: on-failure` oder `unless-stopped` startet der Daemon auch nach 78 und 64 wieder und endet erneut, bis Sie den Grund beheben.
 - `ecclium run-once --due` ruft der Aufseher zu seiner Zeit einfach wieder auf, etwa alle 15 Minuten, auch nach 75. Nach 77 und 78 braucht es Sie.
-- Ob der Runner lebt, zeigen `next_run` in der Metrikdatei und der Ping an eine Überwachung. Einen Befehl für einen Healthcheck des Containers gibt es noch nicht; er kommt mit dem Image.
+- Ob der Runner lebt, zeigen `next_run` in der Metrikdatei und der Ping an eine Überwachung. Für den Healthcheck eines Containers prüft `ecclium health runner` das Alter der Metrikdatei: Gesund ist der Daemon, solange er sie vor höchstens 20 Minuten plus 30 Minuten je Routine in der Datei geschrieben hat. Er schaut mindestens alle 15 Minuten nach seinen Routinen, und ein Lauf dauert höchstens 30 Minuten. Das Image des Runners ruft den Befehl selbst auf ([Container-Images](container.md#healthcheck)).
 
 ### Befehle für Betreiber
 
