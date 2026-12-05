@@ -8,19 +8,26 @@
 // 1. The images: the same layers, user 65532, the entrypoint of the
 //    Dockerfile, a healthcheck that starts Node.js exactly as the
 //    entrypoint does, no shell, /app owned by root without write bits,
-//    Node.js 26, zod in the version of the core, and no warning of
-//    Node.js on stderr.
+//    Node.js 26, zod in the version of the core, the marker of the
+//    official image, and no warning of Node.js on stderr.
 // 2. The server, hardened as the runner container contract asks for the
 //    runner (ADR 0036): it becomes healthy, /healthz answers 200, a Host
 //    outside the list 403, initialize and tools/list with a token 200,
 //    tools/list without one 401; docker stop ends it with 143. Once bound
 //    to 0.0.0.0, once to ::, which the healthcheck asks on 127.0.0.1.
-// 3. The healthcheck fails with its own exit code: a container of either
+//    With the secrets as a platform mounts them, files of root that all
+//    may read, and ECCLIUM_SECRET_FILE_CHECK=relaxed, it starts, warns
+//    and answers a client with its token (ADR 0038).
+// 3. The check of the secret files: with the secrets of a platform the
+//    configuration passes only relaxed; strict, through a link, or with
+//    the marker of the image covered it ends with 78.
+// 4. The healthcheck fails with its own exit code: a container of either
 //    image without its process becomes unhealthy, and Docker saw 69.
-// 4. The runner against the stand-ins of the e2e job: a preview that
-//    writes nothing, a run by hand that writes once, and the daemon, which
+// 5. The runner against the stand-ins of the e2e job: a preview that
+//    writes nothing, a run by hand that writes once, the preview with the
+//    secrets of a platform, relaxed and strict, and the daemon, which
 //    becomes healthy and ends with 143 on docker stop.
-// 5. The peaks of memory and processes of the server and the daemon,
+// 6. The peaks of memory and processes of the server and the daemon,
 //    their healthchecks included, stay below the limits of the runner
 //    container contract.
 //
@@ -32,6 +39,7 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -275,6 +283,96 @@ const reportOf = (
 const callsOf = (report: MockReport | undefined, method: string): number =>
   report?.calls.filter((call) => call.method === method).length ?? -1;
 
+// The first line of the warning of the relaxed check (ADR 0038).
+const relaxedWarning = 'Die Prüfung der Dateien mit Geheimnissen ist gelockert';
+
+// The secrets as Docker or Kubernetes mount them: copies that belong to
+// root and that everybody in the container may read, the file of the
+// tokens for HTTP among them. Next to them a folder whose token file is a
+// link to such a copy. Made as root without network, with only the
+// capabilities to read the files of 65532 and to hand the copies to root.
+const platformSecrets = (work: string, config: string): void => {
+  for (const folder of ['platform', 'linked']) {
+    mkdirSync(join(work, folder));
+    chmodSync(join(work, folder), 0o777);
+  }
+  must(
+    docker([
+      'run',
+      '--rm',
+      '--network',
+      'none',
+      '--cap-drop',
+      'ALL',
+      '--cap-add',
+      'CHOWN',
+      '--cap-add',
+      'FOWNER',
+      '--cap-add',
+      'DAC_READ_SEARCH',
+      '-v',
+      `${join(work, 'secrets')}:/v/secrets:ro`,
+      '-v',
+      `${config}:/v/config:ro`,
+      '-v',
+      `${join(work, 'platform')}:/v/platform`,
+      '-v',
+      `${join(work, 'linked')}:/v/linked`,
+      nodeImage,
+      'sh',
+      '-c',
+      [
+        'cp /v/secrets/* /v/config/http-tokens.yaml /v/platform/',
+        'cp /v/secrets/ct_token_berichte /v/linked/',
+        'ln -s ct_token_berichte /v/linked/link',
+        'chown -hR 0:0 /v/platform /v/linked',
+        'chmod 444 /v/platform/* /v/linked/ct_token_berichte',
+        'chmod 755 /v/platform /v/linked',
+      ].join(' && '),
+    ]),
+    'Die Geheimnisse einer Plattform',
+  );
+};
+
+// Asks the server as a client in a container of its own: /healthz, a Host
+// outside the list, initialize and tools/list with and without the token.
+const askServer = (
+  client: string,
+  failures: string[],
+): ServerAnswers | undefined => {
+  const asked = docker([
+    'run',
+    '--rm',
+    '--network',
+    network,
+    '--read-only',
+    '--cap-drop',
+    'ALL',
+    '--security-opt',
+    'no-new-privileges:true',
+    '--user',
+    '1000:1000',
+    '-v',
+    `${join(repo, 'scripts/image-smoke')}:/smoke:ro`,
+    '-v',
+    `${client}:/client:ro`,
+    nodeImage,
+    'node',
+    '/smoke/client.mts',
+    `${serverHost}:${String(httpPort)}`,
+    `other.e2e.test:${String(httpPort)}`,
+    '/client/token',
+  ]);
+  try {
+    return JSON.parse(asked.stdout) as ServerAnswers;
+  } catch {
+    failures.push(
+      `Der Client gab kein Ergebnis (Exit ${String(asked.status)}): ${asked.stderr.trim().split('\n').slice(-2).join(' | ')}`,
+    );
+    return undefined;
+  }
+};
+
 // --- Proofs -----------------------------------------------------------------
 
 const proveImages = async (): Promise<void> => {
@@ -302,7 +400,7 @@ const proveImages = async (): Promise<void> => {
     },
   );
   await proof(
-    'Images: keine Shell, /app gehört root ohne Schreibrecht, Node.js 26, zod des Kerns, keine Warnung',
+    'Images: keine Shell, /app gehört root ohne Schreibrecht, Node.js 26, zod des Kerns, Marke des Images, keine Warnung',
     (failures) => {
       const shell = docker([
         'run',
@@ -425,37 +523,7 @@ const proveServer = async (work: string): Promise<void> => {
           );
           return;
         }
-        const asked = docker([
-          'run',
-          '--rm',
-          '--network',
-          network,
-          '--read-only',
-          '--cap-drop',
-          'ALL',
-          '--security-opt',
-          'no-new-privileges:true',
-          '--user',
-          '1000:1000',
-          '-v',
-          `${join(repo, 'scripts/image-smoke')}:/smoke:ro`,
-          '-v',
-          `${client}:/client:ro`,
-          nodeImage,
-          'node',
-          '/smoke/client.mts',
-          `${serverHost}:${String(httpPort)}`,
-          `other.e2e.test:${String(httpPort)}`,
-          '/client/token',
-        ]);
-        let answers: ServerAnswers | undefined;
-        try {
-          answers = JSON.parse(asked.stdout) as ServerAnswers;
-        } catch {
-          failures.push(
-            `Der Client gab kein Ergebnis (Exit ${String(asked.status)}): ${asked.stderr.trim().split('\n').slice(-2).join(' | ')}`,
-          );
-        }
+        const answers = askServer(client, failures);
         if (answers !== undefined) {
           failures.push(...judgeServerAnswers(answers));
           // Without ECCLIUM_TOOLSETS only the toolset base is on, with
@@ -475,6 +543,149 @@ const proveServer = async (work: string): Promise<void> => {
       },
     );
   }
+
+  platformSecrets(work, config);
+  await proof(
+    'Server mit Geheimnissen einer Plattform: gelockert gesund, Warnung beim Start, tools/list mit Token, Ende mit 143',
+    async (failures) => {
+      const name = start(`${prefix}-server-relaxed`, [
+        ...hardened,
+        '--network',
+        network,
+        '--network-alias',
+        serverHost,
+        '-v',
+        `${join(work, 'platform')}:/run/secrets:ro`,
+        '-v',
+        `${data}:/data`,
+        '-v',
+        `${join(work, 'tls', 'ca.pem')}:/e2e/ca.pem:ro`,
+        ...environment({
+          ECCLIUM_CHURCHTOOLS_URL: 'https://churchtools.e2e.test',
+          ECCLIUM_CHURCHTOOLS_TOKEN_FILE: '/run/secrets/ct_token_berichte',
+          ECCLIUM_TIME_ZONE: timeZone,
+          ECCLIUM_STATE_DIR: '/data',
+          ECCLIUM_HTTP_TOKENS_FILE: '/run/secrets/http-tokens.yaml',
+          ECCLIUM_HTTP_ADDRESS: '0.0.0.0',
+          ECCLIUM_HTTP_PORT: String(httpPort),
+          ECCLIUM_ALLOWED_HOSTS: `${serverHost}:${String(httpPort)}`,
+          ECCLIUM_SECRET_FILE_CHECK: 'relaxed',
+          NODE_EXTRA_CA_CERTS: '/e2e/ca.pem',
+        }),
+        imageNames.server,
+      ]);
+      if (!(await waitForHealth(name, 'healthy', 60))) {
+        failures.push(
+          `Der Server wurde nicht gesund: ${logsOf(name).stderr.trim().split('\n').slice(-3).join(' | ')}`,
+        );
+        return;
+      }
+      const answers = askServer(client, failures);
+      if (answers !== undefined) failures.push(...judgeServerAnswers(answers));
+      const code = stop(name, 10);
+      if (code !== 143) {
+        failures.push(`docker stop beendete den Server mit ${String(code)}.`);
+      }
+      const { stderr } = logsOf(name);
+      if (!stderr.includes(relaxedWarning)) {
+        failures.push('Der Server warnte beim Start nicht vor der Lockerung.');
+      }
+      const warnings = nodeWarningLines(stderr);
+      if (warnings.length > 0) {
+        failures.push(`Der Server warnt: ${warnings.join(' | ')}`);
+      }
+    },
+  );
+};
+
+// ecclium config check in the image of the server, without network: the
+// secrets of a platform pass only with the relaxed check, and only where
+// the marker of the image stands; a link stays refused (ADR 0038).
+const proveSecretFiles = async (work: string): Promise<void> => {
+  const check = (
+    secrets: string,
+    variables: Readonly<Record<string, string>>,
+    extra: readonly string[] = [],
+  ): SpawnSyncReturns<string> =>
+    docker([
+      'run',
+      '--rm',
+      '--network',
+      'none',
+      ...hardened,
+      ...extra,
+      '-v',
+      `${join(work, secrets)}:/run/secrets:ro`,
+      ...environment({
+        ECCLIUM_CHURCHTOOLS_URL: 'https://churchtools.e2e.test',
+        ECCLIUM_CHURCHTOOLS_TOKEN_FILE: '/run/secrets/ct_token_berichte',
+        ECCLIUM_TIME_ZONE: timeZone,
+        ...variables,
+      }),
+      imageNames.server,
+      'config',
+      'check',
+    ]);
+  const judge = (
+    failures: string[],
+    what: string,
+    result: SpawnSyncReturns<string>,
+    status: number,
+    text: string,
+  ): void => {
+    if (result.status !== status || !result.stdout.includes(text)) {
+      // The problems of the report name codes and fixed paths, no value.
+      const problems = result.stdout
+        .split('\n')
+        .filter((line) => line.startsWith('  - '))
+        .slice(0, 2)
+        .map((line) => line.trim());
+      failures.push(
+        `${what}: Exit ${String(result.status)} statt ${String(status)}, «${text}» ${result.stdout.includes(text) ? 'genannt' : 'fehlt'}. ${problems.join(' | ')}`.trim(),
+      );
+    }
+  };
+  await proof(
+    'Geheimnis-Dateien: die einer Plattform nur gelockert, streng, als Link und ohne Marke mit 78',
+    (failures) => {
+      const relaxed = { ECCLIUM_SECRET_FILE_CHECK: 'relaxed' };
+      const passed = check('platform', relaxed);
+      judge(failures, 'Gelockert', passed, 0, relaxedWarning);
+      judge(failures, 'Gelockert', passed, 0, '‹relaxed› (aus');
+      // Under macOS a file that root owns in one container belongs to
+      // the user who looks in the next, so there the mode refuses it.
+      judge(
+        failures,
+        'Streng',
+        check('platform', {}),
+        78,
+        process.platform === 'darwin'
+          ? 'Die Token-Datei ist auch für die Gruppe oder für andere Benutzer zugänglich.'
+          : 'Die Token-Datei gehört einem anderen Benutzer.',
+      );
+      judge(
+        failures,
+        'Als Link',
+        check('linked', {
+          ...relaxed,
+          ECCLIUM_CHURCHTOOLS_TOKEN_FILE: '/run/secrets/link',
+        }),
+        78,
+        'endet in einem symbolischen Link',
+      );
+      judge(
+        failures,
+        'Ohne Marke',
+        check('platform', relaxed, ['-v', '/dev/null:/app/ecclium-image:ro']),
+        78,
+        'läuft nicht im offiziellen Image',
+      );
+      const warnings = nodeWarningLines(passed.stderr);
+      if (warnings.length > 0) {
+        failures.push(`Die Prüfung warnt: ${warnings.join(' | ')}`);
+      }
+    },
+  );
 };
 
 const proveUnhealthy = async (): Promise<void> => {
@@ -524,14 +735,17 @@ const proveRunner = async (work: string): Promise<void> => {
   handOver([data, keys]);
   // The variables of the runner of the e2e job (scripts/e2e/compose.yaml),
   // without the proxy and without the metrics file, which the image sets.
-  const runner = [
+  const runnerWith = (
+    secrets: string,
+    variables: Readonly<Record<string, string>> = {},
+  ): string[] => [
     ...hardened,
     '--network',
     network,
     '-v',
     `${join(work, 'config')}:/config:ro`,
     '-v',
-    `${join(work, 'secrets')}:/run/secrets:ro`,
+    `${join(work, secrets)}:/run/secrets:ro`,
     '-v',
     `${join(work, 'tls', 'ca.pem')}:/e2e/ca.pem:ro`,
     '-v',
@@ -553,8 +767,10 @@ const proveRunner = async (work: string): Promise<void> => {
       ECCLIUM_MARKER_KEY_FILE: '/run/secrets/runner_mac_key',
       ECCLIUM_EGRESS: 'off',
       NODE_EXTRA_CA_CERTS: '/e2e/ca.pem',
+      ...variables,
     }),
   ];
+  const runner = runnerWith('secrets');
   await proof(
     'Runner: Vorschau ohne Schreiben, Lauf von Hand schreibt einmal',
     (failures) => {
@@ -600,6 +816,56 @@ const proveRunner = async (work: string): Promise<void> => {
         if (warnings.length > 0) {
           failures.push(`Der Runner warnt: ${warnings.join(' | ')}`);
         }
+      }
+    },
+  );
+  await proof(
+    'Runner mit Geheimnissen einer Plattform: gelockerte Vorschau fragt das Modell, streng 78',
+    (failures) => {
+      const asked = callsOf(reportOf('model'), 'POST');
+      const patched = callsOf(reportOf('churchtools'), 'PATCH');
+      const strict = docker([
+        'run',
+        '--rm',
+        ...runnerWith('platform'),
+        imageNames.runner,
+        'run-once',
+        routineId,
+        '--preview',
+      ]);
+      if (strict.status !== 78) {
+        failures.push(
+          `Streng endete die Vorschau mit ${String(strict.status)} statt 78.`,
+        );
+      }
+      const relaxed = docker([
+        'run',
+        '--rm',
+        ...runnerWith('platform', { ECCLIUM_SECRET_FILE_CHECK: 'relaxed' }),
+        imageNames.runner,
+        'run-once',
+        routineId,
+        '--preview',
+      ]);
+      if (relaxed.status !== 0) {
+        failures.push(
+          `Gelockert endete die Vorschau mit ${String(relaxed.status)}: ${relaxed.stderr.trim().split('\n').slice(-3).join(' | ')}`,
+        );
+      }
+      if (!relaxed.stderr.includes(relaxedWarning)) {
+        failures.push('Der Runner warnte beim Start nicht vor der Lockerung.');
+      }
+      if (callsOf(reportOf('model'), 'POST') !== asked + 1) {
+        failures.push(
+          'Die gelockerte Vorschau fragte das Modell nicht genau einmal.',
+        );
+      }
+      if (callsOf(reportOf('churchtools'), 'PATCH') !== patched) {
+        failures.push('Die Vorschau schrieb in ChurchTools.');
+      }
+      const warnings = nodeWarningLines(relaxed.stderr);
+      if (warnings.length > 0) {
+        failures.push(`Der Runner warnt: ${warnings.join(' | ')}`);
       }
     },
   );
@@ -740,6 +1006,7 @@ const main = async (): Promise<number> => {
     networkMade = true;
     await startStandIns(work);
     await proveServer(work);
+    await proveSecretFiles(work);
     await proveUnhealthy();
     await proveRunner(work);
     await proof(

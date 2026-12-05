@@ -16,9 +16,12 @@ FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc
 WORKDIR /out/app
 COPY package.json package-lock.json *.tgz ./
 # The files belong to root and only root may write them; the process runs
-# as 65532 and can only read them.
+# as 65532 and can only read them. ecclium-image marks the official image:
+# only where this file of root stands may ECCLIUM_SECRET_FILE_CHECK relax
+# the check of the secret files (ADR 0038).
 RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund --no-update-notifier \
  && rm ./*.tgz \
+ && printf 'Official image of Ecclium MCP for ChurchTools (ADR 0038).\n' > ecclium-image \
  && chown -R 0:0 /out/app \
  && chmod -R a-w,a+rX /out/app
 

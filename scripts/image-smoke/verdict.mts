@@ -51,6 +51,11 @@ export interface AppTree {
   readonly node: string;
   /** The version of zod under /app. */
   readonly zod: string;
+  /**
+   * Whether /app/ecclium-image, the marker of the official image, is a
+   * file of root that group and others may not write (ADR 0038).
+   */
+  readonly marker: boolean;
 }
 
 const strings = (value: unknown): readonly string[] =>
@@ -197,12 +202,15 @@ export const appTreeScript = [
   '  if (s.isDirectory()) for (const e of fs.readdirSync(p)) walk(path.join(p, e)); };',
   'walk(root);',
   "const zod = JSON.parse(fs.readFileSync(path.join(root, 'node_modules/zod/package.json'), 'utf8')).version;",
-  'process.stdout.write(JSON.stringify({ entries, bad, node: process.version, zod }));',
+  "let marker = false; try { const m = fs.lstatSync(path.join(root, 'ecclium-image'));",
+  '  marker = m.isFile() && m.uid === Number(uid) && (m.mode & 0o022) === 0; } catch {}',
+  'process.stdout.write(JSON.stringify({ entries, bad, node: process.version, zod, marker }));',
 ].join('\n');
 
 /**
  * Judges the walk through /app: everything belongs to root and only root
- * may write it, Node.js 26, and zod in the version of the core.
+ * may write it, Node.js 26, zod in the version of the core, and the
+ * marker of the official image.
  *
  * @param tree - What the walk found.
  * @param zod - The version of zod the core pins.
@@ -221,6 +229,11 @@ export function judgeAppTree(tree: AppTree, zod: string): string[] {
   }
   if (tree.zod !== zod) {
     failures.push(`Im Image liegt zod ${tree.zod}, der Kern pinnt ${zod}.`);
+  }
+  if (!tree.marker) {
+    failures.push(
+      'Im Image fehlt die Marke /app/ecclium-image als Datei von root ohne Schreibrecht für andere.',
+    );
   }
   return failures;
 }
