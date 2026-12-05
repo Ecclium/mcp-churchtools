@@ -59,7 +59,7 @@ import { egressProxyText, warningText } from '../messages/index.js';
 import { run } from '../main.js';
 import { maxWaitMs, minWaitMs, runDaemon, waitBefore } from './daemon.js';
 import type { RunnerHost } from './host.js';
-import type { openRunnerProcess, RunnerProcess } from './process.js';
+import { openRunnerProcess, type RunnerProcess } from './process.js';
 import { runOnce, type RunOnceOptions } from './run-once.js';
 import type { RunnerMode } from './start.js';
 import {
@@ -2152,6 +2152,46 @@ describe('the metrics file of the runner', () => {
     );
     t.assertNothingLeaked();
     assertNoCanary([text], [t.runnerToken, t.accountToken], 'the metrics');
+  });
+
+  it('writes the file with the real process at the start of the daemon, before its first pass (ADR 0038)', async () => {
+    const { t, metricsFile } = withMetrics();
+    // What the file held when the first pass began.
+    const seen: (string | undefined)[] = [];
+    t.driver.onWait(() => {
+      t.driver.send('SIGTERM');
+    });
+    const { code, stderr } = await t.daemon({
+      openProcess: (options) => {
+        const opened = openRunnerProcess(options);
+        if (!opened.ok) return opened;
+        const real = opened.process;
+        return {
+          ok: true,
+          process: {
+            ...real,
+            pass: (watch) => {
+              seen.push(
+                existsSync(metricsFile)
+                  ? readFileSync(metricsFile, 'utf8')
+                  : undefined,
+              );
+              return real.pass(watch);
+            },
+          },
+        };
+      },
+    });
+    expect(code).toBe(exitCodes.terminated);
+    expect(stderr).not.toContain(runnerProcessTexts.metrics_failed);
+    expect(seen).toHaveLength(1);
+    // The next look of the routine, and no run yet.
+    expect(seen[0]).toContain(
+      `ecclium_runner_next_run_timestamp_seconds{routine="${wikiRoutine}"} `,
+    );
+    expect(seen[0]).not.toContain('ecclium_runner_last_status{');
+    expect(readWithMode(metricsFile).mode).toBe(0o600);
+    t.assertNothingLeaked();
   });
 
   it('names a routine that does not start as refused, with its code', async () => {
