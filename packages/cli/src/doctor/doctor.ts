@@ -47,8 +47,8 @@ import {
 import { withReading } from '../policy/names.js';
 import type { WriteSyncFn } from '../send.js';
 import {
-  egressWarnings,
   type RunnerStartOptions,
+  runnerStartWarnings,
   startRunner,
 } from '../runner/start.js';
 import {
@@ -73,6 +73,7 @@ import {
   providerUseText,
   resultText,
   routinesCountText,
+  secretFileCheckRelaxedText,
   warningsHeadingText,
 } from './texts.js';
 
@@ -126,7 +127,7 @@ const providersSection = (
     const routines = used.get(provider.alias) ?? [];
     lines.push(`  ${providerUseText(provider.alias, routines)}`);
     if (routines.length === 0) continue;
-    const key = readKey(provider.apiKeyFile);
+    const key = readKey(provider.apiKeyFile, undefined, config.secretFileCheck);
     if (!key.ok) {
       findings += 1;
       lines.push(`  ${findingPrefix}${modelKeyText(provider.alias, key.code)}`);
@@ -176,7 +177,7 @@ export async function runDoctor(options: DoctorOptions): Promise<ExitCode> {
   const { config } = loaded;
   write([configValidText]);
   const warnings = loaded.report.warnings.filter((code) =>
-    egressWarnings.includes(code),
+    runnerStartWarnings.includes(code),
   );
   if (warnings.length > 0) {
     write([
@@ -185,6 +186,12 @@ export async function runDoctor(options: DoctorOptions): Promise<ExitCode> {
     ]);
   }
   let findings = 0;
+  // A start may go on with the relaxed check of the secret files, but
+  // doctor counts it, so that it never passes unseen (ADR 0038).
+  if (config.secretFileCheck === 'relaxed') {
+    findings += 1;
+    write([`${findingPrefix}${secretFileCheckRelaxedText}`]);
+  }
 
   const egress = egressSection(
     await checkEgress(config, options.probes ?? egressProbes),

@@ -2627,6 +2627,46 @@ describe('ecclium audit show --run with a range of days', () => {
   });
 });
 
+// The official image may take the secret files as a platform mounts them
+// (ADR 0038): the run reads them without owner and rights, and every start
+// says so.
+describe('the relaxed check of the secret files in ecclium run-once', () => {
+  // The switch comes with the loader, since the setup checks its
+  // configuration outside the image.
+  const inImage = (sources: ConfigSources) =>
+    loadConfig({
+      ...sources,
+      environment: {
+        ...sources.environment,
+        ECCLIUM_SECRET_FILE_CHECK: 'relaxed',
+      },
+      imageMarkerFiles: {
+        lstatSync: () => ({ isFile: () => true, uid: 0, mode: 0o100444 }),
+      },
+    });
+
+  it('reads a token file the group may read in the official image and warns at the start', async () => {
+    const t = setup();
+    chmodSync(t.accountFile, 0o644);
+    const { code, stderr } = await t.call(due, { load: inImage });
+    expect(code).toBe(exitCodes.ok);
+    expect(stderr.slice(0, 2)).toEqual([
+      warningText('secret_file_check_relaxed'),
+      warningText('egress_off'),
+    ]);
+    expect(t.runLines()).toHaveLength(1);
+  });
+
+  it('refuses the same file without the switch', async () => {
+    const t = setup();
+    chmodSync(t.accountFile, 0o644);
+    const { code, stderr } = await t.call(due);
+    expect(code).toBe(exitCodes.invalidConfig);
+    expect(stderr.join('\n')).toContain('«chmod 600»');
+    expect(stderr).not.toContain(warningText('secret_file_check_relaxed'));
+  });
+});
+
 describe('the proxy of ecclium run-once (ADR 0035)', () => {
   it('warns at every start of a runner without its proxy', async () => {
     const t = setup();

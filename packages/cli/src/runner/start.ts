@@ -89,15 +89,24 @@ export const egressWarnings: readonly ConfigWarningCode[] = Object.freeze([
   'environment_proxy_ignored',
 ]);
 
+// The warnings that every start of the runner shows: those about the proxy
+// and the relaxed check of the secret files in the official image (ADR
+// 0038).
+export const runnerStartWarnings: readonly ConfigWarningCode[] = Object.freeze([
+  ...egressWarnings,
+  'secret_file_check_relaxed',
+]);
+
 /** The started runner, or why it does not start. */
 export type RunnerStart =
   | {
       readonly ok: true;
       readonly config: EccliumConfig;
       /**
-       * The warnings of the configuration about the proxy, which the
-       * runner shows at every start (ADR 0035). The other warnings of the
-       * loader speak of the server.
+       * The warnings of the configuration about the proxy and the relaxed
+       * check of the secret files, which the runner shows at every start
+       * (ADR 0035, ADR 0038). The other warnings of the loader speak of
+       * the server.
        */
       readonly warnings: readonly ConfigWarningCode[];
       /** Every tool a routine may read, and the write tool when it writes. */
@@ -354,7 +363,7 @@ export function startRunner(options: RunnerStartOptions): RunnerStart {
     config,
     warnings: Object.freeze(
       loaded.report.warnings.filter((code) =>
-        (egressWarnings as readonly string[]).includes(code),
+        (runnerStartWarnings as readonly string[]).includes(code),
       ),
     ),
     catalog,
