@@ -1,6 +1,6 @@
 # Grenze im Netz mit Squid
 
-Der Runner liest fremde Texte und schreibt danach. Im Self-Hosting hängt er deshalb nur an einem internen Netz, und nur ein Proxy verbindet nach aussen ([ADR 0035](../adr/0035-proxy-und-grenze-im-netz.md)). Der Proxy lässt nur die Ziele der Konfiguration durch, auch für Code, der am Kern von Ecclium vorbei eine Verbindung öffnet. Diese Seite beschreibt die Vorlage für Squid, die Liste der Ziele und wie Sie beides prüfen. Die Compose-Datei, die alles zusammenstellt, kommt mit dem Bundle für das Self-Hosting.
+Der Runner liest fremde Texte und schreibt danach. Im Self-Hosting hängt er deshalb nur an einem internen Netz, und nur ein Proxy verbindet nach aussen ([ADR 0035](../adr/0035-proxy-und-grenze-im-netz.md)). Der Proxy lässt nur die Ziele der Konfiguration durch, auch für Code, der am Kern von Ecclium vorbei eine Verbindung öffnet. Diese Seite beschreibt die Vorlage für Squid, die Liste der Ziele und wie Sie beides prüfen. Die Compose-Datei, die alles zusammenstellt, gehört zum Bundle für das Self-Hosting ([Self-Hosting](selfhost.md)).
 
 ## Aufbau
 

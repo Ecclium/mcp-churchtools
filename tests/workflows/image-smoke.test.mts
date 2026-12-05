@@ -7,7 +7,8 @@ import { jobsOf, runValues } from '../support/workflows.mts';
 // The jobs image-smoke-amd64 and image-smoke-arm64 of ci.yml (ADR 0038):
 // each builds the product, packs it, builds both images from the tarballs,
 // proves them in Docker, outside the network namespace of the checks
-// (ADR 0052), and scans them with Grype. These tests read the workflow as
+// (ADR 0052), checks the bundle for self-hosting behind its proxy
+// (ADR 0078) and scans the images with Grype. These tests read the workflow as
 // text: each job only reads, has no secret and no cache, always runs on
 // its architecture, waits for no other job, installs Grype, skips no step,
 // and runs the steps in order, so that a failed proof or a blocking
@@ -76,6 +77,7 @@ export function imageSmokeViolations(
     'pnpm run product:pack',
     'pnpm run image:build',
     'pnpm run image:smoke',
+    'pnpm run selfhost:check',
     'pnpm run image:scan',
     'git diff --exit-code',
   ];
@@ -213,9 +215,36 @@ describe.each(Object.keys(runners) as ImageJob[])('the job %s', (name) => {
       ci.replace(
         job,
         job.replace(
-          /\n {6}- name: Check that the smoke test and the scan changed no tracked file\n {8}run: git diff --exit-code\n/,
+          /\n {6}- name: Check that the smoke test, the check and the scan changed no tracked file\n {8}run: git diff --exit-code\n/,
           '\n',
         ),
+      ),
+    ],
+    [
+      'no check of the bundle for self-hosting',
+      ci.replace(
+        job,
+        job.replace('run: pnpm run selfhost:check', 'run: echo selfhost:check'),
+      ),
+    ],
+    [
+      'a failure of the check of the bundle swallowed by the shell',
+      ci.replace(
+        job,
+        job.replace(
+          'run: pnpm run selfhost:check',
+          'run: pnpm run selfhost:check || true',
+        ),
+      ),
+    ],
+    [
+      'the check of the bundle before the build of the images',
+      ci.replace(
+        job,
+        job
+          .replace('run: pnpm run image:build', 'run: SWAP')
+          .replace('run: pnpm run selfhost:check', 'run: pnpm run image:build')
+          .replace('run: SWAP', 'run: pnpm run selfhost:check'),
       ),
     ],
     [
@@ -282,11 +311,12 @@ describe.each(Object.keys(runners) as ImageJob[])('the job %s', (name) => {
   });
 });
 
-// The jobs run `pnpm run image:build`, `pnpm run image:smoke` and
-// `pnpm run image:scan`; what those run stands in package.json, so that a
-// changed script could not make a job pass without its proofs.
+// The jobs run `pnpm run image:build`, `pnpm run image:smoke`,
+// `pnpm run selfhost:check` and `pnpm run image:scan`; what those run
+// stands in package.json, so that a changed script could not make a job
+// pass without its proofs.
 describe('the scripts behind the jobs', () => {
-  it('run exactly the build of the images, the driver of the smoke test and the scan', () => {
+  it('run exactly the build of the images, the drivers of the smoke test and of the check of the bundle, and the scan', () => {
     const scripts = (
       JSON.parse(
         readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
@@ -294,6 +324,7 @@ describe('the scripts behind the jobs', () => {
     ).scripts;
     expect(scripts['image:build']).toBe('node scripts/image/build.mts');
     expect(scripts['image:smoke']).toBe('node scripts/image-smoke/run.mts');
+    expect(scripts['selfhost:check']).toBe('node scripts/selfhost/run.mts');
     expect(scripts['image:scan']).toBe('node scripts/image/scan.mts');
   });
 });

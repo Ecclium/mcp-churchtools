@@ -353,14 +353,30 @@ providers:
  * @throws {Error} When openssl or the hand-over fails.
  */
 export const prepare = (work: string, image: string): void => {
-  const openssl = findOpenssl();
   for (const folder of ['out', 'tls', 'egress', 'fault', 'secrets']) {
     mkdirSync(join(work, folder), { mode: 0o755 });
   }
-  // Certificates: one key and a self-signed certificate per stand-in,
-  // trusted together through ca.pem.
+  makeCertificates(join(work, 'tls'), ['churchtools', 'model', 'decoy']);
+  prepareRest(work, image);
+};
+
+/**
+ * Makes one key and a self-signed certificate per stand-in, valid for a
+ * day, and ca.pem with all of them, which the containers that call the
+ * stand-ins trust. The check of the bundle for self-hosting
+ * (scripts/selfhost/run.mts) makes its stand-ins with it as well.
+ *
+ * @param folder - The existing folder for the files.
+ * @param roles - The roles; each gets the name `<role>.e2e.test`.
+ * @throws {Error} When no openssl can add a subjectAltName, or it fails.
+ */
+export const makeCertificates = (
+  folder: string,
+  roles: readonly string[],
+): void => {
+  const openssl = findOpenssl();
   const pems: string[] = [];
-  for (const role of ['churchtools', 'model', 'decoy']) {
+  for (const role of roles) {
     const host = `${role}.e2e.test`;
     must(
       exec(openssl, [
@@ -378,17 +394,21 @@ export const prepare = (work: string, image: string): void => {
         '-addext',
         `subjectAltName=DNS:${host}`,
         '-keyout',
-        join(work, 'tls', `${role}.key`),
+        join(folder, `${role}.key`),
         '-out',
-        join(work, 'tls', `${role}.crt`),
+        join(folder, `${role}.crt`),
       ]),
       `Das Zertifikat für ${role}`,
     );
-    chmodSync(join(work, 'tls', `${role}.key`), 0o644);
-    pems.push(readFileSync(join(work, 'tls', `${role}.crt`), 'utf8'));
+    chmodSync(join(folder, `${role}.key`), 0o644);
+    pems.push(readFileSync(join(folder, `${role}.crt`), 'utf8'));
   }
-  writeFileSync(join(work, 'tls', 'ca.pem'), pems.join(''), { mode: 0o644 });
+  writeFileSync(join(folder, 'ca.pem'), pems.join(''), { mode: 0o644 });
+};
 
+// The rest of prepare: mock.json, the configuration of the runner, its
+// secrets, and the hand-over to the users of the containers.
+const prepareRest = (work: string, image: string): void => {
   const guid = randomUUID();
   const runnerToken = placeholder('e2e-runner');
   const reportsToken = placeholder('e2e-berichte');

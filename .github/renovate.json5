@@ -222,6 +222,26 @@
       ],
     },
     {
+      description: 'The Compose file of the bundle for self-hosting pins Caddy and Squid by digest (ADR 0078). A person merges: the image jobs run the bundle with the new image behind the proxy first.',
+      matchFileNames: ['deploy/selfhost/docker-compose.example.yml'],
+      automerge: false,
+    },
+    {
+      description: 'The template of the proxy and the Compose file of the bundle name the same image of Squid (ADR 0035, ADR 0078), and tests/selfhost-bundle.test.mts holds them equal. One pull request updates both.',
+      matchDepNames: ['ubuntu/squid'],
+      groupName: 'Squid',
+      automerge: false,
+    },
+    {
+      description: 'The images of Ecclium in the Compose file of the bundle are built by Docker Compose on the host and are in no registry (ADR 0078).',
+      matchFileNames: ['deploy/selfhost/docker-compose.example.yml'],
+      matchDepNames: [
+        'ecclium-mcp-churchtools-server',
+        'ecclium-mcp-churchtools-runner',
+      ],
+      enabled: false,
+    },
+    {
       description: 'The types follow the oldest supported line of Node.js (ADR 0019).',
       matchPackageNames: ['@types/node'],
       allowedVersions: '<25',
