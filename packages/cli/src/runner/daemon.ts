@@ -182,6 +182,13 @@ export async function runDaemon(
       daemonStartText({ routines: routines.length, refused: refused.length }),
     );
     runner.sweep();
+    // The metrics file at the start as well, not only after the first
+    // pass, which can take a while: the healthcheck of the image judges
+    // the daemon by the age of the file (ADR 0038).
+    const started = await runner.after([], false);
+    if (started.metrics === false) {
+      output.stderr(runnerProcessTexts.metrics_failed);
+    }
     // A function, since a signal can come during any await below.
     const stopped = (): boolean => watch.signal.aborted;
     let first = true;

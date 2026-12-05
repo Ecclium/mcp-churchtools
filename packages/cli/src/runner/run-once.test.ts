@@ -2421,9 +2421,37 @@ describe('ecclium runner around a process of the test', () => {
     });
     expect(code).toBe(exitCodes.terminated);
     expect(t.driver.waits).toEqual([90_000, 90_000]);
+    // At the start and after each of the two passes.
     expect(
       stderr.filter((line) => line === runnerProcessTexts.metrics_failed),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
+  });
+
+  it('writes the metrics file at its start, before the first pass (ADR 0038)', async () => {
+    const t = setup();
+    const calls: string[] = [];
+    t.driver.onWait(() => {
+      t.driver.send('SIGTERM');
+    });
+    const { code } = await t.daemon({
+      openProcess: fakeProcess(t, {
+        pass: () => {
+          calls.push('pass');
+          return Promise.resolve({ routines: [], severity: 'ok' });
+        },
+        after: (reports, looks) => {
+          calls.push(`after ${String(reports.length)} ${String(looks)}`);
+          return Promise.resolve({
+            next: new Map([[wikiRoutine, now + t.state.laterMs + 90_000]]),
+            metrics: true,
+          });
+        },
+      }),
+    });
+    expect(code).toBe(exitCodes.terminated);
+    // The healthcheck of the image judges the daemon by the age of the
+    // file, so it must not wait for the end of the first pass.
+    expect(calls).toEqual(['after 0 false', 'pass', 'after 0 true']);
   });
 
   it('ends with the code of the process when it does not open', async () => {
