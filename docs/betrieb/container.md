@@ -49,7 +49,7 @@ Starten Sie jeden Container der Images so wie der Smoke-Test:
 | `--init`                                | Ein init gibt die Signale weiter (siehe «Benutzer und Rechte» in [Runner](runner.md#benutzer-und-rechte)). |
 | `--pids-limit 32` und `--memory 256m`   | Grenzen für Prozesse und Speicher (siehe «Grenzen» in [Runner](runner.md#grenzen)).                        |
 
-Im Smoke-Test am 05.12.2026 brauchten Server und Daemon samt Healthcheck an arm64 höchstens 92,2 MiB und 16 Prozesse.
+In zwei Läufen des Smoke-Tests am 05.12.2026 brauchten Server und Daemon samt Healthcheck an arm64 höchstens 101,7 MiB und 16 Prozesse.
 
 Ein neues Volume von Docker gehört root. Übergeben Sie es vor dem ersten Start dem Benutzer 65532, wie unter «Benutzer und Rechte» in [Runner](runner.md#benutzer-und-rechte) beschrieben. Die Images selbst haben dafür keine Shell. Dasselbe gilt für eingebundene Dateien mit Geheimnissen wie die Token-Datei für ChurchTools: Sie gehören dem Benutzer 65532 und geben Gruppe und anderen keine Rechte, etwa mit den Rechten 600. Sonst startet Ecclium nicht und nennt den Grund.
 
