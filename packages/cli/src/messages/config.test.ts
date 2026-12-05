@@ -254,7 +254,8 @@ describe('the catalog of messages', () => {
   });
 
   // The listed values follow the loader: a value of the table that this
-  // version refuses, such as strict, is never offered.
+  // version refuses, such as strict, is never offered. The loader sees the
+  // marker of the official image, where it takes relaxed (ADR 0038).
   it.each(variables.filter((variable) => variable.choices.length > 0))(
     'lists the values the loader takes for $name',
     (variable) => {
@@ -270,6 +271,9 @@ describe('the catalog of messages', () => {
             [variable.name]: choice,
           },
           transport: 'stdio',
+          imageMarkerFiles: {
+            lstatSync: () => ({ isFile: () => true, uid: 0, mode: 0o100444 }),
+          },
         });
         const refused = result.report.problems.some(
           (problem) => problem.variable === variable.name,

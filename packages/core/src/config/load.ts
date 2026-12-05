@@ -59,6 +59,11 @@ import {
   runnerTokenCodeOf,
 } from './runner-token.js';
 import {
+  type ImageMarkerFileSystem,
+  isOfficialImage,
+  type SecretFileCheck,
+} from './secret-files.js';
+import {
   checkKeysDir,
   checkKillSwitchDir,
   checkRunnerTokensDir,
@@ -117,6 +122,12 @@ export interface EccliumConfig {
   readonly churchtoolsOrigin: string;
   readonly churchtoolsToken: Secret;
   readonly tokenSource: 'file' | 'environment';
+  /**
+   * How owner and rights of every file with a secret are checked:
+   * `relaxed` only in the official image (ADR 0038). Each later read, for
+   * a run or for a request, takes it from here.
+   */
+  readonly secretFileCheck: SecretFileCheck;
   /** Requests per minute to ChurchTools, for the throttle (ADR 0057). */
   readonly churchtoolsRequestsPerMinute: number;
   readonly readOnly: boolean;
@@ -385,6 +396,7 @@ export interface OAuthSettings {
 export type SettingKey =
   | 'churchtoolsOrigin'
   | 'churchtoolsToken'
+  | 'secretFileCheck'
   | 'churchtoolsRequestsPerMinute'
   | 'readOnly'
   | 'redaction'
@@ -575,6 +587,12 @@ export interface ConfigSources {
    * tests.
    */
   readonly stateDirFiles?: StateDirFileSystem;
+  /**
+   * The file functions for the mark of the official image, only for tests.
+   * The loader looks for the mark only when the checks of the files with a
+   * secret are to be relaxed (ADR 0038).
+   */
+  readonly imageMarkerFiles?: ImageMarkerFileSystem;
   /**
    * The table of renamed variables, only for tests; the one of the core,
    * {@link renamedVariables}, when absent.
@@ -919,6 +937,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   const execArgv = ownData(sources, 'execArgv');
   const tokenFiles = ownData(sources, 'tokenFiles');
   const stateDirFiles = ownData(sources, 'stateDirFiles');
+  const imageMarkerFiles = ownData(sources, 'imageMarkerFiles');
   const renamedTable = ownData(sources, 'renamedVariables') ?? renamedVariables;
   if (!isRecord(environment)) throw new TypeError(invalidSources);
   if (!isRenamedTable(renamedTable)) throw new TypeError(invalidSources);
@@ -926,6 +945,9 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     throw new TypeError(invalidSources);
   }
   if (stateDirFiles !== undefined && !isRecord(stateDirFiles)) {
+    throw new TypeError(invalidSources);
+  }
+  if (imageMarkerFiles !== undefined && !isRecord(imageMarkerFiles)) {
     throw new TypeError(invalidSources);
   }
   const startOptions = execArgv === undefined ? [] : optionList(execArgv);
@@ -1134,6 +1156,21 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     }
   };
 
+  // How owner and rights of the files with a secret are checked, decided
+  // before the first of them is read (ADR 0038). relaxed holds only in the
+  // official image, recognised by its mark; anywhere else it stops the
+  // start, so that a host never relaxes the checks by mistake. The report
+  // and the warning follow the token, in the order of the table.
+  const secretCheckName = 'ECCLIUM_SECRET_FILE_CHECK';
+  const secretCheckChosen = choose(secretCheckName);
+  const secretCheckAsked = secretCheckChosen?.value === 'relaxed';
+  const secretCheckInImage =
+    secretCheckAsked &&
+    isOfficialImage(imageMarkerFiles as ImageMarkerFileSystem | undefined);
+  const secretFileCheck: SecretFileCheck = secretCheckInImage
+    ? 'relaxed'
+    : 'strict';
+
   // The address of the instance.
   const urlName = 'ECCLIUM_CHURCHTOOLS_URL';
   const url = read(row(urlName));
@@ -1189,6 +1226,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       file.value,
       (value) => new Secret(value),
       tokenFiles as TokenFileSystem | undefined,
+      secretFileCheck,
     );
     if (fromFile.ok) token = fromFile.value;
     else report(fromFile.code, fileName);
@@ -1220,6 +1258,19 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       shownNone,
     );
   }
+
+  // Every start that relaxes the check warns; outside the image the start
+  // ends (ADR 0038).
+  if (secretCheckInImage) warnings.add('secret_file_check_relaxed');
+  else if (secretCheckAsked) {
+    report('secret_file_check_outside_image', secretCheckName);
+  }
+  show(
+    'secretFileCheck',
+    secretCheckName,
+    secretCheckAsked && !secretCheckInImage ? undefined : secretCheckChosen,
+    'choice',
+  );
 
   // The requests per minute: digits only, checked sign by sign. The value
   // kept is the number, and a refused value never reaches the report.
@@ -1288,6 +1339,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     const fromFile = readPseudonymKeyFile(
       keyRead.value,
       tokenFiles as TokenFileSystem | undefined,
+      secretFileCheck,
     );
     if (fromFile.ok) return { given, read: keyRead, key: fromFile.value };
     report(fromFile.code, name);
@@ -1774,6 +1826,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     const fromFile = readMarkerKeyFile(
       markerKeyRead.value,
       tokenFiles as TokenFileSystem | undefined,
+      secretFileCheck,
     );
     if (!fromFile.ok) {
       report(fromFile.code, markerKeyName);
@@ -1931,6 +1984,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
           : checkRunnerTokensDir(
               value,
               stateDirFiles as StateDirFileSystem | undefined,
+              secretFileCheck,
             );
       if (checked.ok) {
         runnerTokensDir = value;
@@ -1970,6 +2024,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
         runnerTokensDir,
         runnerOwnAlias,
         tokenFiles as TokenFileSystem | undefined,
+        secretFileCheck,
       );
       if (own.ok) token = own.value;
       else report(runnerTokenCodeOf(own.code), runnerTokensName);
@@ -1981,6 +2036,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
           runnerTokensDir,
           entry.credential,
           tokenFiles as TokenFileSystem | undefined,
+          secretFileCheck,
         );
         if (!other.ok) {
           add(
@@ -2166,6 +2222,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     const fromFile = readPingUrlFile(
       pingRead.value,
       tokenFiles as TokenFileSystem | undefined,
+      secretFileCheck,
     );
     if (fromFile.ok) {
       runnerPingUrl = fromFile.value.url;
@@ -2961,6 +3018,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       churchtoolsOrigin: origin,
       churchtoolsToken: token,
       tokenSource,
+      secretFileCheck,
       churchtoolsRequestsPerMinute: rate.value,
       readOnly: readOnly.value === 'true',
       redaction: redaction.value as RedactionLevel,

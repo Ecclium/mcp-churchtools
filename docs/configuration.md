@@ -13,6 +13,7 @@ Die Spalte «Server nur über stdio» sagt, ob der Server die Variable nur im Be
 | `ECCLIUM_CHURCHTOOLS_URL` | Adresse mit `https` | keine | nein | nein | ja |
 | `ECCLIUM_CHURCHTOOLS_TOKEN_FILE` | absoluter Pfad | keine | nein | nein | nein |
 | `ECCLIUM_CHURCHTOOLS_TOKEN` | Login-Token | keine | ja | ja | nein |
+| `ECCLIUM_SECRET_FILE_CHECK` | `strict`, `relaxed` | `strict` | nein | nein | ja |
 | `ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE` | ganze Zahl von 1 bis 500 | `300` | nein | nein | ja |
 | `ECCLIUM_READ_ONLY` | `true`, `false` | `true` | nein | nein | ja |
 | `ECCLIUM_REDACTION` | `standard`, `off`, `strict` | `standard` | nein | nein | ja |
@@ -68,6 +69,10 @@ Absoluter Pfad einer Datei mit dem Login-Token des Dienstkontos. Die Datei muss 
 ## `ECCLIUM_CHURCHTOOLS_TOKEN`
 
 Das Login-Token selbst statt einer Datei, nur im Betrieb über stdio und mit einer Warnung beim Start. Sicherer ist die Token-Datei. Beides zugleich bricht den Start ab.
+
+## `ECCLIUM_SECRET_FILE_CHECK`
+
+Legt fest, wie Ecclium Eigentümer und Rechte der Dateien mit Geheimnissen prüft. Mit `strict` muss jede Datei dem Benutzer gehören, unter dem Ecclium läuft, und für die Gruppe und andere Benutzer keine Rechte haben. Mit `relaxed` prüft Ecclium beim Token von ChurchTools, den Tokens des Runners und ihrem Ordner, der Datei der Tokens für HTTP, den Schlüsseln für Pseudonyme, die Kennzeichnung und die Modelle und der Adresse des Pings weder Eigentümer noch Rechte, etwa für Secrets eines Orchestrators mit einem fremden Eigentümer. Link, gewöhnliche Datei, Grösse und Zeichen prüft es weiter. `relaxed` gilt nur im offiziellen Image, sonst endet der Start mit dem Code 78. Jeder Start warnt, und `ecclium doctor` meldet einen Befund. Die Dateien der Richtlinie, der Routinen und der Anbieter, der Zustandsordner und der Ordner der Schlüssel bleiben streng geprüft.
 
 ## `ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE`
 

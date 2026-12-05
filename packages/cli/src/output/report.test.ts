@@ -99,6 +99,85 @@ const hostNote =
   'Verborgen ist der Host, damit Sie die Ausgabe ohne Bearbeitung weitergeben können. Mit ‹--show-values› zeigt der Befehl ihn.';
 
 describe('renderConfigReport', () => {
+  // The relaxed check of the official image (ADR 0038): the report says
+  // which files went without owner and rights, and keeps «geprüft» for the
+  // policy, which stays strict.
+  it('says which files went without the check of owner and rights', () => {
+    const policyPath = '/path/to/policy.yaml';
+    const token = goodFile().files;
+    const policy = new TextEncoder().encode('schema: policy.v1\n');
+    const files: TokenFileSystem = {
+      ...token,
+      openSync: (path, flags) =>
+        path === policyPath ? 7 : token.openSync(path, flags),
+      fstatSync: (fd) =>
+        fd === 7
+          ? {
+              isFile: () => true,
+              uid: 1000,
+              mode: 0o100600,
+              size: policy.length,
+            }
+          : token.fstatSync(fd),
+      readSync: (fd, buffer, offset, length, position) => {
+        if (fd !== 7)
+          return token.readSync(fd, buffer, offset, length, position);
+        // The whole policy with the first read, nothing after it.
+        if (offset > 0) return 0;
+        buffer.set(policy, offset);
+        return policy.length;
+      },
+    };
+    const inImage = (official: boolean) => {
+      const result = loadConfig({
+        environment: {
+          ...minimal(),
+          ECCLIUM_POLICY_FILE: policyPath,
+          ECCLIUM_SECRET_FILE_CHECK: 'relaxed',
+        },
+        transport: 'stdio',
+        tokenFiles: files,
+        stateDirFiles: folder(),
+        imageMarkerFiles: {
+          lstatSync: () => {
+            if (!official) throw new Error('ENOENT');
+            return { isFile: () => true, uid: 0, mode: 0o100444 };
+          },
+        },
+      });
+      return renderConfigReport(result.report, {
+        valid: result.ok,
+        showValues: false,
+      });
+    };
+    const lines = inImage(true);
+    expect(lines).toContain(
+      row(
+        'Token',
+        'verborgen (aus der Datei in ‹ECCLIUM_CHURCHTOOLS_TOKEN_FILE›, Eigentümer und Dateirechte nicht geprüft)',
+      ),
+    );
+    expect(lines).toContain(
+      row('Geheimnis-Dateien', '‹relaxed› (aus ‹ECCLIUM_SECRET_FILE_CHECK›)'),
+    );
+    expect(lines).toContain(
+      row(
+        'Richtlinie',
+        '[verborgen] (aus der Datei in ‹ECCLIUM_POLICY_FILE›, Eigentümer und Dateirechte geprüft)',
+      ),
+    );
+    expect(lines).toContain(`  - ${warningText('secret_file_check_relaxed')}`);
+    expect(lines.at(-1)).toBe(valid);
+    const outside = inImage(false);
+    expect(outside).toContain(
+      row(
+        'Token',
+        'verborgen (aus der Datei in ‹ECCLIUM_CHURCHTOOLS_TOKEN_FILE›, Eigentümer und Dateirechte geprüft)',
+      ),
+    );
+    expect(outside.at(-1)).toBe(invalid);
+  });
+
   it('lists every setting once, in a fixed order, with its origin', () => {
     expect(render(minimal())).toEqual([
       'Prüfung der Konfiguration für den Betrieb über stdio',
@@ -110,6 +189,7 @@ describe('renderConfigReport', () => {
         'Token',
         'verborgen (aus der Datei in ‹ECCLIUM_CHURCHTOOLS_TOKEN_FILE›, Eigentümer und Dateirechte geprüft)',
       ),
+      row('Geheimnis-Dateien', '‹strict› (Voreinstellung)'),
       row('Anfragen je Minute', '300 (Voreinstellung)'),
       row('Nur lesen', 'ja (Voreinstellung)'),
       row('Maskierung', '‹standard› (Voreinstellung)'),
