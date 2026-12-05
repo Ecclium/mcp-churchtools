@@ -50,6 +50,13 @@ export {
   probeDirect,
 } from './direct-probe.js';
 export {
+  type HealthProbe,
+  type HealthProbeLimits,
+  type HealthProbeOptions,
+  healthProbeLimits,
+  probeHealth,
+} from './health-probe.js';
+export {
   type EgressTargetProbe,
   type EgressTargetProbeOptions,
   isProbeTarget,
