@@ -230,6 +230,28 @@ describe('ecclium health runner', () => {
     expect(result.stderr.join('\n')).toContain('ECCLIUM_RUNNER_METRICS_FILE');
   });
 
+  it('gives no time to a routine that does not start', async () => {
+    const path = metricsFile(
+      renderRunnerMetrics({
+        // In the order of their IDs, as the runner writes them.
+        routines: [
+          {
+            routineId: 'ohne-modell',
+            lastStatus: 'refused',
+            code: 'run_model_unknown',
+          },
+          ...routines(1),
+        ],
+      }),
+    );
+    const result = await check({
+      environment: { ECCLIUM_RUNNER_METRICS_FILE: path },
+      kind: 'runner',
+      now: () => modifiedOf(path) + 51 * minute,
+    });
+    expect(result.stderr).toEqual([runnerStaleText(51, 50)]);
+  });
+
   it('allows 20 minutes for a file without routines', async () => {
     const path = metricsFile(renderRunnerMetrics({ routines: [] }));
     const result = await check({

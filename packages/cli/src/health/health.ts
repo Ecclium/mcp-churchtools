@@ -11,7 +11,7 @@
  * its start and after every pass, and it looks at its routines at least
  * every 15 minutes, while a run of a routine takes at most 30 minutes. So
  * a file older than 20 minutes plus 30 minutes for each routine it names
- * comes from a daemon that hangs or no longer runs.
+ * that starts comes from a daemon that hangs or no longer runs.
  *
  * Its exit code follows sysexits, not the 1 of Docker, which the command
  * line keeps for a crash of Node.js: 0 when healthy, 69 when not, 78 for
@@ -128,9 +128,12 @@ const checkMetricsFile = (
   }
   const metrics = readRunnerMetrics(text);
   if (metrics === undefined) return unhealthy(healthTexts.runner_unreadable);
+  // A routine that does not start never runs, so it adds no time.
+  const running = metrics.routines.filter(
+    (routine) => routine.lastStatus !== 'refused',
+  ).length;
   const limitMs =
-    runnerHealthLimits.quietMs +
-    metrics.routines.length * runnerHealthLimits.perRoutineMs;
+    runnerHealthLimits.quietMs + running * runnerHealthLimits.perRoutineMs;
   // A time in the future, after the clock went back, counts as now.
   const ageMs = Math.max(0, now - modifiedMs);
   const minutes = minutesOf(ageMs);
