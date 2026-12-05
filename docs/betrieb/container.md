@@ -116,7 +116,7 @@ Jedes Image ruft für seinen Healthcheck `ecclium health` auf, ohne Shell und mi
 Docker zählt jeden Code ausser 0 als gescheiterte Prüfung. Ein anderer Code, etwa 1, heisst, dass Node.js selbst abgebrochen ist.
 
 - **`ecclium health http`** fragt den Server im selben Container einmal nach `/healthz`: an `127.0.0.1`, wenn `ECCLIUM_HTTP_ADDRESS` `0.0.0.0` oder `::` ist, sonst an diese Adresse, am Port aus `ECCLIUM_HTTP_PORT` und mit dem ersten Eintrag aus `ECCLIUM_ALLOWED_HOSTS` als `Host`. Er geht ohne Proxy, ohne TLS und ohne Token und wartet höchstens eine Sekunde auf die Verbindung und je anderthalb auf Kopf und Körper der Antwort. Gesund ist der Server bei 200 mit einer ganzen Antwort in der Frist.
-- **`ecclium health runner`** liest die Metrikdatei aus `ECCLIUM_RUNNER_METRICS_FILE`. Gesund ist der Daemon, solange er sie vor höchstens 20 Minuten plus 30 Minuten je Routine in der Datei geschrieben hat. Er schreibt sie bei seinem Start und nach jedem Durchgang, und er schaut mindestens alle 15 Minuten nach seinen Routinen ([Runner](runner.md#metrikdatei)).
+- **`ecclium health runner`** liest die Metrikdatei aus `ECCLIUM_RUNNER_METRICS_FILE`. Gesund ist der Daemon, solange er sie vor höchstens 20 Minuten plus 30 Minuten je Routine, die startet, geschrieben hat. Eine Routine, die nicht startet, steht mit dem Status `refused` in der Datei und gibt keine Zeit dazu. Er schreibt sie bei seinem Start und nach jedem Durchgang, und er schaut mindestens alle 15 Minuten nach seinen Routinen ([Runner](runner.md#metrikdatei)).
 
 | Image  | Intervall   | Frist      | Anlauf                               | Versuche |
 | ------ | ----------- | ---------- | ------------------------------------ | -------- |
