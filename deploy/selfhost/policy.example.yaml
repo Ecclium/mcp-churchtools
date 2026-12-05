@@ -1,0 +1,38 @@
+# Richtlinie für das Bundle zum Self-Hosting von Ecclium MCP für ChurchTools
+# (ADR 0032, ADR 0078). Kopieren Sie diese Datei als config/policy.yaml.
+# Das Format und jedes Feld beschreibt docs/policy.md.
+#
+# Die Kennungen, Namen und Kontaktangaben sind Platzhalter. Tragen Sie die
+# Ziele Ihrer Gemeinde ein, bevor Ecclium schreiben darf. Server und Runner
+# lesen die Datei nur beim Start: Lassen Sie nach jeder Änderung fix-perms
+# laufen und starten Sie beide neu (docs/betrieb/selfhost.md).
+schema: policy.v1
+
+# Was Personen über ihren KI-Assistenten tun dürfen.
+interactive:
+  # Wie oft ein Bearer-Token je UTC-Tag Tools mit besonders schützenswerten
+  # Daten und Tools, die Namen anderer Personen nennen, aufrufen darf.
+  readBudgetPerDay: 200
+  # Wen man bei Fragen zu einem Text von Ecclium erreicht. Der Text steht
+  # am Ende jeder Seite und jedes Abschnitts, die Ecclium im Wiki
+  # hinzufügt, und jedes Entwurfs des Runners. Ohne ihn schreibt der Runner
+  # nichts, und ein Server mit Schreibrechten startet nicht.
+  inquiriesTo: Sekretariat, sekretariat@example.org
+  # Die Kontaktangaben der Gemeinde, die ein Text von Ecclium nennen darf.
+  # Eine Adresse in inquiriesTo muss hier stehen.
+  contacts:
+    - sekretariat@example.org
+  # Die Ziele, auf die bestätigte Schreibvorgänge gehen dürfen. Mit einem
+  # Eintrag ist die Liste abschliessend. Der Server schreibt erst mit
+  # ECCLIUM_READ_ONLY=false in server.env.
+  targets:
+    - target: { kind: wiki_category, id: 12, name: Berichte }
+      tools: [ct_wiki_page_create, ct_wiki_page_append_section]
+      maxPerDay: 10
+
+# Was die Routinen des Runners schreiben dürfen. Eine Routine, die ins Wiki
+# schreibt, braucht hier einen Eintrag; den Vorschlag dafür gibt
+#   docker compose run --rm -T runner-cli policy init --routine <Kennung> --credential <Konto>
+# Die Routine termin-vorschau schreibt nur Entwürfe als Datei und braucht
+# keinen Eintrag.
+unattended: []

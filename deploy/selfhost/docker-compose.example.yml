@@ -1,0 +1,272 @@
+# Bundle für das Self-Hosting von Ecclium MCP für ChurchTools mit Docker
+# Compose (ADR 0078). Die Anleitung steht in docs/betrieb/selfhost.md.
+#
+# Kopieren Sie diese Datei als docker-compose.yml in einen eigenen Ordner,
+# zusammen mit .env, server.env, runner.env, Caddyfile, fix-perms.mjs,
+# egress/, config/ und secrets/ und dem Ordner image/ mit dem Kontext der
+# Images. Ändern Sie diese Datei nicht: Was Sie einstellen, steht in .env,
+# server.env und runner.env.
+#
+# Die Dienste:
+#
+#   server      Ecclium über HTTP. Sein Port liegt nur an 127.0.0.1.
+#   runner      Der Daemon der Routinen. Er hängt nur im internen Netz
+#               runner-int und erreicht ChurchTools und das Modell nur über
+#               egress.
+#   egress      Squid als einziger Weg des Runners hinaus, mit der Vorlage
+#               aus egress/squid.conf und der Liste aus egress/targets.conf.
+#   caddy       TLS vor dem Server, nur mit dem Profil tls. Er gibt nur den
+#               MCP-Pfad, /healthz und die Metadaten des OAuth-Modus weiter.
+#   cli         Befehle mit der Umgebung des Servers, Profil cli: doctor,
+#               config check, token, audit show, audit verify, undo, queue.
+#   runner-cli  Befehle mit der Umgebung des Runners, Profil cli: init
+#               egress, policy init, run-once, doctor, config check --runner,
+#               audit, undo --run, queue --runner, marker adopt.
+#   fix-perms   Übergibt config/, secrets/server/, secrets/runner/ und die
+#               Volumes dem Benutzer der Images, Profil setup. Als root, ohne
+#               Netz, nur mit den Capabilities CHOWN und FOWNER.
+#
+# Jeder Container läuft mit nur lesbarem Dateisystem, /tmp als tmpfs, ohne
+# Capabilities und ohne neue Rechte, mit Grenzen für Prozesse und Speicher.
+
+name: ecclium
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+# Die Pfade im Container des Servers. Was Sie einstellen, steht in
+# server.env; diese Werte gehen vor.
+x-server-environment: &server-environment
+  ECCLIUM_CHURCHTOOLS_TOKEN_FILE: /run/secrets/ct_token_server
+  ECCLIUM_HTTP_TOKENS_FILE: /run/secrets/http-tokens.yaml
+  ECCLIUM_MARKER_KEY_FILE: /run/secrets/server_mac_key
+  ECCLIUM_STATE_DIR: /data
+  ECCLIUM_KEYS_DIR: /keys
+  ECCLIUM_KILL_SWITCH_DIR: /config/stop
+  ECCLIUM_POLICY_FILE: /config/policy.yaml
+
+# Die Pfade im Container des Runners (ADR 0036). Was Sie einstellen, steht
+# in runner.env; diese Werte gehen vor.
+x-runner-environment: &runner-environment
+  ECCLIUM_STATE_DIR: /data
+  ECCLIUM_KEYS_DIR: /keys
+  ECCLIUM_KILL_SWITCH_DIR: /config/stop
+  ECCLIUM_POLICY_FILE: /config/policy.yaml
+  ECCLIUM_PROVIDERS_FILE: /config/providers.yaml
+  ECCLIUM_ROUTINES_DIR: /config/routines
+  ECCLIUM_RUNNER_TOKENS_DIR: /run/secrets
+  ECCLIUM_PSEUDONYM_KEY_FILE: /run/secrets/pseudonym_key
+  ECCLIUM_MARKER_KEY_FILE: /run/secrets/runner_mac_key
+  ECCLIUM_DRAFTS_DIR: /data/output
+  ECCLIUM_RUNNER_METRICS_FILE: /data/metrics/runner.prom
+  ECCLIUM_EGRESS_PROXY: http://egress:3128
+
+services:
+  server:
+    <<: *hardened
+    image: ecclium-mcp-churchtools-server:local
+    # Bis es ein veröffentlichtes Image gibt, baut Compose es aus dem
+    # Kontext in image/ (docs/betrieb/selfhost.md, «Images bauen»).
+    build:
+      context: ./image
+      target: server
+    pull_policy: never
+    init: true
+    restart: unless-stopped
+    pids_limit: 32
+    mem_limit: 256m
+    stop_grace_period: 30s
+    env_file: [server.env]
+    environment:
+      <<: *server-environment
+      ECCLIUM_HTTP_ADDRESS: 0.0.0.0
+      ECCLIUM_HTTP_PORT: '8765'
+      # Caddy schickt den Namen aus MCP_HOST, ein Client auf diesem Rechner
+      # 127.0.0.1 mit dem Port aus HTTP_PORT. Der erste Eintrag ist auch der
+      # Host des Healthchecks.
+      ECCLIUM_ALLOWED_HOSTS: ${MCP_HOST:?MCP_HOST fehlt in .env},127.0.0.1:${HTTP_PORT:-8765}
+      # Nur Caddy darf dem Server die Adresse eines Clients nennen.
+      ECCLIUM_TRUSTED_PROXIES: 192.0.2.2
+      # Die Metriken nur im Netz frontend, nie über Caddy und nie als Port
+      # auf dem Rechner.
+      ECCLIUM_HTTP_METRICS_PORT: '9464'
+      ECCLIUM_HTTP_METRICS_ADDRESS: 0.0.0.0
+      ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS: server:9464
+    ports:
+      - 127.0.0.1:${HTTP_PORT:-8765}:8765
+    volumes:
+      - ./config:/config:ro
+      - ./secrets/server:/run/secrets:ro
+      - server-state:/data
+      - server-keys:/keys
+    networks: [frontend, proxy]
+
+  runner:
+    <<: *hardened
+    image: ecclium-mcp-churchtools-runner:local
+    build:
+      context: ./image
+      target: runner
+    pull_policy: never
+    init: true
+    restart: unless-stopped
+    pids_limit: 32
+    mem_limit: 256m
+    # Ein begonnener Schreibvorgang läuft nach SIGTERM zu Ende (ADR 0036).
+    stop_grace_period: 5m
+    env_file: [runner.env]
+    environment: *runner-environment
+    volumes:
+      - ./config:/config:ro
+      - ./secrets/runner:/run/secrets:ro
+      - runner-state:/data
+      - runner-keys:/keys
+    networks: [runner-int]
+    depends_on:
+      egress:
+        condition: service_healthy
+
+  egress:
+    <<: *hardened
+    # Dasselbe Image wie im Kopf von egress/squid.conf.
+    image: ubuntu/squid:7.2-26.04_edge@sha256:385450caa9d4d97cb6f98736964884918445241e1489a8eefbbc7c48086db2e3
+    entrypoint: [/usr/sbin/squid-gnutls, -f, /etc/squid/squid.conf, -N]
+    restart: unless-stopped
+    tmpfs: [/tmp, /run, /var/run/squid, /var/spool/squid, /var/log/squid]
+    pids_limit: 32
+    mem_limit: 256m
+    healthcheck:
+      # Das Image hat weder curl noch nc, aber perl.
+      test:
+        - CMD
+        - perl
+        - -MIO::Socket::INET
+        - -e
+        - "exit(IO::Socket::INET->new(PeerAddr => '127.0.0.1:3128', Timeout => 3) ? 0 : 1)"
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      start_interval: 1s
+      retries: 3
+    volumes:
+      - ./egress/squid.conf:/etc/squid/squid.conf:ro
+      - ./egress/targets.conf:/etc/squid/ecclium-targets.conf:ro
+    networks: [runner-int, egress-ext]
+
+  caddy:
+    <<: *hardened
+    image: caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+    profiles: [tls]
+    restart: unless-stopped
+    # Port 443 ohne Capability: Im eigenen Netz des Containers gilt jeder
+    # Port als frei für Benutzer ohne Rechte.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    tmpfs: [/tmp, /config]
+    pids_limit: 64
+    mem_limit: 256m
+    environment:
+      MCP_HOST: ${MCP_HOST:?MCP_HOST fehlt in .env}
+    ports:
+      # Voreingestellt nur an 127.0.0.1. Soll Caddy von aussen erreichbar
+      # sein, setzen Sie PUBLIC_ADDRESS in .env auf die Adresse des
+      # Rechners.
+      - ${PUBLIC_ADDRESS:-127.0.0.1}:443:443
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    networks:
+      edge: {}
+      proxy:
+        ipv4_address: 192.0.2.2
+
+  cli:
+    <<: *hardened
+    image: ecclium-mcp-churchtools-server:local
+    pull_policy: never
+    profiles: [cli]
+    init: true
+    pids_limit: 32
+    mem_limit: 256m
+    env_file: [server.env]
+    environment: *server-environment
+    volumes:
+      - ./config:/config:ro
+      # Schreibbar für ecclium token, das die Datei der Tokens ersetzt.
+      - ./secrets/server:/run/secrets
+      - server-state:/data
+      - server-keys:/keys
+    networks: [frontend]
+
+  runner-cli:
+    <<: *hardened
+    image: ecclium-mcp-churchtools-runner:local
+    pull_policy: never
+    profiles: [cli]
+    init: true
+    pids_limit: 32
+    mem_limit: 256m
+    env_file: [runner.env]
+    environment: *runner-environment
+    volumes:
+      - ./config:/config:ro
+      - ./secrets/runner:/run/secrets:ro
+      - runner-state:/data
+      - runner-keys:/keys
+    networks: [runner-int]
+
+  fix-perms:
+    <<: *hardened
+    image: ecclium-mcp-churchtools-runner:local
+    pull_policy: never
+    profiles: [setup]
+    user: '0:0'
+    cap_add: [CHOWN, FOWNER]
+    network_mode: none
+    pids_limit: 32
+    mem_limit: 128m
+    entrypoint: [/nodejs/bin/node, /fix-perms/fix-perms.mjs]
+    volumes:
+      - ./fix-perms.mjs:/fix-perms/fix-perms.mjs:ro
+      - ./config:/v/config
+      - ./secrets:/v/secrets
+      - server-state:/v/server-state
+      - server-keys:/v/server-keys
+      - runner-state:/v/runner-state
+      - runner-keys:/v/runner-keys
+
+networks:
+  # Server und cli: der Weg zu ChurchTools und zum Anmeldedienst.
+  frontend: {}
+  # Nur Server und Caddy, ohne Weg hinaus. Ein Bereich aus der
+  # Dokumentation (RFC 5737), der in keinem gerouteten Netz vorkommt und
+  # so mit keinem Netz Ihres Rechners zusammenstösst. Caddy hat die feste
+  # Adresse 192.0.2.2, der Server eine aus ip_range.
+  proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: 192.0.2.0/29
+          ip_range: 192.0.2.4/30
+  # Nur Caddy: Anfragen von aussen und die Zertifikate von Let's Encrypt.
+  edge: {}
+  # Runner, runner-cli und egress, ohne Weg hinaus.
+  runner-int:
+    internal: true
+  # Nur egress.
+  egress-ext: {}
+
+volumes:
+  # Audit, Zähler, Snapshots und Warteschlange des Servers: sichern.
+  server-state: {}
+  # Tagesschlüssel des Servers: nie sichern.
+  server-keys: {}
+  # Audit, Zustand, Entwürfe und Metriken des Runners: sichern.
+  runner-state: {}
+  # Tagesschlüssel des Runners: nie sichern.
+  runner-keys: {}
+  # Zertifikate von Caddy.
+  caddy-data: {}

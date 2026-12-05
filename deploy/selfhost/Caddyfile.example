@@ -1,0 +1,37 @@
+# Caddy vor Ecclium MCP für ChurchTools, Profil tls des Bundles (ADR 0078).
+#
+# Kopieren Sie diese Datei als Caddyfile neben docker-compose.yml. Den
+# Namen nimmt Caddy aus MCP_HOST in .env, etwa mcp.example.org, und holt
+# für ihn ein Zertifikat von Let's Encrypt. Dafür muss der Name auf diesen
+# Rechner zeigen und Port 443 von aussen erreichbar sein (PUBLIC_ADDRESS
+# in .env).
+#
+# Weiter gehen nur der MCP-Pfad, /healthz und die Metadaten des
+# OAuth-Modus nach RFC 9728. /readyz fragt ChurchTools und verbraucht das
+# Rate-Limit der Gemeinde, /metrics liegt auf einem eigenen Port; beide
+# bleiben intern. Jeder andere Pfad endet bei Caddy mit 404.
+
+{
+	# Keine Schnittstelle zur Verwaltung im Container.
+	admin off
+	# Caddy installiert die eigene Wurzel nicht im Container, wo sie
+	# niemandem nützt. Sie gilt nur für Namen wie localhost.
+	skip_install_trust
+	# Nur TCP: Der Port 443 ist nur für TCP veröffentlicht.
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$MCP_HOST} {
+	@ecclium path /mcp /healthz /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp
+	handle @ecclium {
+		# Caddy setzt X-Forwarded-For selbst und übernimmt keine Angabe des
+		# Clients. Der Server glaubt sie nur von der Adresse von Caddy
+		# (ECCLIUM_TRUSTED_PROXIES).
+		reverse_proxy server:8765
+	}
+	handle {
+		respond 404
+	}
+}
