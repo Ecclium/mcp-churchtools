@@ -286,6 +286,15 @@ const callsOf = (report: MockReport | undefined, method: string): number =>
 // The first line of the warning of the relaxed check (ADR 0038).
 const relaxedWarning = 'Die Prüfung der Dateien mit Geheimnissen ist gelockert';
 
+// How the strict check refuses a secret of a platform: under Linux at its
+// owner. Under macOS a file that root owns in one container belongs to
+// the user who looks in the next, so there its rights refuse it; which of
+// the two depends on how the virtual machine of Docker maps owners.
+const strictRefusals: readonly string[] =
+  process.platform === 'darwin'
+    ? ['gehört einem anderen Benutzer.', 'für andere Benutzer zugänglich.']
+    : ['gehört einem anderen Benutzer.'];
+
 // The secrets as Docker or Kubernetes mount them: copies that belong to
 // root and that everybody in the container may read, the file of the
 // tokens for HTTP among them. Next to them a folder whose token file is a
@@ -631,9 +640,13 @@ const proveSecretFiles = async (work: string): Promise<void> => {
     what: string,
     result: SpawnSyncReturns<string>,
     status: number,
-    text: string,
+    texts: string | readonly string[],
   ): void => {
-    if (result.status !== status || !result.stdout.includes(text)) {
+    const named = (typeof texts === 'string' ? [texts] : texts).some((text) =>
+      result.stdout.includes(text),
+    );
+    const text = typeof texts === 'string' ? texts : texts.join('» oder «');
+    if (result.status !== status || !named) {
       // The problems of the report name codes and fixed paths, no value.
       const problems = result.stdout
         .split('\n')
@@ -641,7 +654,7 @@ const proveSecretFiles = async (work: string): Promise<void> => {
         .slice(0, 2)
         .map((line) => line.trim());
       failures.push(
-        `${what}: Exit ${String(result.status)} statt ${String(status)}, «${text}» ${result.stdout.includes(text) ? 'genannt' : 'fehlt'}. ${problems.join(' | ')}`.trim(),
+        `${what}: Exit ${String(result.status)} statt ${String(status)}, «${text}» ${named ? 'genannt' : 'fehlt'}. ${problems.join(' | ')}`.trim(),
       );
     }
   };
@@ -652,16 +665,16 @@ const proveSecretFiles = async (work: string): Promise<void> => {
       const passed = check('platform', relaxed);
       judge(failures, 'Gelockert', passed, 0, relaxedWarning);
       judge(failures, 'Gelockert', passed, 0, '‹relaxed› (aus');
-      // Under macOS a file that root owns in one container belongs to
-      // the user who looks in the next, so there the mode refuses it.
       judge(
         failures,
         'Streng',
         check('platform', {}),
         78,
-        process.platform === 'darwin'
-          ? 'Die Token-Datei ist auch für die Gruppe oder für andere Benutzer zugänglich.'
-          : 'Die Token-Datei gehört einem anderen Benutzer.',
+        strictRefusals.map((refusal) =>
+          refusal.startsWith('gehört')
+            ? `Die Token-Datei ${refusal}`
+            : `Die Token-Datei ist auch für die Gruppe oder ${refusal}`,
+        ),
       );
       judge(
         failures,
@@ -833,9 +846,14 @@ const proveRunner = async (work: string): Promise<void> => {
         routineId,
         '--preview',
       ]);
-      if (strict.status !== 78) {
+      // 78 alone could be any problem of the configuration; the strict
+      // check of a secret file must be the reason.
+      if (
+        strict.status !== 78 ||
+        !strictRefusals.some((refusal) => strict.stderr.includes(refusal))
+      ) {
         failures.push(
-          `Streng endete die Vorschau mit ${String(strict.status)} statt 78.`,
+          `Streng endete die Vorschau nicht mit 78 an der Prüfung einer Datei mit Geheimnis, sondern mit ${String(strict.status)}: ${strict.stderr.trim().split('\n').slice(0, 2).join(' | ')}`,
         );
       }
       const relaxed = docker([
