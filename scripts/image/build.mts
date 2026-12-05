@@ -5,14 +5,19 @@
 //   pnpm run image:build -- --context-only  (only dist/image/, no Docker)
 //
 // 1. Prepares the context in dist/image/: both tarballs of dist/pack/, a
-//    package.json and a package-lock.json (scripts/image/context.mts).
-// 2. Builds the targets server and runner of deploy/images/Dockerfile and
-//    tags them ecclium-mcp-churchtools-server:dev and
+//    package.json and a package-lock.json (scripts/image/context.mts), a
+//    copy of deploy/images/Dockerfile and SHA256SUMS over these files. The
+//    bundle for self-hosting builds its images from a copy of this folder
+//    (ADR 0078); the checksum of SHA256SUMS, printed with the context,
+//    lets the operator compare the copy with what was built here.
+// 2. Builds the targets server and runner of the Dockerfile in the context
+//    and tags them ecclium-mcp-churchtools-server:dev and
 //    ecclium-mcp-churchtools-runner:dev.
 //
 // Nothing is pushed. The script prints lines in German and ends with 1 on
 // any problem.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -103,9 +108,28 @@ writeFileSync(
   join(out, 'package-lock.json'),
   `${JSON.stringify(imageLockfile(context), null, 2)}\n`,
 );
+copyFileSync(dockerfile, join(out, 'Dockerfile'));
+// The format of sha256sum, so that sha256sum -c checks a copy.
+const sums = [
+  'Dockerfile',
+  context.product.file,
+  context.pluginApi.file,
+  'package-lock.json',
+  'package.json',
+]
+  .map(
+    (file) =>
+      `${createHash('sha256')
+        .update(readFileSync(join(out, file)))
+        .digest('hex')}  ${file}\n`,
+  )
+  .join('');
+writeFileSync(join(out, 'SHA256SUMS'), sums);
+const sumsDigest = createHash('sha256').update(sums).digest('hex');
 process.stdout.write(
   `Der Kontext der Images von Ecclium ${version} liegt in dist/image/, mit zod ${context.zod.version}.\n`,
 );
+process.stdout.write(`Prüfsumme von dist/image/SHA256SUMS: ${sumsDigest}\n`);
 if (contextOnly) process.exit(0);
 
 for (const target of ['server', 'runner'] as const) {
@@ -120,7 +144,7 @@ for (const target of ['server', 'runner'] as const) {
       '--label',
       `org.opencontainers.image.version=${version}`,
       '--file',
-      dockerfile,
+      join(out, 'Dockerfile'),
       out,
     ],
     { cwd: root, stdio: 'inherit' },
