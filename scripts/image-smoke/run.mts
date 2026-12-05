@@ -312,7 +312,14 @@ const proveImages = async (): Promise<void> => {
         '-c',
         'true',
       ]);
+      // 127: Docker found no /bin/sh to start. Any other code, such as 125
+      // for a fault of Docker itself, proves nothing.
       if (shell.status === 0) failures.push('Das Image hat eine Shell.');
+      else if (shell.status !== 127) {
+        failures.push(
+          `Die Probe auf eine Shell endete mit ${String(shell.status)} statt 127.`,
+        );
+      }
       const walk = must(
         docker([
           'run',
