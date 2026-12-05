@@ -197,6 +197,31 @@ describe('composeModelProviders', () => {
     ]);
   });
 
+  // A platform may mount a key with an owner and rights of its own: only
+  // the relaxed check of the official image reads it (ADR 0038).
+  it('reads a key file that others may read only with the relaxed check', () => {
+    const providers = providersOf({
+      alias: 'default',
+      apiKeyFile: keyFile('platform', makeCanary('token').value, 0o644),
+    });
+    expect(
+      composeModelProviders({
+        secretFileCheck: 'strict',
+        providers,
+        logger,
+        clock,
+      }),
+    ).toEqual({ ok: false, alias: 'default', code: 'token_file_mode' });
+    const built = composeModelProviders({
+      secretFileCheck: 'relaxed',
+      providers,
+      logger,
+      clock,
+    });
+    expect(built.ok).toBe(true);
+    if (built.ok) open.push(built);
+  });
+
   it('destroys the transports built so far when a provider fails the guard', () => {
     const destroyed: string[] = [];
     const [valid] = providersOf({

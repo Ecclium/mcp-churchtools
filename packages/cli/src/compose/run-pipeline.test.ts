@@ -253,11 +253,12 @@ const setup = (options: SetupOptions = {}) => {
       readonly checkTokensDir?: typeof checkRunnerTokensDir;
       readonly ownAccount?: boolean;
       readonly runner?: boolean;
+      readonly config?: EccliumConfig;
     } = {},
   ): RunPipelineResult => {
-    const { runner, ...rest } = extra;
+    const { runner, config: other, ...rest } = extra;
     const built = composeRunPipeline({
-      config: runner === true ? runnerConfig : config,
+      config: other ?? (runner === true ? runnerConfig : config),
       catalog,
       writer,
       clock,
@@ -473,6 +474,27 @@ describe('a pipeline of a run without a token file the checks accept', () => {
     tokenFile(accountFile, accountToken, 0o640);
     expect(build(routineId)).toEqual({ ok: false, code: 'token_file_mode' });
     expect(doubles).toHaveLength(0);
+  });
+
+  // A platform may mount the folder and its files with an owner and rights
+  // of its own: only the relaxed check of the official image takes them
+  // (ADR 0038).
+  it('is built for a folder and a token file that others may use only with the relaxed check', () => {
+    const { config, tokensDir, accountFile, accountToken, build } = setup();
+    const relaxed: EccliumConfig = Object.freeze({
+      ...config,
+      secretFileCheck: 'relaxed',
+    });
+    tokenFile(accountFile, accountToken, 0o644);
+    expect(build(routineId)).toEqual({ ok: false, code: 'token_file_mode' });
+    expect(build(routineId, { config: relaxed })).toMatchObject({ ok: true });
+    chmodSync(tokensDir, 0o777);
+    expect(build(routineId)).toEqual({
+      ok: false,
+      code: 'runner_tokens_dir_mode',
+    });
+    expect(build(routineId, { config: relaxed })).toMatchObject({ ok: true });
+    chmodSync(tokensDir, 0o700);
   });
 
   it('is not built for an alias without its token file', () => {

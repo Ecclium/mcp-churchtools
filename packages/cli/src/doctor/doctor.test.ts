@@ -624,9 +624,12 @@ describe('ecclium doctor', () => {
   // runner start, but doctor counts it (ADR 0038); anywhere else the start
   // ends with the problem.
   it('counts the relaxed check of the secret files as a finding', async () => {
-    const { doctor } = setup({
+    const { doctor, modelKeyFile } = setup({
       extra: { ECCLIUM_SECRET_FILE_CHECK: 'relaxed' },
     });
+    // A key that others may read, as a platform may mount it: relaxed,
+    // doctor reads it as the runner does and finds nothing in it.
+    chmodSync(modelKeyFile, 0o644);
     const inImage: typeof loadConfig = (sources) =>
       loadConfig({
         ...sources,
@@ -639,6 +642,9 @@ describe('ecclium doctor', () => {
     expect(stdout).toContain(warningsHeading);
     expect(stdout).toContain(`  - ${warningText('secret_file_check_relaxed')}`);
     expect(findings(stdout)).toContain(`Befund: ${secretFileCheckRelaxedText}`);
+    expect(findings(stdout).filter((line) => line.includes('Modell'))).toEqual(
+      [],
+    );
     const outside = await doctor();
     expect(outside.code).toBe(exitCodes.invalidConfig);
     expect(outside.stdout.join('\n')).toContain(

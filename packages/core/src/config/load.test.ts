@@ -6969,6 +6969,35 @@ describe('loadConfig and the check of secret files (ADR 0038)', () => {
     expect(codes(strict)).toContain('ping_url_file_owner');
   });
 
+  it('relaxes the token files of the accounts that the policy names', () => {
+    const files = pathFiles({
+      [policyPath]: memoryFiles(runnerPolicy(['bericht'])).fs,
+      [ownTokenPath]: memoryFiles().fs,
+      [accountTokenPath('bericht')]: foreignFile(),
+    });
+    expect(
+      problems(inImage(runnerEnv(relaxed), { transport: 'runner', files })),
+    ).toEqual([]);
+    expect(codes(inImage(runnerEnv(), { transport: 'runner', files }))).toEqual(
+      ['runner_token_file_owner'],
+    );
+  });
+
+  it('relaxes the key of the marking', () => {
+    const key = memoryFiles(`${keyHex('m')}\n`, { stats: foreign }).fs;
+    const environment = { ...valid(), ECCLIUM_MARKER_KEY_FILE: markerKeyPath };
+    const files = pathFiles({
+      [tokenPath]: memoryFiles().fs,
+      [markerKeyPath]: key,
+    });
+    expect(
+      problems(inImage({ ...environment, ...relaxed }, { files })),
+    ).toEqual([]);
+    expect(codes(inImage(environment, { files }))).toEqual([
+      'marker_key_file_owner',
+    ]);
+  });
+
   it('relaxes the key of the pseudonyms', () => {
     const key = memoryFiles(`${keyHex('p')}\n`, { stats: foreign }).fs;
     const environment = { ...valid(), ECCLIUM_PSEUDONYM_KEY_FILE: keyPath };

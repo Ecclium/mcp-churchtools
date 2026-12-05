@@ -390,17 +390,36 @@ describe('ecclium serve-http', () => {
     assertNoCanary(session.text(), [canary.token, canary.email], 'stderr');
   });
 
-  // In the official image a platform may mount the file of the tokens so
-  // that others may read it (ADR 0038): the start and every request read
-  // it with the relaxed check, and the start says so. The loader opens the
-  // file up before it reads, so that the start already meets it so.
-  it('reads a file of the tokens that others may read in the official image, at the start and for each request', async () => {
+  // A file of the tokens that others may write, as the stand-in for one a
+  // platform mounts with an owner and rights of its own (ADR 0038). The
+  // loader opens the file up before it reads, so that the start already
+  // meets it so.
+  const openTokensUp = (sources: Parameters<typeof loadConfig>[0]) => {
+    const path = sources.environment['ECCLIUM_HTTP_TOKENS_FILE'];
+    if (path !== undefined) chmodSync(path, 0o666);
+  };
+
+  it('does not start strictly with a file of the tokens that others may write: 78, and binds nothing', async () => {
+    const session = setup({
+      extra: {
+        load: (sources) => {
+          openTokensUp(sources);
+          return loadConfig(sources);
+        },
+      },
+    });
+    await expect(session.run).resolves.toBe(exitCodes.invalidConfig);
+    expect(session.listened).toEqual([]);
+  });
+
+  // In the official image the start and every request read that file with
+  // the relaxed check, and the start says so.
+  it('reads a file of the tokens that others may write in the official image, at the start and for each request', async () => {
     const session = setup({
       environment: { ECCLIUM_SECRET_FILE_CHECK: 'relaxed' },
       extra: {
         load: (sources) => {
-          const path = sources.environment['ECCLIUM_HTTP_TOKENS_FILE'];
-          if (path !== undefined) chmodSync(path, 0o644);
+          openTokensUp(sources);
           return loadConfig({
             ...sources,
             imageMarkerFiles: {
