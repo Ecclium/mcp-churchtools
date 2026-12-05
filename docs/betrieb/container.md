@@ -51,7 +51,7 @@ Starten Sie jeden Container der Images so wie der Smoke-Test:
 
 Im Smoke-Test am 05.12.2026 brauchten Server und Daemon samt Healthcheck an arm64 höchstens 92,2 MiB und 16 Prozesse.
 
-Ein neues Volume von Docker gehört root. Übergeben Sie es vor dem ersten Start dem Benutzer 65532, wie unter «Benutzer und Rechte» in [Runner](runner.md#benutzer-und-rechte) beschrieben. Die Images selbst haben dafür keine Shell.
+Ein neues Volume von Docker gehört root. Übergeben Sie es vor dem ersten Start dem Benutzer 65532, wie unter «Benutzer und Rechte» in [Runner](runner.md#benutzer-und-rechte) beschrieben. Die Images selbst haben dafür keine Shell. Dasselbe gilt für eingebundene Dateien mit Geheimnissen wie die Token-Datei für ChurchTools: Sie gehören dem Benutzer 65532 und geben Gruppe und anderen keine Rechte, etwa mit den Rechten 600. Sonst startet Ecclium nicht und nennt den Grund.
 
 ### Ohne Permission Model
 
@@ -66,8 +66,10 @@ Im Container muss `ECCLIUM_HTTP_ADDRESS` `0.0.0.0` oder `::` sein. Die Voreinste
 Die Datei der Bearer-Tokens legen Sie mit dem Image selbst an, dann gehört sie dem Benutzer 65532. Das neue Token geht allein auf stdout, hier direkt in eine Datei, die nur Ihr Benutzer lesen kann:
 
 ```sh
-(umask 077 && docker run --rm --network none --read-only --cap-drop ALL \
-  --security-opt no-new-privileges:true \
+(umask 077 && docker run --rm --network none \
+  --read-only --tmpfs /tmp --cap-drop ALL \
+  --security-opt no-new-privileges:true --init \
+  --pids-limit 32 --memory 256m \
   -v ecclium-server-config:/config \
   -e ECCLIUM_HTTP_TOKENS_FILE=/config/http-tokens.yaml \
   ecclium-mcp-churchtools-server:dev token create claude-code-buero \
@@ -113,7 +115,7 @@ Jedes Image ruft für seinen Healthcheck `ecclium health` auf, ohne Shell und mi
 
 Docker zählt jeden Code ausser 0 als gescheiterte Prüfung. Ein anderer Code, etwa 1, heisst, dass Node.js selbst abgebrochen ist.
 
-- **`ecclium health http`** fragt den Server im selben Container einmal nach `/healthz`: an `127.0.0.1`, wenn `ECCLIUM_HTTP_ADDRESS` `0.0.0.0` oder `::` ist, sonst an diese Adresse, am Port aus `ECCLIUM_HTTP_PORT` und mit dem ersten Eintrag aus `ECCLIUM_ALLOWED_HOSTS` als `Host`. Er geht ohne Proxy, ohne TLS und ohne Token und wartet höchstens eine Sekunde auf die Verbindung und anderthalb auf die Antwort. Gesund ist der Server bei 200.
+- **`ecclium health http`** fragt den Server im selben Container einmal nach `/healthz`: an `127.0.0.1`, wenn `ECCLIUM_HTTP_ADDRESS` `0.0.0.0` oder `::` ist, sonst an diese Adresse, am Port aus `ECCLIUM_HTTP_PORT` und mit dem ersten Eintrag aus `ECCLIUM_ALLOWED_HOSTS` als `Host`. Er geht ohne Proxy, ohne TLS und ohne Token und wartet höchstens eine Sekunde auf die Verbindung und je anderthalb auf Kopf und Körper der Antwort. Gesund ist der Server bei 200 mit einer ganzen Antwort in der Frist.
 - **`ecclium health runner`** liest die Metrikdatei aus `ECCLIUM_RUNNER_METRICS_FILE`. Gesund ist der Daemon, solange er sie vor höchstens 20 Minuten plus 30 Minuten je Routine in der Datei geschrieben hat. Er schreibt sie bei seinem Start und nach jedem Durchgang, und er schaut mindestens alle 15 Minuten nach seinen Routinen ([Runner](runner.md#metrikdatei)).
 
 | Image  | Intervall   | Frist      | Anlauf                               | Versuche |
