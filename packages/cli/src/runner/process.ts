@@ -421,6 +421,7 @@ export function openRunnerProcess(
             logger: modelLogger,
             clock,
             proxy: config.egressProxy,
+            secretFileCheck: config.secretFileCheck,
             ...(options.readModelKey === undefined
               ? {}
               : { readKey: options.readModelKey }),

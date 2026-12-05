@@ -138,6 +138,7 @@ const setup = (file = tokensFile) => {
   const logger = createLogger({ writer: stderr, clock, minLevel: 'debug' });
   const store = createMemoryQuotaStore();
   const signIn = createBearerSignIn({
+    check: 'strict',
     tokensFile: file,
     clock,
     lastUse: { store, logger },

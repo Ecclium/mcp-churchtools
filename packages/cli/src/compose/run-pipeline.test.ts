@@ -429,7 +429,7 @@ describe('a pipeline of a run without a token file the checks accept', () => {
     const built = build(routineId, {
       readToken: (dir, alias) => {
         asked.push(alias);
-        return readRunnerToken(dir, alias);
+        return readRunnerToken(dir, alias, undefined, 'strict');
       },
     });
     expect(built).toEqual({ ok: false, code: 'runner_tokens_dir_unset' });
@@ -449,7 +449,7 @@ describe('a pipeline of a run without a token file the checks accept', () => {
     let checks = 0;
     const checkTokensDir: typeof checkRunnerTokensDir = (dir) => {
       checks += 1;
-      return checkRunnerTokensDir(dir);
+      return checkRunnerTokensDir(dir, undefined, 'strict');
     };
     expect(build(routineId, { checkTokensDir })).toMatchObject({ ok: true });
     // The folder lost its rights while the runner ran: the next run reads

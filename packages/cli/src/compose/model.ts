@@ -18,6 +18,7 @@ import {
   guardModelProvider,
   type ProviderSettings,
   readProviderKey,
+  type SecretFileCheck,
   type TokenFileCode,
 } from '@ecclium/mcp-churchtools-core';
 import {
@@ -43,6 +44,8 @@ export interface ModelComposeOptions {
    * (ADR 0035).
    */
   readonly proxy?: string | undefined;
+  /** How owner and rights of a key file are checked (ADR 0038). */
+  readonly secretFileCheck: SecretFileCheck;
   /** Only for tests: reads the file of a key. */
   readonly readKey?: typeof readProviderKey;
   /** Only for tests: builds the transport to an endpoint. */
@@ -92,6 +95,7 @@ const destroyAll = (transports: readonly ModelTransport[]): void => {
  *   providers: config.providers ?? [],
  *   logger,
  *   clock: systemClock,
+ *   secretFileCheck: config.secretFileCheck,
  * });
  * if (!built.ok) report(built.alias, built.code);
  * ```
@@ -105,7 +109,11 @@ export function composeModelProviders(
   const models = new Map<string, GuardedModel>();
   try {
     for (const provider of options.providers) {
-      const key = readKey(provider.apiKeyFile);
+      const key = readKey(
+        provider.apiKeyFile,
+        undefined,
+        options.secretFileCheck,
+      );
       if (!key.ok) {
         destroyAll(transports);
         return Object.freeze({

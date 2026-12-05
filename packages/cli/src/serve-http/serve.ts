@@ -402,7 +402,11 @@ export async function runServeHttp(
   // that a typo does not wait for the first client. While the server runs
   // it reads the file anew for every request (ADR 0074).
   if (httpTokensFile !== undefined) {
-    const tokens = readBearerTokensFile(httpTokensFile);
+    const tokens = readBearerTokensFile(
+      httpTokensFile,
+      undefined,
+      config.secretFileCheck,
+    );
     if (!tokens.ok) {
       output.stderr(tokensFileText(tokens.code, tokens.field, tokens.line));
       return exitCodes.invalidConfig;
@@ -699,6 +703,7 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
             bearer: createBearerSignIn({
               tokensFile: config.httpTokensFile,
               clock,
+              check: config.secretFileCheck,
               ...(quota === undefined
                 ? {}
                 : { lastUse: { store: quota, logger } }),

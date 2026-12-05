@@ -83,7 +83,12 @@ describe('composeModelProviders', () => {
         apiKeyFile: keyFile('extern', makeCanary('token').value),
       },
     );
-    const built = composeModelProviders({ providers, logger, clock });
+    const built = composeModelProviders({
+      secretFileCheck: 'strict',
+      providers,
+      logger,
+      clock,
+    });
     expect(built.ok).toBe(true);
     if (!built.ok) return;
     open.push(built);
@@ -101,6 +106,7 @@ describe('composeModelProviders', () => {
     });
     let double: ReturnType<typeof createModelEndpointDouble> | undefined;
     const built = composeModelProviders({
+      secretFileCheck: 'strict',
       providers,
       logger,
       clock,
@@ -167,6 +173,7 @@ describe('composeModelProviders', () => {
       },
     );
     const built = composeModelProviders({
+      secretFileCheck: 'strict',
       providers,
       logger,
       clock,
@@ -204,6 +211,7 @@ describe('composeModelProviders', () => {
     };
     expect(() =>
       composeModelProviders({
+        secretFileCheck: 'strict',
         providers: [valid, outside],
         logger,
         clock,
@@ -221,7 +229,12 @@ describe('composeModelProviders', () => {
   });
 
   it('builds nothing without providers', async () => {
-    const built = composeModelProviders({ providers: [], logger, clock });
+    const built = composeModelProviders({
+      secretFileCheck: 'strict',
+      providers: [],
+      logger,
+      clock,
+    });
     expect(built.ok && built.models.size).toBe(0);
     if (built.ok) await built.close();
   });
