@@ -57,7 +57,7 @@ Läuft der Server, schreibt er auf stderr, unter welcher Adresse er Anfragen ann
 - `ECCLIUM_HTTP_ADDRESS` nimmt eine ausgeschriebene IP-Adresse, etwa `0.0.0.0` in einem Container. Ausserhalb von Loopback braucht sie `ECCLIUM_ALLOWED_HOSTS`, sonst bricht der Start ab: Eine fremde Webseite könnte den Server sonst über DNS-Rebinding ansprechen.
 - `ECCLIUM_ALLOWED_HOSTS` nennt die Hosts, unter denen Clients den Server erreichen, etwa `mcp.example.org` oder `mcp.example.org:8443`. Ein Eintrag ohne Port erlaubt nur den Namen ohne Port. Gesetzt gelten nur diese Einträge, auch die Namen von Loopback nur, wenn die Liste sie nennt.
 
-Der Server selbst spricht kein TLS. Wer ihn über das lokale Netz oder das Internet erreichbar macht, setzt einen Reverse-Proxy mit TLS davor; die Anleitung dazu folgt mit dem Bundle für das Self-Hosting.
+Der Server selbst spricht kein TLS. Wer ihn über das lokale Netz oder das Internet erreichbar macht, setzt einen Reverse-Proxy mit TLS davor, im Bundle für das Self-Hosting Caddy ([Self-Hosting](selfhost.md#8-reverse-proxy-und-tls)).
 
 ### Rate-Limit und Reverse-Proxy
 
@@ -148,7 +148,7 @@ Im Image fragt der Healthcheck von Docker `/healthz` mit `ecclium health http` a
 
 Die Frage von `/readyz` schreibt keine Zeile ins Audit: Sie ist kein Aufruf eines Tools und gibt vom Konto nichts weiter ([Datenschutz](../privacy.md)). Ein Wechsel zwischen bereit und nicht bereit steht im Log als `http_ready` oder `http_not_ready`; den Grund nennen die Zeilen des Clients davor ([Logzeilen](../log-events.md)).
 
-Geben Sie `/readyz` nicht nach aussen frei, weil jede Anfrage dort ChurchTools einmal je Minute fragen lässt. Das Bundle für das Self-Hosting, das ein späterer Schritt dieser Phase bringt, soll nur den Pfad für MCP, `/healthz` und die Metadaten für OAuth freigeben.
+Geben Sie `/readyz` nicht nach aussen frei, weil jede Anfrage dort ChurchTools einmal je Minute fragen lässt. Das Bundle für das Self-Hosting gibt über Caddy nur den Pfad für MCP, `/healthz` und die Metadaten für OAuth frei, und die Metriken antworten dort nur im Netz des Servers ([Self-Hosting](selfhost.md#8-reverse-proxy-und-tls)).
 
 ### Metriken
 

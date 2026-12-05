@@ -1,0 +1,262 @@
+# Self-Hosting mit Docker Compose
+
+**In Entwicklung.** Es gibt noch keine veröffentlichte Version und keine veröffentlichten Images. Diese Seite führt Sie mit dem Bundle aus `deploy/selfhost/` zu einer Installation auf einem Linux-Rechner: der Server über HTTP hinter Caddy mit TLS, der Runner der Routinen in einem internen Netz hinter Squid und die Befehle für Betreiber, alles mit Docker Compose ([ADR 0078](../adr/0078-bundle-fuer-das-self-hosting.md)). Ein Befehl, der alles einrichtet, fehlt noch; die Schritte unten gehen Sie von Hand.
+
+Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.
+
+## Zuerst die Grenzen
+
+- Geprüft ist das Bundle unter Linux auf amd64 und arm64, in CI bei jedem Pull Request mit Stellvertretern für ChurchTools und ein Modell ([Was die Prüfung belegt](#was-die-prüfung-belegt)). Gegen eine echte ChurchTools-Instanz, mit Let's Encrypt und mit Docker Desktop unter macOS oder Windows lief es noch nicht.
+- Docker Desktop und manche NAS zeigen eingebundene Ordner mit anderen Besitzern, als Ecclium verlangt. Dort startet Ecclium womöglich nicht ([Ohne Besitz der Dateien](#ohne-besitz-der-dateien)).
+- Die Images bauen Sie selbst aus dem Quellcode, bis es veröffentlichte gibt.
+- Wer den Server aus dem Internet erreichen soll, braucht einen Namen im DNS, der auf den Rechner zeigt, und Port 443 von aussen.
+
+## Was Sie brauchen
+
+- Einen Linux-Rechner mit Docker Engine und dem Plugin Docker Compose v2, mit lokalem Dateisystem, ohne Netzlaufwerk.
+- Einen Rechner mit dem Repository, Node.js, pnpm und Docker, um die Images zu bauen, wie unter [Container-Images](container.md#bauen). Das darf derselbe sein.
+- In ChurchTools zwei Dienstkonten, eines für den Server und eines für den Runner, mit Token ([Dienstkonto](dienstkonto.md)). Runner und Server teilen kein Token.
+- Für eine Routine mit Modell einen Anbieter und einen Schlüssel dafür ([Anbieter](../providers.md)).
+
+## Aufbau
+
+| Dienst       | Image                                  | Netze                      | Port am Rechner                        |
+| ------------ | -------------------------------------- | -------------------------- | -------------------------------------- |
+| `server`     | `ecclium-mcp-churchtools-server:local` | `frontend`, `proxy`        | `127.0.0.1:8765`                       |
+| `runner`     | `ecclium-mcp-churchtools-runner:local` | `runner-int`               | keiner                                 |
+| `egress`     | `ubuntu/squid` per Digest              | `runner-int`, `egress-ext` | keiner                                 |
+| `caddy`      | `caddy` per Digest, Profil `tls`       | `edge`, `proxy`            | `127.0.0.1:443`, oder `PUBLIC_ADDRESS` |
+| `cli`        | Image des Servers, Profil `cli`        | `frontend`                 | keiner                                 |
+| `runner-cli` | Image des Runners, Profil `cli`        | `runner-int`               | keiner                                 |
+| `fix-perms`  | Image des Runners, Profil `setup`      | keines                     | keiner                                 |
+
+- `proxy` und `runner-int` sind interne Netze ohne Weg hinaus. Caddy erreicht den Server nur über `proxy`, mit der festen Adresse `192.0.2.2`, und nur ihr glaubt der Server die Kopfzeile `X-Forwarded-For` ([Rate-Limit und Reverse-Proxy](http.md#rate-limit-und-reverse-proxy)).
+- Der Runner erreicht ChurchTools und das Modell nur über Squid ([Grenze im Netz mit Squid](egress.md)). Der Server geht über `frontend` direkt hinaus; ihn begrenzt die Positivliste im Code.
+- Jeder Container läuft mit nur lesbarem Dateisystem, `/tmp` im Speicher, ohne Capabilities, ohne neue Rechte und mit Grenzen für Prozesse und Speicher ([Container starten](container.md#container-starten)). `fix-perms` läuft als root, aber ohne Netz und nur mit den Capabilities `CHOWN` und `FOWNER`.
+- Die Metriken des Servers antworten nur im Netz `frontend` unter `http://server:9464/metrics`, nie über Caddy und nie auf dem Rechner. Die des Runners liegen als Datei `/data/metrics/runner.prom` im Volume `runner-state` ([Runner](runner.md)).
+
+Der Ordner der Installation sieht am Ende so aus:
+
+```text
+ecclium/                   700, Ihr Benutzer
+  docker-compose.yml       aus docker-compose.example.yml, unverändert
+  .env  server.env  runner.env  Caddyfile  fix-perms.mjs
+  image/                   Kontext der Images, Kopie von dist/image/
+  egress/squid.conf        Vorlage, unverändert
+  egress/targets.conf      Liste aus ecclium init egress
+  config/                  nach fix-perms: Benutzer 65532, 755 und 644
+    policy.yaml  providers.yaml  routines/
+    stop/                  Ihr Benutzer, 755: Kill-Switches
+  secrets/                 Ihr Benutzer, 700
+    server/                nach fix-perms: Benutzer 65532, 700, Dateien 400
+    runner/                nach fix-perms: Benutzer 65532, 700, Dateien 400
+```
+
+## 1. Images bauen
+
+Bauen Sie auf dem Rechner mit dem Repository Produkt, Tarballs und den Kontext der Images:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm run product:pack
+pnpm run image:build -- --context-only
+```
+
+`dist/image/` enthält danach die beiden Tarballs, `package.json`, `package-lock.json`, eine Kopie des Dockerfiles und `SHA256SUMS`. Der letzte Befehl nennt die Prüfsumme von `SHA256SUMS` selbst. Notieren Sie sie.
+
+Kopieren Sie `dist/image/` auf den Linux-Rechner als `image/` in den Ordner der Installation (Schritt 2) und vergleichen Sie dort:
+
+```sh
+cd /pfad/zu/ecclium
+sha256sum image/SHA256SUMS
+(cd image && sha256sum -c SHA256SUMS)
+```
+
+Die erste Zeile muss die notierte Prüfsumme zeigen, die zweite jede Datei mit «OK». Erst dann baut Docker Compose die Images daraus:
+
+```sh
+docker compose build
+```
+
+`npm ci` prüft beim Bau jede Prüfsumme der Sperrdatei und führt kein Skript eines Pakets aus ([Container-Images](container.md#bauen)). Die Images heissen `ecclium-mcp-churchtools-server:local` und `ecclium-mcp-churchtools-runner:local` und bleiben auf dem Rechner. Von denen aus `pnpm run image:build` unterscheiden sie sich nur in Labels: Das Label mit der Version setzt nur `image:build`, und Compose fügt eigene hinzu.
+
+## 2. Ordner anlegen
+
+Legen Sie den Ordner der Installation an und kopieren Sie die Dateien aus `deploy/selfhost/` des Repositorys hinein:
+
+```sh
+mkdir -m 700 /pfad/zu/ecclium
+cd /pfad/zu/ecclium
+cp /pfad/zum/repository/deploy/selfhost/docker-compose.example.yml docker-compose.yml
+cp /pfad/zum/repository/deploy/selfhost/.env.example .env
+cp /pfad/zum/repository/deploy/selfhost/server.env.example server.env
+cp /pfad/zum/repository/deploy/selfhost/runner.env.example runner.env
+cp /pfad/zum/repository/deploy/selfhost/Caddyfile.example Caddyfile
+cp /pfad/zum/repository/deploy/selfhost/fix-perms.mjs fix-perms.mjs
+mkdir -m 755 egress config config/routines config/stop
+cp /pfad/zum/repository/deploy/selfhost/egress/squid.conf egress/squid.conf
+: > egress/targets.conf
+cp /pfad/zum/repository/deploy/selfhost/policy.example.yaml config/policy.yaml
+mkdir -m 700 secrets secrets/server secrets/runner
+```
+
+`docker-compose.yml` ändern Sie nicht. Was Sie einstellen, steht in drei Dateien:
+
+- `.env` liest Docker Compose selbst: `MCP_HOST`, der Name des Servers, etwa `mcp.example.org`; `HTTP_PORT`, der Port am Rechner; `PUBLIC_ADDRESS`, die Adresse, an der Caddy wartet.
+- `server.env` geht an `server` und `cli`, `runner.env` an `runner` und `runner-cli`. Tragen Sie in beiden `ECCLIUM_CHURCHTOOLS_URL` ein. Jede Variable beschreibt [Konfiguration](../configuration.md). Die Pfade im Container setzt `docker-compose.yml`, seine Werte gehen vor.
+
+`egress/targets.conf` bleibt bis Schritt 6 leer. Mit einer leeren Liste lässt Squid nichts durch.
+
+## 3. Konfiguration
+
+- `config/policy.yaml`: Tragen Sie unter `interactive.inquiriesTo` und `contacts` ein, wen man bei Fragen erreicht, und unter `targets` die Ziele, auf die bestätigte Schreibvorgänge gehen dürfen ([Richtlinie](../policy.md)). Der Server schreibt erst mit `ECCLIUM_READ_ONLY=false` in `server.env`.
+- `config/providers.yaml` und `config/routines/`: die Anbieter und Routinen des Runners, wie unter [Runner einrichten](runner-einrichten.md). Die Schlüsseldatei eines Anbieters liegt in `secrets/runner/`, im Container unter `/run/secrets/`, etwa `apiKeyFile: /run/secrets/model_api_key`.
+
+## 4. Geheimnisse
+
+Legen Sie jede Datei mit den Rechten 600 an, ein Geheimnis je Datei:
+
+| Datei                             | Inhalt                                                          |
+| --------------------------------- | --------------------------------------------------------------- |
+| `secrets/server/ct_token_server`  | Token des Dienstkontos des Servers                              |
+| `secrets/server/server_mac_key`   | Schlüssel der Kennzeichnung des Servers, `openssl rand -hex 32` |
+| `secrets/runner/ct_token_runner`  | Token des eigenen Dienstkontos des Runners                      |
+| `secrets/runner/ct_token_<Alias>` | Token jedes weiteren Kontos, das die Richtlinie nennt           |
+| `secrets/runner/pseudonym_key`    | Schlüssel der Pseudonyme, `openssl rand -hex 32`                |
+| `secrets/runner/runner_mac_key`   | Schlüssel der Kennzeichnung des Runners, `openssl rand -hex 32` |
+| `secrets/runner/model_api_key`    | Schlüssel des Anbieters, wie `providers.yaml` ihn nennt         |
+
+Etwa so, ohne dass das Geheimnis in der Liste Ihrer Befehle landet:
+
+```sh
+(umask 077 && openssl rand -hex 32 > secrets/server/server_mac_key)
+```
+
+Der Runner sieht nur `secrets/runner/`, der Server nur `secrets/server/`. Die Datei der Bearer-Tokens `secrets/server/http-tokens.yaml` legt Schritt 6 an.
+
+## 5. Dateien übergeben
+
+Ecclium läuft als Benutzer 65532 und verlangt, dass ihm Konfiguration und Geheimnisse gehören und Gruppe und andere sie nicht schreiben können. Vorher endet jeder Befehl mit 78, etwa so:
+
+```sh
+docker compose run --rm -T cli config check
+```
+
+`fix-perms` übergibt `config/`, `secrets/server/`, `secrets/runner/` und die Volumes dem Benutzer 65532:
+
+```sh
+docker compose --profile setup run --rm fix-perms
+```
+
+- `config/`: Ordner 755, Dateien 644, damit Sie sie weiter lesen. `config/stop` bleibt Ihr Ordner, nur das Schreibrecht für Gruppe und andere geht weg.
+- `secrets/server/` und `secrets/runner/`: Ordner 700, Dateien 400. `secrets/` selbst bleibt Ihr Ordner mit 700.
+- Einen Link, eine Datei mit einem zweiten Namen oder etwas, das weder Datei noch Ordner ist, lässt `fix-perms` unverändert und nennt es; dann endet es mit einem Fehler.
+- Ein zweiter Lauf ändert nichts mehr.
+
+Danach ändern Sie eine Datei in `config/` oder `secrets/` mit den Rechten von root, etwa mit `sudo`, und lassen `fix-perms` erneut laufen. Server und Runner lesen Richtlinie, Anbieter und Routinen nur beim Start: Starten Sie beide danach neu (Schritt 7).
+
+## 6. Token, Liste der Ziele, Prüfung
+
+Ein Bearer-Token für einen Client legt `cli` an, in der Datei `secrets/server/http-tokens.yaml`. Das Token geht allein auf stdout, hier in eine Datei, die nur Sie lesen können:
+
+```sh
+(umask 077 && docker compose run --rm -T cli token create claude-code-buero > /pfad/zum/client-token)
+```
+
+Ein Token für Schreib-Tools braucht `--write` ([Bearer-Tokens](http.md#bearer-tokens)). Die Liste der Ziele für Squid erzeugt `runner-cli` aus der Konfiguration des Runners:
+
+```sh
+docker compose run --rm -T runner-cli init egress > egress/targets.conf.neu && mv egress/targets.conf.neu egress/targets.conf
+```
+
+Ersetzen Sie die Liste nur, wenn der Befehl mit 0 endet, und hängen Sie nie eine Liste an eine bestehende an ([Liste der Ziele erzeugen](egress.md#liste-der-ziele-erzeugen)). Nach jeder Änderung von `ECCLIUM_CHURCHTOOLS_URL`, der Anbieter, der Ping-URL oder von `ECCLIUM_EGRESS_ALLOW_LAN` in `runner.env` erzeugen Sie die Liste neu und starten Squid neu, wenn er schon läuft: `docker compose restart egress`. Dann prüfen Sie die Konfiguration beider:
+
+```sh
+docker compose run --rm -T cli config check
+docker compose run --rm -T runner-cli config check --runner
+```
+
+## 7. Starten
+
+```sh
+docker compose --profile tls up --detach
+docker compose ps
+```
+
+Squid startet zuerst, der Runner erst, wenn Squid gesund ist. Nach kurzer Zeit zeigt `docker compose ps` Server, Runner und Squid als `healthy`; Caddy hat keinen Healthcheck und zeigt nur `running`. Ein Runner, der nicht gesund wird, nennt den Grund in `docker compose logs runner`; endet er mit 69, erreicht er ChurchTools nicht durch Squid, meist weil die Liste aus Schritt 6 fehlt.
+
+Ohne das Profil `tls` startet Caddy nicht, und der Server ist nur unter `http://127.0.0.1:8765/mcp` auf diesem Rechner erreichbar, etwa für Claude Code auf demselben Rechner ([Claude Code](http.md#claude-code)). Ein anderer Reverse-Proxy als Caddy ist im Bundle nicht vorgesehen: Der Server glaubt `X-Forwarded-For` nur von der Adresse von Caddy, und hinter einem anderen Proxy zählen die Fehlversuche aller Clients zusammen.
+
+## 8. Reverse-Proxy und TLS
+
+Caddy nimmt Anfragen an den Namen aus `MCP_HOST` an und gibt nur weiter:
+
+- `/mcp`, den Weg der Clients;
+- `/healthz`, für eine Überwachung von aussen;
+- `/.well-known/oauth-protected-resource` und `/.well-known/oauth-protected-resource/mcp`, die Metadaten des [OAuth-Modus](http.md#oauth-modus). Ohne ihn antwortet der Server dort mit 404.
+
+Jeder andere Pfad endet bei Caddy mit 404, auch `/readyz`, weil jede Frage dort ChurchTools fragen lässt, und `/metrics`. Caddy ersetzt `X-Forwarded-For` durch die Adresse des Clients und übernimmt keine Angabe des Clients selbst.
+
+Voreingestellt wartet Caddy nur an `127.0.0.1:443`. Für Clients aus dem Internet, etwa claude.ai:
+
+1. Legen Sie im DNS für Ihren Namen, etwa `mcp.example.org`, einen Eintrag an, der auf die öffentliche Adresse des Rechners zeigt.
+2. Setzen Sie in `.env` `MCP_HOST=mcp.example.org` und `PUBLIC_ADDRESS` auf die Adresse des Rechners, an der Anfragen von aussen ankommen, etwa `203.0.113.10`. Öffnen Sie Port 443 in der Firewall.
+3. Starten Sie Caddy und den Server neu: `docker compose --profile tls up --detach`.
+
+Caddy holt dann für den Namen ein Zertifikat von Let's Encrypt über Port 443 und erneuert es selbst; die Zertifikate liegen im Volume `caddy-data`. Port 80 veröffentlicht das Bundle nicht. Clients verbinden sich mit `https://mcp.example.org/mcp` und dem Bearer-Token aus Schritt 6.
+
+Ein Name wie `mcp.localhost` bekommt ein Zertifikat der lokalen Zertifizierungsstelle von Caddy, nicht von Let's Encrypt. So prüft CI das Bundle.
+
+## Anhalten, Rücknahme und Freigabe
+
+Die Befehle für Betreiber laufen in `cli` und `runner-cli`, mit derselben Konfiguration wie Server und Runner:
+
+```sh
+docker compose run --rm -T cli audit verify
+docker compose run --rm -T runner-cli audit show --run <Lauf>
+docker compose run --rm -T runner-cli queue list --runner
+docker compose run --rm -T runner-cli run-once <Kennung>
+docker compose run --rm -T runner-cli doctor
+```
+
+Welche Befehle mit der Umgebung des Runners laufen, nennt [Befehle für Betreiber](runner.md#befehle-für-betreiber). Einen Kill-Switch legen Sie als Datei in `config/stop/` an, ohne root und ohne Neustart ([Anhalten](runner.md#anhalten)). `doctor` prüft in `runner-cli` auch den Weg durch Squid ([Doctor](doctor.md)).
+
+## Aktualisieren
+
+Bauen Sie den Kontext der Images neu (Schritt 1), ersetzen Sie `image/` durch die neue Kopie, vergleichen Sie die Prüfsummen und starten Sie mit den neuen Images:
+
+```sh
+docker compose build
+docker compose --profile tls up --detach
+```
+
+Kommt mit einer neuen Version eine neue `docker-compose.example.yml`, ein neues `Caddyfile.example` oder eine neue Vorlage für Squid, ersetzen Sie Ihre Kopie und vergleichen Ihre Einstellungen mit den neuen Beispielen. Der Runner beendet einen begonnenen Schreibvorgang, bevor er anhält, und hat dafür bis zu fünf Minuten.
+
+## Sichern
+
+Docker legt die Volumes unter dem Namen des Projekts an, `ecclium_` und dem Namen aus `docker-compose.yml`:
+
+- `ecclium_server-state` und `ecclium_runner-state`: Audit, Zustand, Warteschlange, Snapshots, Entwürfe. Sichern Sie diese beiden.
+- `ecclium_server-keys` und `ecclium_runner-keys`: die Tagesschlüssel. Sichern Sie diese nie; ohne sie lassen sich alte Pseudonyme nicht mehr auflösen, und so soll es sein ([ADR 0031](../adr/0031-persistenz-und-tagesschluessel.md)).
+- `ecclium_caddy-data`: die Zertifikate, die Caddy neu holen kann.
+- Dazu den Ordner der Installation ohne `secrets/`; die Geheimnisse sichern Sie getrennt.
+
+Ein Audit, das `--force-recreate` überlebt, belegt die Prüfung in CI; eine Sicherung und ihre Rückspielung belegt sie nicht.
+
+## Ohne Besitz der Dateien
+
+Kann Ihr Rechner Dateien nicht dem Benutzer 65532 übergeben, etwa ein Ordner auf einem NAS oder unter Docker Desktop, lockert `ECCLIUM_SECRET_FILE_CHECK=relaxed` in `server.env` und `runner.env` die Prüfung der Geheimnisse ([Geheimnisse einer Plattform](container.md#geheimnisse-einer-plattform)). Die Dateien in `config/`, Zustand und Audit prüft Ecclium weiter streng; `fix-perms` brauchen Sie dafür trotzdem. Ob das unter Docker Desktop reicht, ist nicht geprüft.
+
+## Was die Prüfung belegt
+
+`pnpm run selfhost:check` baut das Bundle in den Jobs `image-smoke-amd64` und `image-smoke-arm64` bei jedem Pull Request auf, mit den Beispielen dieses Ordners, Stellvertretern für ChurchTools und ein Modell und `mcp.localhost` als Name ([ADR 0078](../adr/0078-bundle-fuer-das-self-hosting.md)). Es belegt:
+
+1. Die Kopie des Kontexts passt zu `SHA256SUMS`, und Compose baut daraus Images mit demselben Benutzer, Entrypoint, Befehl, Healthcheck, denselben Variablen und Labels wie `image:build`.
+2. Vor `fix-perms` endet `config check` mit 78. Danach gehören die Ordner wie oben beschrieben, ein zweiter Lauf ändert nichts, und `token create`, beide `config check` und `init egress` gehen.
+3. Server, Runner und Squid werden gesund, Caddy läuft. Nur der Server und Caddy veröffentlichen einen Port, beide nur an `127.0.0.1`.
+4. Über Caddy antworten `/healthz` und die Metadaten vom Server, `/readyz`, `/metrics`, `/` und jeder andere Pfad mit 404 von Caddy. Ohne Token und mit falschem Token antwortet der Server mit 401, mit dem Token mit seinen Tools.
+5. Die Metriken antworten nur im Netz `frontend`. Aus dem Netz `edge` von Caddy ist der Server nicht erreichbar, am Rechner nur auf seinem Port.
+6. Fehlversuche mit gefälschtem `X-Forwarded-For` zählen für die Adresse des Clients und enden mit 429, ein anderer Client bekommt weiter 401.
+7. Ein Lauf von Hand liest das Wiki, fragt das Modell und legt einen Entwurf ab, beides nur durch Squid.
+8. Das Audit des Servers übersteht `docker compose up --force-recreate`, und `audit verify` prüft danach eine Zeile mehr.

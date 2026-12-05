@@ -1,6 +1,6 @@
 # Container-Images
 
-**In Entwicklung.** Es gibt noch keine veröffentlichten Images. Diese Seite beschreibt, wie Sie die beiden Images von Ecclium aus dem Quellcode bauen und auf Schwachstellen scannen, wie sie aufgebaut sind, wie Sie einen Container starten und wie Docker prüft, ob er gesund ist. Ein Bundle für das Self-Hosting mit einer Vorlage für Docker Compose und den Weg über einen Reverse-Proxy bringen spätere Schritte dieser Phase.
+**In Entwicklung.** Es gibt noch keine veröffentlichten Images. Diese Seite beschreibt, wie Sie die beiden Images von Ecclium aus dem Quellcode bauen und auf Schwachstellen scannen, wie sie aufgebaut sind, wie Sie einen Container starten und wie Docker prüft, ob er gesund ist. Wie Sie Server und Runner mit Docker Compose hinter einem Reverse-Proxy betreiben, steht unter [Self-Hosting](selfhost.md).
 
 Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.
 
@@ -29,7 +29,7 @@ pnpm run image:build
 ```
 
 - `pnpm run product:pack` packt das Produkt und die Schnittstelle für Erweiterungen als zwei geprüfte Tarballs in `dist/pack/` ([ADR 0075](../adr/0075-produktpaket.md)).
-- `pnpm run image:build` legt in `dist/image/` die beiden Tarballs, eine `package.json` und eine erzeugte `package-lock.json` ab und baut daraus beide Images für die Architektur Ihres Docker. Die Sperrdatei nennt die Tarballs mit ihrer Prüfsumme und `zod` in der Version und mit der Prüfsumme, die der Kern festlegt. `npm ci` prüft beim Bau jede dieser Prüfsummen und führt kein Skript eines Pakets aus. Nennt ein Tarball ein anderes `zod` als der Kern, bricht der Bau ab.
+- `pnpm run image:build` legt in `dist/image/` die beiden Tarballs, eine `package.json`, eine erzeugte `package-lock.json`, eine Kopie des Dockerfiles und `SHA256SUMS` mit der Prüfsumme jeder dieser Dateien ab und baut daraus beide Images für die Architektur Ihres Docker. Er nennt auch die Prüfsumme von `SHA256SUMS` selbst. Das Bundle für das Self-Hosting baut seine Images aus einer Kopie dieses Ordners ([Self-Hosting](selfhost.md)). Die Sperrdatei nennt die Tarballs mit ihrer Prüfsumme und `zod` in der Version und mit der Prüfsumme, die der Kern festlegt. `npm ci` prüft beim Bau jede dieser Prüfsummen und führt kein Skript eines Pakets aus. Nennt ein Tarball ein anderes `zod` als der Kern, bricht der Bau ab.
 - `pnpm run image:build -- --context-only` legt nur `dist/image/` an und braucht kein Docker.
 - Die Images bleiben auf Ihrem Rechner. Ihre Namen nennen keine Registry, und veröffentlicht wird nichts.
 - Die Basis-Images und das Frontend von BuildKit sind per Digest festgelegt. Eine Korrektur in Node.js oder Debian kommt deshalb erst mit einem neuen Digest im Dockerfile. Renovate schlägt neue Digests vor, gemergt werden sie von Hand.
