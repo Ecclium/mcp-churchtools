@@ -300,7 +300,9 @@ describe('the services of the bundle', () => {
     expect(fieldOf(serviceOf('caddy'), 'sysctls').lines).toEqual([
       '      net.ipv4.ip_unprivileged_port_start: 0',
     ]);
-    expect(compose).not.toMatch(/^\s+privileged:|docker\.sock|SYS_ADMIN/m);
+    expect(compose).not.toMatch(/^\s+privileged:/m);
+    expect(compose).not.toContain('docker.sock');
+    expect(compose).not.toContain('SYS_ADMIN');
   });
 
   it('run with the limits of the runner container contract and every other with limits too', () => {
