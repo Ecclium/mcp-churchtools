@@ -73,8 +73,8 @@ export const healthProbeLimits: HealthProbeLimits = Object.freeze({
 /** The path the check asks, the one of the server over HTTP. */
 export const healthProbePath = '/healthz';
 
-// The largest body read: the server answers with a fixed word. undici
-// stops parsing a longer one there.
+// The largest body read: the server answers with a fixed word. The probe
+// stops reading a longer one there.
 const healthProbeMaxBytes = 1024;
 
 // The form of a value of Host the server can match: printable ASCII
@@ -129,7 +129,6 @@ export async function probeHealth(
     headersTimeout: limits.answerMs,
     bodyTimeout: limits.answerMs,
     maxHeaderSize: transportLimits.maxHeaderBytes,
-    maxResponseSize: healthProbeMaxBytes,
   });
   client.once('connect', () => {
     state.connected = true;
@@ -146,16 +145,25 @@ export async function probeHealth(
   };
   try {
     const answer = await client.request(request);
-    // The body is a fixed word and never decides; it is read up to the
-    // limit and dropped, a longer one is cut off.
-    await answer.body.dump({ limit: healthProbeMaxBytes });
-    return answer.statusCode === 200
-      ? Object.freeze({ healthy: true })
-      : Object.freeze({
-          healthy: false,
-          reason: 'status',
-          status: answer.statusCode,
-        });
+    if (answer.statusCode !== 200) {
+      return Object.freeze({
+        healthy: false,
+        reason: 'status',
+        status: answer.statusCode,
+      });
+    }
+    // The body is a fixed word and never decides, but it must come in
+    // time: a server that sent the head of a 200 and then hung is not
+    // healthy, and a body that breaks off or stalls past its limit throws
+    // here. It is read up to the limit and dropped; a longer one is cut
+    // off there, on purpose and without an error. dump() of undici would
+    // settle in both cases alike.
+    let read = 0;
+    for await (const chunk of answer.body as AsyncIterable<Uint8Array>) {
+      read += chunk.byteLength;
+      if (read >= healthProbeMaxBytes) break;
+    }
+    return Object.freeze({ healthy: true });
   } catch {
     // The error is never looked at: a connection that stood and then
     // failed is a server that did not answer, any other failure one that

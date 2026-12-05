@@ -175,6 +175,19 @@ describe('probeHealth', () => {
     ).resolves.toEqual({ healthy: false, reason: 'no_answer' });
   });
 
+  it('reports no answer for a head of 200 whose body stalls', async () => {
+    // A server that wrote the head and then hung is not healthy.
+    const server = await startServer((socket) => {
+      socket.write('HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n');
+    });
+    await expect(
+      probeHealth(
+        { address: '127.0.0.1', port: server.port, host: '127.0.0.1' },
+        fast,
+      ),
+    ).resolves.toEqual({ healthy: false, reason: 'no_answer' });
+  });
+
   it('judges by the status alone, also with a long body', async () => {
     const server = await startServer((socket) => {
       socket.end(
