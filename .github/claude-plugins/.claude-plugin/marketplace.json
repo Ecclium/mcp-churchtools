@@ -1,0 +1,19 @@
+{
+  "name": "ecclium-ci",
+  "description": "Plugins that CI runs, each pinned to one commit (ADR 0079)",
+  "owner": {
+    "name": "Ecclium"
+  },
+  "plugins": [
+    {
+      "name": "code-review",
+      "description": "The code-review plugin of the official marketplace claude-plugins-official, version 1.0.1",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/code-review",
+        "sha": "9780cf407f5593727b668bae95a0c4ae2e0de1ae"
+      }
+    }
+  ]
+}

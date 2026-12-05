@@ -8,12 +8,13 @@
 #
 # This is the only job with write permissions that runs on main: it
 # uploads the results as code scanning alerts (security-events) and signs
-# them for the Scorecard service (id-token). Besides it, only the job
-# comment of security-review.yml may write, a comment on a pull request,
-# and it runs on pull requests only (ADR 0077). CodeQL runs in a job of its
-# own that GitHub manages. The organisation allows scorecard-action,
-# upload-artifact and upload-sarif only with their exact SHA, so an update
-# of one of them needs a new entry there first (ADR 0021).
+# them for the Scorecard service (id-token). Besides it, only the jobs
+# comment of security-review.yml and code-review.yml may write, each a
+# comment on a pull request, and they run on pull requests only (ADR 0077,
+# ADR 0079). CodeQL runs in a job of its own that GitHub manages. The
+# organisation allows scorecard-action, upload-artifact and upload-sarif
+# only with their exact SHA, so an update of one of them needs a new entry
+# there first (ADR 0021).
 name: scorecard
 
 on:
