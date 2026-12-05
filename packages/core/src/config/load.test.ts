@@ -32,6 +32,7 @@ import {
   maxReportedProblems,
   type Transport,
 } from './load.js';
+import type { ImageMarkerFileSystem } from './secret-files.js';
 import type { StateDirFileSystem } from './state-dir.js';
 import type { TokenFileStats, TokenFileSystem } from './token-file.js';
 import {
@@ -609,6 +610,44 @@ const asRunner = (
     options.folders ?? memoryFolder().fs,
   );
 
+// The marker of the official image as the loader sees it (ADR 0038): a
+// file of root that nobody else may write, or none at all.
+const imageMarker = (official: boolean): ImageMarkerFileSystem =>
+  Object.freeze({
+    lstatSync: () => {
+      if (!official) throw fsError('ENOENT');
+      return { isFile: () => true, uid: 0, mode: 0o100444 };
+    },
+  });
+
+/**
+ * A configuration loaded with the marker of the official image or without
+ * it (ADR 0038), with the files and folders given.
+ */
+const inImage = (
+  environment: Environment,
+  options: {
+    readonly official?: boolean;
+    readonly transport?: Transport;
+    readonly files?: TokenFileSystem;
+    readonly folders?: StateDirFileSystem;
+  } = {},
+): ConfigResult =>
+  loadConfig({
+    environment,
+    transport: options.transport ?? 'stdio',
+    tokenFiles: options.files ?? memoryFiles().fs,
+    stateDirFiles: options.folders ?? memoryFolder().fs,
+    imageMarkerFiles: imageMarker(options.official ?? true),
+  });
+
+const relaxed: Environment = { ECCLIUM_SECRET_FILE_CHECK: 'relaxed' };
+
+// A file of root with read rights for all, as a platform mounts a secret
+// that it cannot hand to the user of the image (ADR 0038).
+const foreignFile = (content?: string): TokenFileSystem =>
+  memoryFiles(content, { stats: { uid: 0, mode: 0o100444 } }).fs;
+
 const pingPath = '/path/to/ping-url';
 // The path of a ping works like a secret (ADR 0009), so it is made at run
 // time and never shows up in a report.
@@ -654,6 +693,7 @@ describe('loadConfig with a good configuration', () => {
       churchtoolsOrigin: address,
       churchtoolsToken: undefined,
       tokenSource: 'file',
+      secretFileCheck: 'strict',
       churchtoolsRequestsPerMinute: 300,
       readOnly: true,
       redaction: 'standard',
@@ -711,6 +751,12 @@ describe('loadConfig with a good configuration', () => {
         'ECCLIUM_CHURCHTOOLS_TOKEN_FILE',
         'file',
         { kind: 'hidden' },
+      ],
+      [
+        'secretFileCheck',
+        'ECCLIUM_SECRET_FILE_CHECK',
+        'default',
+        { kind: 'choice', value: 'strict' },
       ],
       [
         'churchtoolsRequestsPerMinute',
@@ -4266,6 +4312,10 @@ describe('loadConfig and its problems', () => {
     invalid_toolsets: () => load({ ...valid(), ECCLIUM_TOOLSETS: 'groups' }),
     value_too_long: () => load({ ...valid(), ECCLIUM_READ_ONLY: 'xxxxxx' }),
     invalid_choice: () => load({ ...valid(), ECCLIUM_READ_ONLY: 'yes' }),
+    // The switch outside the official image (ADR 0038).
+    secret_file_check_outside_image: () =>
+      inImage({ ...valid(), ...relaxed }, { official: false }),
+    secret_file_check_relaxed: () => inImage({ ...valid(), ...relaxed }),
     invalid_integer: () =>
       load({ ...valid(), ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE: '0' }),
     invalid_retention: () =>
@@ -6808,5 +6858,200 @@ describe('loadConfig and the OAuth mode', () => {
     expect(
       codes(load({ ...valid(), ECCLIUM_OAUTH_SCOPE_READ: 'a'.repeat(128) })),
     ).toEqual([]);
+  });
+});
+
+describe('loadConfig and the check of secret files (ADR 0038)', () => {
+  const tokenVariable = 'ECCLIUM_CHURCHTOOLS_TOKEN_FILE';
+  const foreign = { uid: 0, mode: 0o100444 } as const;
+
+  it('checks strictly by default, also in the official image', () => {
+    const good = inImage(valid());
+    expect(good.ok && good.config.secretFileCheck).toBe('strict');
+    expect(good.report.warnings).toEqual([]);
+    expect(problems(inImage(valid(), { files: foreignFile() }))).toEqual([
+      ['token_file_owner', tokenVariable],
+    ]);
+    expect(
+      problems(
+        inImage(
+          { ...valid(), ECCLIUM_SECRET_FILE_CHECK: 'strict' },
+          { files: foreignFile() },
+        ),
+      ),
+    ).toEqual([['token_file_owner', tokenVariable]]);
+  });
+
+  it('takes a token file of another owner with rights for all in the official image and warns', () => {
+    const result = inImage(
+      { ...valid(), ...relaxed },
+      { files: foreignFile() },
+    );
+    expect(problems(result)).toEqual([]);
+    expect(result.ok && result.config.secretFileCheck).toBe('relaxed');
+    expect(result.report.warnings).toEqual(['secret_file_check_relaxed']);
+    expect(
+      result.report.settings.find(({ key }) => key === 'secretFileCheck'),
+    ).toMatchObject({
+      origin: 'environment',
+      shown: { kind: 'choice', value: 'relaxed' },
+    });
+  });
+
+  it('refuses relaxed outside the official image and keeps the strict check', () => {
+    const result = inImage(
+      { ...valid(), ...relaxed },
+      { official: false, files: foreignFile() },
+    );
+    expect(problems(result)).toEqual([
+      ['token_file_owner', tokenVariable],
+      ['secret_file_check_outside_image', 'ECCLIUM_SECRET_FILE_CHECK'],
+    ]);
+    expect(
+      result.report.settings.find(({ key }) => key === 'secretFileCheck'),
+    ).toMatchObject({ origin: 'invalid', shown: { kind: 'none' } });
+    expect(result.report.warnings).toEqual([]);
+  });
+
+  it('never relaxes for a value other than relaxed', () => {
+    for (const value of ['RELAXED', 'Relaxed', 'off', '1']) {
+      const result = inImage(
+        { ...valid(), ECCLIUM_SECRET_FILE_CHECK: value },
+        { files: foreignFile() },
+      );
+      expect(codes(result)).toEqual(['token_file_owner', 'invalid_choice']);
+      expect(result.report.warnings).toEqual([]);
+    }
+  });
+
+  // Owner and rights are the only checks the switch leaves out.
+  it.each([
+    ['token_file_symlink', failingOpen('ELOOP')],
+    [
+      'token_file_not_regular',
+      memoryFiles(undefined, { stats: { ...foreign, isFile: false } }).fs,
+    ],
+    [
+      'token_file_too_large',
+      memoryFiles('a'.repeat(5000), { stats: foreign }).fs,
+    ],
+    ['token_file_empty', memoryFiles('\n', { stats: foreign }).fs],
+    ['token_file_bom', memoryFiles('\xef\xbb\xbfabc\n', { stats: foreign }).fs],
+    ['token_file_characters', memoryFiles('a b\n', { stats: foreign }).fs],
+  ])('still refuses with %s', (code, files) => {
+    const result = inImage({ ...valid(), ...relaxed }, { files });
+    expect(problems(result)).toEqual([[code, tokenVariable]]);
+  });
+
+  it('relaxes the folder and the files of the runner and the file of its ping', () => {
+    const files = pathFiles({
+      [policyPath]: memoryFiles(runnerPolicy()).fs,
+      [ownTokenPath]: foreignFile(),
+      [pingPath]: memoryFiles(pingAddress, { stats: foreign }).fs,
+    });
+    const folders = memoryFolder({ tokens: { uid: 0, mode: 0o40755 } }).fs;
+    const environment = runnerEnv({
+      ...relaxed,
+      ECCLIUM_RUNNER_PING_URL_FILE: pingPath,
+    });
+    const result = inImage(environment, {
+      transport: 'runner',
+      files,
+      folders,
+    });
+    expect(problems(result)).toEqual([]);
+    expect(result.report.warnings).toContain('secret_file_check_relaxed');
+    const strict = inImage(
+      runnerEnv({ ECCLIUM_RUNNER_PING_URL_FILE: pingPath }),
+      { transport: 'runner', files, folders },
+    );
+    expect(codes(strict)).toContain('runner_tokens_dir_owner');
+    expect(codes(strict)).toContain('ping_url_file_owner');
+  });
+
+  it('relaxes the token files of the accounts that the policy names', () => {
+    const files = pathFiles({
+      [policyPath]: memoryFiles(runnerPolicy(['bericht'])).fs,
+      [ownTokenPath]: memoryFiles().fs,
+      [accountTokenPath('bericht')]: foreignFile(),
+    });
+    expect(
+      problems(inImage(runnerEnv(relaxed), { transport: 'runner', files })),
+    ).toEqual([]);
+    expect(codes(inImage(runnerEnv(), { transport: 'runner', files }))).toEqual(
+      ['runner_token_file_owner'],
+    );
+  });
+
+  it('relaxes the key of the marking', () => {
+    const key = memoryFiles(`${keyHex('m')}\n`, { stats: foreign }).fs;
+    const environment = { ...valid(), ECCLIUM_MARKER_KEY_FILE: markerKeyPath };
+    const files = pathFiles({
+      [tokenPath]: memoryFiles().fs,
+      [markerKeyPath]: key,
+    });
+    expect(
+      problems(inImage({ ...environment, ...relaxed }, { files })),
+    ).toEqual([]);
+    expect(codes(inImage(environment, { files }))).toEqual([
+      'marker_key_file_owner',
+    ]);
+  });
+
+  it('relaxes the key of the pseudonyms', () => {
+    const key = memoryFiles(`${keyHex('p')}\n`, { stats: foreign }).fs;
+    const environment = { ...valid(), ECCLIUM_PSEUDONYM_KEY_FILE: keyPath };
+    const files = pathFiles({ [tokenPath]: memoryFiles().fs, [keyPath]: key });
+    expect(
+      problems(inImage({ ...environment, ...relaxed }, { files })),
+    ).toEqual([]);
+    expect(codes(inImage(environment, { files }))).toEqual([
+      'pseudonym_key_file_owner',
+    ]);
+  });
+
+  // The files of the configuration and the folders of state and keys stay
+  // strict: the switch is for secrets that a platform mounts, not for files
+  // that Ecclium writes or that steer what it may do.
+  it('keeps the files of the policy and the providers strict', () => {
+    const policy = inImage(
+      { ...valid(), ...relaxed, ECCLIUM_POLICY_FILE: policyPath },
+      {
+        files: pathFiles({
+          [tokenPath]: memoryFiles().fs,
+          [policyPath]: memoryFiles(policyYaml, { stats: foreign }).fs,
+        }),
+      },
+    );
+    expect(codes(policy)).toEqual(['policy_file_owner']);
+    const providers = inImage(
+      { ...valid(), ...relaxed, ECCLIUM_PROVIDERS_FILE: providersPath },
+      {
+        files: pathFiles({
+          [tokenPath]: memoryFiles().fs,
+          [providersPath]: memoryFiles(providersYaml, { stats: foreign }).fs,
+        }),
+      },
+    );
+    expect(codes(providers)).toEqual(['providers_file_owner']);
+  });
+
+  it('keeps the folders of state and keys strict', () => {
+    expect(
+      codes(
+        inImage(
+          { ...valid(), ...relaxed, ECCLIUM_STATE_DIR: stateDirPath },
+          { folders: memoryFolder({ folder: { uid: 0 } }).fs },
+        ),
+      ),
+    ).toEqual(['state_dir_owner']);
+    expect(
+      codes(
+        inImage(
+          { ...valid(), ...relaxed, ECCLIUM_KEYS_DIR: keysDirPath },
+          { folders: memoryFolder({ keys: { uid: 0 } }).fs },
+        ),
+      ),
+    ).toEqual(['keys_dir_owner']);
   });
 });

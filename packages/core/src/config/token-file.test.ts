@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { Secret } from '../http/index.js';
 import { isEventName } from '../logger/index.js';
+import type { SecretFileCheck } from './secret-files.js';
 import {
   maxTokenFileBytes,
   readTokenFile,
@@ -366,6 +367,73 @@ describe('readTokenFile with injected file functions', () => {
   it('refuse a file of root for a user that is not root', () => {
     const { fs } = fake({ stats: { uid: 0 } });
     refusedWith(readTokenFile('/token', identity, fs), 'token_file_owner');
+  });
+
+  // Owner and rights only (ADR 0038): the official image takes secrets that
+  // a platform mounts with an owner of its own and rights for all.
+  it('take a file of another owner with rights for all when relaxed', () => {
+    const { fs } = fake({ stats: { uid: 0, mode: 0o100666 } });
+    const result = readTokenFile('/token', () => 'read', fs, 'relaxed');
+    expect(result.ok && result.value).toBe('read');
+    refusedWith(
+      readTokenFile('/token', identity, fs, 'strict'),
+      'token_file_owner',
+    );
+    refusedWith(
+      readTokenFile('/token', identity, fake({ stats: { mode: 0o100640 } }).fs),
+      'token_file_mode',
+    );
+  });
+
+  it('keep every other check when relaxed', () => {
+    const foreign = { uid: 0, mode: 0o100444 } as const;
+    const relaxedRead = (options: FakeOptions) =>
+      readTokenFile('/token', identity, fake(options).fs, 'relaxed');
+    refusedWith(
+      relaxedRead({ getuid: () => undefined }),
+      'token_file_platform',
+    );
+    refusedWith(
+      relaxedRead({
+        open: () => {
+          throw fsError('ELOOP');
+        },
+      }),
+      'token_file_symlink',
+    );
+    refusedWith(
+      relaxedRead({ stats: { ...foreign, isFile: false } }),
+      'token_file_not_regular',
+    );
+    refusedWith(
+      relaxedRead({ stats: { ...foreign, size: maxTokenFileBytes + 1 } }),
+      'token_file_too_large',
+    );
+    refusedWith(
+      relaxedRead({ stats: foreign, content: Buffer.from('\n', 'latin1') }),
+      'token_file_empty',
+    );
+    refusedWith(
+      relaxedRead({
+        stats: foreign,
+        content: Buffer.from('\xef\xbb\xbfabc\n', 'latin1'),
+      }),
+      'token_file_bom',
+    );
+    refusedWith(
+      relaxedRead({ stats: foreign, content: Buffer.from('a b\n', 'latin1') }),
+      'token_file_characters',
+    );
+  });
+
+  it('refuse a check other than strict and relaxed before opening', () => {
+    const { fs, flags } = fake();
+    for (const check of ['RELAXED', 'off', '', null, 0]) {
+      expect(() =>
+        readTokenFile('/token', identity, fs, check as SecretFileCheck),
+      ).toThrow(TypeError);
+    }
+    expect(flags).toEqual([]);
   });
 
   it('refuse by the size from fstat before reading', () => {

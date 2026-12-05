@@ -123,11 +123,15 @@ const withAccount = (
   }
   const folder = (options.checkTokensDir ?? checkRunnerTokensDir)(
     config.runnerTokensDir,
+    undefined,
+    config.secretFileCheck,
   );
   if (!folder.ok) return Object.freeze({ ok: false, code: folder.code });
   const read = (options.readToken ?? readRunnerToken)(
     config.runnerTokensDir,
     credential,
+    undefined,
+    config.secretFileCheck,
   );
   if (!read.ok) return Object.freeze({ ok: false, code: read.code });
   const { pipeline, transport } = composeToolPipeline({

@@ -1194,7 +1194,7 @@ describe('ecclium token in the command line', () => {
       expect(result.code).toBe(exitCodes.ok);
       const token = result.stdout.trimEnd();
       expect(bearerTokenFormProblem(token)).toBeUndefined();
-      const read = readBearerTokensFile(path);
+      const read = readBearerTokensFile(path, undefined, 'strict');
       expect(read.ok && read.entries).toEqual([
         {
           name: 'buero',

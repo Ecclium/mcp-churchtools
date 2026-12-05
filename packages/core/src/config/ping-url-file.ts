@@ -14,6 +14,7 @@
  * @packageDocumentation
  */
 import { parsePingUrl, Secret } from '../http/index.js';
+import type { SecretFileCheck } from './secret-files.js';
 import {
   readTokenFile,
   type TokenFileCode,
@@ -114,20 +115,22 @@ const wrap = (value: string): PingUrl => {
  *
  * @param path - The absolute path of the file.
  * @param fs - The file functions, only for tests.
+ * @param check - How owner and rights are checked (ADR 0038).
  * @returns The address with its host and port, or the code of the first
  *   check that failed.
  * @throws {TypeError} When the path is not a string.
  * @example
  * ```ts
- * const ping = readPingUrlFile('/run/secrets/ping_url');
+ * const ping = readPingUrlFile('/run/secrets/ping_url', undefined, 'strict');
  * if (!ping.ok) report(ping.code);
  * ```
  */
 export function readPingUrlFile(
   path: string,
-  fs?: TokenFileSystem,
+  fs: TokenFileSystem | undefined,
+  check: SecretFileCheck,
 ): PingUrlFileResult {
-  const read = readTokenFile(path, wrap, fs);
+  const read = readTokenFile(path, wrap, fs, check);
   if (read.ok) {
     return Object.freeze({ __proto__: null, ok: true, value: read.value });
   }

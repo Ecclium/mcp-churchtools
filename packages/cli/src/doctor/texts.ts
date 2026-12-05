@@ -58,6 +58,13 @@ export const configInvalidText =
 /** The line before the warnings of the start. */
 export const warningsHeadingText = 'Beim Start meldet der Runner:';
 
+/**
+ * The finding for the relaxed check of the secret files in the official
+ * image (ADR 0038), after the warning of the start says why.
+ */
+export const secretFileCheckRelaxedText =
+  'Eigentümer und Rechte der Dateien mit Geheimnissen prüft Ecclium nicht, weil ‹ECCLIUM_SECRET_FILE_CHECK› auf ‹relaxed› steht. Legen Sie die Dateien dem Benutzer des Images mit den Rechten 400 oder 600 ab, sobald Ihre Plattform es erlaubt, und entfernen Sie die Variable.';
+
 /** What this version never checks. */
 export const notCheckedText =
   'Nicht geprüft in dieser Fassung: die Uhrzeit, der Ablauf der Tokens, das Alter des Images und die Rechte des Kontos des Servers. Sie kommen mit einer späteren Fassung von ‹ecclium doctor›.';

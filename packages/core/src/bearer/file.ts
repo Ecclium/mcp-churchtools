@@ -28,6 +28,7 @@
 import { isIsoDate } from '@ecclium/mcp-churchtools-plugin-api';
 import { z } from 'zod';
 
+import type { SecretFileCheck } from '../config/secret-files.js';
 import {
   type ConfigFileSystem,
   readConfigTextFile,
@@ -273,23 +274,27 @@ export function checkBearerTokens(value: unknown): BearerTokensFileResult {
  *
  * @param path - The absolute path of the file.
  * @param fs - The file functions, only for tests.
+ * @param check - How owner and rights are checked: `relaxed` only for the
+ *   server in the official image (ADR 0038), `strict` for the command
+ *   that writes the file.
  * @returns The entries, or the code of the first check that failed with
  *   the path of the field or the line. It never throws for a file.
  * @throws {TypeError} When the path is not a string.
  * @example
  * ```ts
- * const read = readBearerTokensFile('/config/http-tokens.yaml');
+ * const read = readBearerTokensFile('/config/http-tokens.yaml', undefined, 'strict');
  * if (!read.ok) report(read.code, read.field, read.line);
  * ```
  */
 export function readBearerTokensFile(
   path: string,
-  fs?: ConfigFileSystem,
+  fs: ConfigFileSystem | undefined,
+  check: SecretFileCheck,
 ): BearerTokensFileResult {
   if (typeof path !== 'string') {
     throw new TypeError('The path of the file of the tokens must be a string.');
   }
-  const read = readConfigTextFile(path, maxBearerTokensFileBytes, fs);
+  const read = readConfigTextFile(path, maxBearerTokensFileBytes, fs, check);
   if (!read.ok) return refuse(`bearer_tokens_file_${read.reason}`);
   const yaml = readConfigYaml(read.text);
   if (!yaml.ok) {

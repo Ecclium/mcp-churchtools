@@ -232,33 +232,46 @@ describe('readBearerTokensFile', () => {
   it('reads a file of the user that others do not write', () => {
     const entries = [entry()];
     const path = fileWith(serializeBearerTokens(entries));
-    expect(readBearerTokensFile(path)).toEqual({ ok: true, entries });
+    expect(readBearerTokensFile(path, undefined, 'strict')).toEqual({
+      ok: true,
+      entries,
+    });
     expect(
-      readBearerTokensFile(fileWith(serializeBearerTokens(entries), 0o644)).ok,
+      readBearerTokensFile(
+        fileWith(serializeBearerTokens(entries), 0o644),
+        undefined,
+        'strict',
+      ).ok,
     ).toBe(true);
   });
 
   it('refuses a file that group or others may write, a link and a missing file', () => {
     const text = serializeBearerTokens([entry()]);
-    expect(readBearerTokensFile(fileWith(text, 0o620))).toEqual({
+    expect(
+      readBearerTokensFile(fileWith(text, 0o620), undefined, 'strict'),
+    ).toEqual({
       ok: false,
       code: 'bearer_tokens_file_mode',
     });
-    expect(readBearerTokensFile(fileWith(text, 0o602))).toEqual({
+    expect(
+      readBearerTokensFile(fileWith(text, 0o602), undefined, 'strict'),
+    ).toEqual({
       ok: false,
       code: 'bearer_tokens_file_mode',
     });
     const link = join(folder, 'link.yaml');
     symlinkSync(fileWith(text), link);
-    expect(readBearerTokensFile(link)).toEqual({
+    expect(readBearerTokensFile(link, undefined, 'strict')).toEqual({
       ok: false,
       code: 'bearer_tokens_file_symlink',
     });
-    expect(readBearerTokensFile(join(folder, 'none.yaml'))).toEqual({
+    expect(
+      readBearerTokensFile(join(folder, 'none.yaml'), undefined, 'strict'),
+    ).toEqual({
       ok: false,
       code: 'bearer_tokens_file_missing',
     });
-    expect(readBearerTokensFile('tokens.yaml')).toEqual({
+    expect(readBearerTokensFile('tokens.yaml', undefined, 'strict')).toEqual({
       ok: false,
       code: 'bearer_tokens_file_relative',
     });
@@ -267,36 +280,52 @@ describe('readBearerTokensFile', () => {
   it('refuses a file of another user and something other than a file', () => {
     const path = fileWith(serializeBearerTokens([entry()]));
     expect(
-      readBearerTokensFile(path, {
-        openSync: (target, flags) => openSync(target, flags),
-        fstatSync: (fd) => fstatSync(fd),
-        readSync: (fd, buffer, offset, length, position) =>
-          readSync(fd, buffer, offset, length, position),
-        closeSync: (fd) => {
-          closeSync(fd);
+      readBearerTokensFile(
+        path,
+        {
+          openSync: (target, flags) => openSync(target, flags),
+          fstatSync: (fd) => fstatSync(fd),
+          readSync: (fd, buffer, offset, length, position) =>
+            readSync(fd, buffer, offset, length, position),
+          closeSync: (fd) => {
+            closeSync(fd);
+          },
+          getuid: () => (process.getuid?.() ?? 0) + 1,
+          constants,
         },
-        getuid: () => (process.getuid?.() ?? 0) + 1,
-        constants,
-      }),
+        'strict',
+      ),
     ).toEqual({ ok: false, code: 'bearer_tokens_file_owner' });
-    expect(readBearerTokensFile(folder)).toEqual({
+    expect(readBearerTokensFile(folder, undefined, 'strict')).toEqual({
       ok: false,
       code: 'bearer_tokens_file_not_regular',
     });
   });
 
   it('refuses a file over 64 KiB and YAML it does not take, with the line', () => {
-    expect(readBearerTokensFile(fileWith(`# ${'x'.repeat(65_536)}\n`))).toEqual(
-      {
-        ok: false,
-        code: 'bearer_tokens_file_too_large',
-      },
-    );
     expect(
-      readBearerTokensFile(fileWith('version: 1\ntokens: [\n')),
+      readBearerTokensFile(
+        fileWith(`# ${'x'.repeat(65_536)}\n`),
+        undefined,
+        'strict',
+      ),
+    ).toEqual({
+      ok: false,
+      code: 'bearer_tokens_file_too_large',
+    });
+    expect(
+      readBearerTokensFile(
+        fileWith('version: 1\ntokens: [\n'),
+        undefined,
+        'strict',
+      ),
     ).toMatchObject({ ok: false, code: 'bearer_tokens_yaml_syntax' });
     expect(
-      readBearerTokensFile(fileWith('version: 1\ntokens: &a []\n')),
+      readBearerTokensFile(
+        fileWith('version: 1\ntokens: &a []\n'),
+        undefined,
+        'strict',
+      ),
     ).toEqual({ ok: false, code: 'bearer_tokens_yaml_unsupported', line: 2 });
   });
 

@@ -36,6 +36,9 @@ export const configProblemCodes = Object.freeze([
   'empty_value',
   'value_too_long',
   'invalid_choice',
+  // ECCLIUM_SECRET_FILE_CHECK=relaxed outside the official image, whose
+  // mark the loader did not find (ADR 0038).
+  'secret_file_check_outside_image',
   'invalid_integer',
   'invalid_retention',
   'invalid_toolsets',
@@ -164,6 +167,9 @@ export const configWarningCodes = Object.freeze([
   'egress_off',
   'environment_proxy_ignored',
   'egress_allow_lan_unused',
+  // Owner and rights of the files with a secret are not checked, which
+  // only the official image allows (ADR 0038).
+  'secret_file_check_relaxed',
   // The server over HTTP binds beyond loopback without a trusted proxy, so
   // that behind a reverse proxy the rate limit counts only its address
   // (ADR 0073).

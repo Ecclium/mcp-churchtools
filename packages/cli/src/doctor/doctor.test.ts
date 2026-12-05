@@ -32,9 +32,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { exitCodes } from '../exit-codes.js';
 import { run } from '../main.js';
+import { warningText } from '../messages/index.js';
 import { createRunnerCatalog } from '../runner/start.js';
 import { runDoctor } from './doctor.js';
 import type { EgressProbes } from './egress.js';
+import { secretFileCheckRelaxedText } from './texts.js';
 
 // `ecclium doctor` over real temporary folders, the loader of the runner,
 // the double of ChurchTools for ct_whoami with the token of each account
@@ -373,6 +375,7 @@ const setup = (options: SetupOptions = {}) => {
     call: {
       readonly showValues?: boolean;
       readonly probes?: EgressProbes;
+      readonly load?: typeof loadConfig;
     } = {},
   ) => {
     const stdout: string[] = [];
@@ -389,7 +392,7 @@ const setup = (options: SetupOptions = {}) => {
       },
       probes: call.probes ?? probesOf().probes,
       createTransport,
-      load: loadConfig,
+      load: call.load ?? loadConfig,
       writeSync: (_fd, buffer, offset, length) => {
         logs.push(decoder.decode(buffer.subarray(offset, offset + length)));
         return length;
@@ -615,6 +618,38 @@ describe('ecclium doctor', () => {
         ),
       ),
     ).toBe(true);
+  });
+
+  // In the official image the relaxed check of the secret files lets the
+  // runner start, but doctor counts it (ADR 0038); anywhere else the start
+  // ends with the problem.
+  it('counts the relaxed check of the secret files as a finding', async () => {
+    const { doctor, modelKeyFile } = setup({
+      extra: { ECCLIUM_SECRET_FILE_CHECK: 'relaxed' },
+    });
+    // A key that others may read, as a platform may mount it: relaxed,
+    // doctor reads it as the runner does and finds nothing in it.
+    chmodSync(modelKeyFile, 0o644);
+    const inImage: typeof loadConfig = (sources) =>
+      loadConfig({
+        ...sources,
+        imageMarkerFiles: {
+          lstatSync: () => ({ isFile: () => true, uid: 0, mode: 0o100444 }),
+        },
+      });
+    const { code, stdout } = await doctor({ load: inImage });
+    expect(code).toBe(exitCodes.dataError);
+    expect(stdout).toContain(warningsHeading);
+    expect(stdout).toContain(`  - ${warningText('secret_file_check_relaxed')}`);
+    expect(findings(stdout)).toContain(`Befund: ${secretFileCheckRelaxedText}`);
+    expect(findings(stdout).filter((line) => line.includes('Modell'))).toEqual(
+      [],
+    );
+    const outside = await doctor();
+    expect(outside.code).toBe(exitCodes.invalidConfig);
+    expect(outside.stdout.join('\n')).toContain(
+      '‹ECCLIUM_SECRET_FILE_CHECK› steht auf ‹relaxed›, aber Ecclium läuft nicht im offiziellen Image.',
+    );
   });
 
   it('reports a runner without a boundary in the network and checks no path', async () => {

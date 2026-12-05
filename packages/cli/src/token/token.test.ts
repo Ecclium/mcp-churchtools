@@ -124,7 +124,7 @@ const capture = async (
 };
 
 const entriesOf = (): readonly BearerTokenEntry[] => {
-  const read = readBearerTokensFile(path);
+  const read = readBearerTokensFile(path, undefined, 'strict');
   if (!read.ok) throw new Error(`The file reads with ${read.code}.`);
   return read.entries;
 };
@@ -240,7 +240,7 @@ describe('ecclium token create', () => {
     const seen: boolean[] = [];
     const output: Output = {
       stdout: (text) => {
-        const read = readBearerTokensFile(path);
+        const read = readBearerTokensFile(path, undefined, 'strict');
         seen.push(
           read.ok &&
             read.entries.some(({ sha256 }) => sha256 === hashBearerToken(text)),

@@ -31,7 +31,11 @@ const keyFile = (content: string, mode: number): string => {
 describe('readProviderKey', () => {
   it('reads the key as a secret that shows nothing of it', () => {
     const canary = makeCanary('token');
-    const result = readProviderKey(keyFile(`${canary.value}\n`, 0o600));
+    const result = readProviderKey(
+      keyFile(`${canary.value}\n`, 0o600),
+      undefined,
+      'strict',
+    );
     expect(result.ok).toBe(true);
     const key = result.ok ? result.value : undefined;
     expect(key).toBeInstanceOf(Secret);
@@ -41,14 +45,26 @@ describe('readProviderKey', () => {
 
   it('refuses a key the group may read, like the token file', () => {
     const canary = makeCanary('token');
-    expect(readProviderKey(keyFile(canary.value, 0o640))).toEqual({
+    expect(
+      readProviderKey(keyFile(canary.value, 0o640), undefined, 'strict'),
+    ).toEqual({
+      ok: false,
+      code: 'token_file_mode',
+    });
+  });
+
+  // The check goes through to the reader of the token file (ADR 0038).
+  it('takes a key the group may read only when relaxed', () => {
+    const path = keyFile(makeCanary('token').value, 0o644);
+    expect(readProviderKey(path, undefined, 'relaxed').ok).toBe(true);
+    expect(readProviderKey(path, undefined, 'strict')).toEqual({
       ok: false,
       code: 'token_file_mode',
     });
   });
 
   it('refuses a relative path', () => {
-    expect(readProviderKey('model-key')).toMatchObject({
+    expect(readProviderKey('model-key', undefined, 'strict')).toMatchObject({
       ok: false,
       code: 'token_file_relative',
     });

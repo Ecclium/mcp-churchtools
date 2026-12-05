@@ -859,7 +859,7 @@ describe('the check of the core behind the server', () => {
     { mode: 0o600 },
   );
   chmodSync(tokensFile, 0o600);
-  const signIn = createBearerSignIn({ tokensFile, clock });
+  const signIn = createBearerSignIn({ check: 'strict', tokensFile, clock });
 
   it('signs a token in and refuses the others with their reasons', async () => {
     const { app, events, calls } = setup({

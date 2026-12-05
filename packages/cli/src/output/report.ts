@@ -55,6 +55,7 @@ export interface ReportOptions {
 const labels: Readonly<Record<SettingKey, string>> = Object.freeze({
   churchtoolsOrigin: 'ChurchTools-Adresse',
   churchtoolsToken: 'Token',
+  secretFileCheck: 'Geheimnis-Dateien',
   churchtoolsRequestsPerMinute: 'Anfragen je Minute',
   readOnly: 'Nur lesen',
   redaction: 'Maskierung',
@@ -388,7 +389,30 @@ const valueOf = (setting: SettingReport, showValues: boolean): Value => {
   }
 };
 
-const originOf = (setting: SettingReport): string => {
+// The settings whose file the relaxed check of the official image takes
+// without owner and rights (ADR 0038). The files of the policy and the
+// providers stay strict.
+const relaxedKeys: readonly SettingKey[] = Object.freeze([
+  'churchtoolsToken',
+  'pseudonymKey',
+  'pseudonymKeyPrevious',
+  'markerKey',
+  'runnerTokensDir',
+  'httpTokensFile',
+  'runnerPingUrl',
+]);
+
+// Whether the report is of a start that relaxes the check, as its setting
+// shows it.
+const relaxedIn = (report: ConfigReport): boolean =>
+  report.settings.some(
+    ({ key, shown }) =>
+      key === 'secretFileCheck' &&
+      shown.kind === 'choice' &&
+      shown.value === 'relaxed',
+  );
+
+const originOf = (setting: SettingReport, relaxed: boolean): string => {
   const variable = quote(setting.variable);
   switch (setting.origin) {
     case 'default':
@@ -399,7 +423,9 @@ const originOf = (setting: SettingReport): string => {
         ? `aus ${variable}`
         : `aus ${quote(setting.renamedFrom)}, alter Name von ${variable}`;
     case 'file':
-      return `aus der Datei in ${variable}, Eigentümer und Dateirechte geprüft`;
+      return relaxed && relaxedKeys.includes(setting.key)
+        ? `aus der Datei in ${variable}, Eigentümer und Dateirechte nicht geprüft`
+        : `aus der Datei in ${variable}, Eigentümer und Dateirechte geprüft`;
     case 'unset':
     case 'missing':
       return `${variable} ist nicht gesetzt`;
@@ -560,6 +586,7 @@ export function renderConfigReport(
     `Prüfung der Konfiguration für den Betrieb ${transports[report.transport]}`,
   ];
   const hidden = new Set<Hidden>();
+  const relaxed = relaxedIn(report);
   for (const setting of report.settings) {
     if (
       !Object.hasOwn(labels, setting.key) ||
@@ -570,7 +597,7 @@ export function renderConfigReport(
     const value = valueOf(setting, options.showValues);
     if (value.hides !== undefined) hidden.add(value.hides);
     lines.push(
-      `  ${labels[setting.key].padEnd(valueColumn)}${value.text} (${originOf(setting)})`,
+      `  ${labels[setting.key].padEnd(valueColumn)}${value.text} (${originOf(setting, relaxed)})`,
     );
   }
   if (hidden.size > 0) {

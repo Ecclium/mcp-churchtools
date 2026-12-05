@@ -33,6 +33,7 @@ import {
 import { isAbsolute } from 'node:path';
 import { isProxy } from 'node:util/types';
 
+import type { SecretFileCheck } from './secret-files.js';
 import type { TokenFileSystem } from './token-file.js';
 
 /** Why a file or a folder of the configuration is refused, frozen. */
@@ -149,11 +150,16 @@ const textOf = (
   fd: number,
   uid: number,
   maxBytes: number,
+  check: SecretFileCheck,
 ): { readonly text: string } | { readonly reason: ConfigTextFileReason } => {
   const stats = fs.fstatSync(fd);
   if (!stats.isFile()) return { reason: 'not_regular' };
-  if (stats.uid !== uid) return { reason: 'owner' };
-  if ((stats.mode & 0o022) !== 0) return { reason: 'mode' };
+  // Relaxed only for the file of the HTTP tokens in the official image
+  // (ADR 0038); the files of the policy and the routines stay strict.
+  if (check === 'strict') {
+    if (stats.uid !== uid) return { reason: 'owner' };
+    if ((stats.mode & 0o022) !== 0) return { reason: 'mode' };
+  }
   // Only a quick answer: the file can still grow, so the read below keeps
   // its own bound.
   if (stats.size > maxBytes) return { reason: 'too_large' };
@@ -217,10 +223,13 @@ const linkOrNot = (
  * @param path - The absolute path of the file.
  * @param maxBytes - The most bytes the file may hold, a positive integer.
  * @param fs - The file functions, only for tests.
+ * @param check - How owner and rights are checked, `strict` by default.
+ *   Only the reader of the file of the HTTP tokens passes `relaxed`, and
+ *   only when the loader allowed it in the official image (ADR 0038).
  * @returns The text, or the reason of the first check that failed. It
  *   never throws for a file.
- * @throws {TypeError} When the path is not a string or the limit no
- *   positive integer.
+ * @throws {TypeError} When the path is not a string, the limit no
+ *   positive integer or the way to check neither `strict` nor `relaxed`.
  * @example
  * ```ts
  * const read = readConfigTextFile('/path/to/policy.yaml', 262_144);
@@ -231,12 +240,18 @@ export function readConfigTextFile(
   path: string,
   maxBytes: number,
   fs: ConfigFileSystem = nodeFileSystem,
+  check: SecretFileCheck = 'strict',
 ): ConfigTextFileResult {
   if (typeof path !== 'string') {
     throw new TypeError('The path of the file must be a string.');
   }
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
     throw new TypeError('The limit of the file must be a positive integer.');
+  }
+  // A caller from plain JavaScript can pass anything; only the two values
+  // count, so that no other one ever relaxes a check (ADR 0038).
+  if ((check as unknown) !== 'strict' && (check as unknown) !== 'relaxed') {
+    throw new TypeError('The check of a file is strict or relaxed.');
   }
   if (!isAbsolute(path)) return refuse('relative');
   // Without these flags or the ID of the user, as on Windows, the checks
@@ -261,7 +276,7 @@ export function readConfigTextFile(
   }
   let read: ReturnType<typeof textOf>;
   try {
-    read = textOf(fs, fd, uid, maxBytes);
+    read = textOf(fs, fd, uid, maxBytes, check);
   } catch {
     read = { reason: 'unsafe' };
   } finally {

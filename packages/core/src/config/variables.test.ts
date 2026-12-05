@@ -113,6 +113,7 @@ describe('the table of variables', () => {
       ['ECCLIUM_CHURCHTOOLS_URL', undefined, false, false, true],
       ['ECCLIUM_CHURCHTOOLS_TOKEN_FILE', undefined, false, false, false],
       ['ECCLIUM_CHURCHTOOLS_TOKEN', undefined, true, true, false],
+      ['ECCLIUM_SECRET_FILE_CHECK', 'strict', false, false, true],
       ['ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE', '300', false, false, true],
       ['ECCLIUM_READ_ONLY', 'true', false, false, true],
       ['ECCLIUM_REDACTION', 'standard', false, false, true],
@@ -528,6 +529,7 @@ describe('fitsVariable', () => {
       const failing: [PlainVariableName, string][] = [
         ['ECCLIUM_CHURCHTOOLS_URL', 'http://demo.example'],
         ['ECCLIUM_CHURCHTOOLS_TOKEN_FILE', 'token-file'],
+        ['ECCLIUM_SECRET_FILE_CHECK', 'RELAXED'],
         ['ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE', '0'],
         ['ECCLIUM_READ_ONLY', 'TRUE'],
         ['ECCLIUM_REDACTION', 'none'],

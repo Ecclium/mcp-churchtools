@@ -55,6 +55,7 @@ export const variableNames = Object.freeze([
   'ECCLIUM_CHURCHTOOLS_URL',
   'ECCLIUM_CHURCHTOOLS_TOKEN_FILE',
   'ECCLIUM_CHURCHTOOLS_TOKEN',
+  'ECCLIUM_SECRET_FILE_CHECK',
   'ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE',
   'ECCLIUM_READ_ONLY',
   'ECCLIUM_REDACTION',
@@ -788,6 +789,19 @@ export const variables: readonly Variable[] = Object.freeze([
     stdioOnly: true,
     runner: false,
   }),
+  // How owner and rights of every file with a secret are checked
+  // (ADR 0038). `relaxed` holds only in the official image, which the
+  // loader recognises by its mark; elsewhere it stops the start.
+  row({
+    name: 'ECCLIUM_SECRET_FILE_CHECK',
+    kind: 'choice',
+    maxLength: 7,
+    choices: ['strict', 'relaxed'],
+    defaultValue: 'strict',
+    secret: false,
+    stdioOnly: false,
+    runner: true,
+  }),
   row({
     name: 'ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE',
     kind: 'integer',
@@ -1316,6 +1330,7 @@ export const variableSchemas: Readonly<
     .min(1)
     .max(4096)
     .refine((value) => isAbsolute(value)),
+  ECCLIUM_SECRET_FILE_CHECK: choiceOf('ECCLIUM_SECRET_FILE_CHECK'),
   ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE: z
     .string()
     .max(3)
@@ -1507,6 +1522,8 @@ export const environmentSchema = z.strictObject({
   ECCLIUM_CHURCHTOOLS_URL: variableSchemas.ECCLIUM_CHURCHTOOLS_URL.optional(),
   ECCLIUM_CHURCHTOOLS_TOKEN_FILE:
     variableSchemas.ECCLIUM_CHURCHTOOLS_TOKEN_FILE.optional(),
+  ECCLIUM_SECRET_FILE_CHECK:
+    variableSchemas.ECCLIUM_SECRET_FILE_CHECK.optional(),
   ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE:
     variableSchemas.ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE.optional(),
   ECCLIUM_READ_ONLY: variableSchemas.ECCLIUM_READ_ONLY.optional(),

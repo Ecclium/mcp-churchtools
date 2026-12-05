@@ -254,6 +254,33 @@ describe('the walk through /app', () => {
     expect(walk(root).bad).toEqual([open]);
   });
 
+  // The marker of the official image (ADR 0038): a file of the owner of
+  // the walk that group and others may not write. A link, a folder or a
+  // file others may write is no marker, and neither is a missing one.
+  it('finds the marker of the image only as a file without write bits for others', () => {
+    root = tree();
+    const marker = join(root, 'ecclium-image');
+    expect(walk(root).marker).toBe(false);
+    writeFileSync(marker, 'Official image\n');
+    chmodSync(marker, 0o444);
+    expect(walk(root).marker).toBe(true);
+    chmodSync(marker, 0o464);
+    expect(walk(root).marker).toBe(false);
+    chmodSync(marker, 0o644);
+    expect(walk(root).marker).toBe(true);
+    rmSync(marker);
+    mkdirSync(marker, { mode: 0o755 });
+    expect(walk(root).marker).toBe(false);
+    rmSync(marker, { recursive: true });
+    execFileSync(process.execPath, [
+      '-e',
+      "require('node:fs').symlinkSync(process.argv[1], process.argv[2]);",
+      'node_modules/zod/package.json',
+      marker,
+    ]);
+    expect(walk(root).marker).toBe(false);
+  });
+
   it('names whatever another user owns', () => {
     root = tree();
     const found = JSON.parse(
@@ -266,14 +293,18 @@ describe('the walk through /app', () => {
     expect(found.bad).toHaveLength(found.entries);
   });
 
-  it('judges the walk: enough files, no fault, Node.js 26 and the zod of the core', () => {
+  it('judges the walk: enough files, no fault, Node.js 26, the zod of the core and the marker', () => {
     const good: AppTree = {
       entries: 40,
       bad: [],
       node: 'v26.14.0',
       zod: '4.6.7',
+      marker: true,
     };
     expect(judgeAppTree(good, '4.6.7')).toEqual([]);
+    expect(judgeAppTree({ ...good, marker: false }, '4.6.7')).toEqual([
+      'Im Image fehlt die Marke /app/ecclium-image als Datei von root ohne Schreibrecht für andere.',
+    ]);
     expect(judgeAppTree({ ...good, entries: 3 }, '4.6.7')).toEqual([
       'Unter /app liegt fast nichts.',
     ]);

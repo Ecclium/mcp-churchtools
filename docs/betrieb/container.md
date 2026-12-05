@@ -118,7 +118,23 @@ Starten Sie jeden Container der Images so wie der Smoke-Test:
 
 In drei Läufen des Smoke-Tests am 05.12.2026 an arm64, zwei unter macOS und einem unter Linux, brauchten Server und Daemon samt Healthcheck höchstens 115,2 MiB und 16 Prozesse.
 
-Ein neues Volume von Docker gehört root. Übergeben Sie es vor dem ersten Start dem Benutzer 65532, wie unter «Benutzer und Rechte» in [Runner](runner.md#benutzer-und-rechte) beschrieben. Die Images selbst haben dafür keine Shell. Dasselbe gilt für eingebundene Dateien mit Geheimnissen wie die Token-Datei für ChurchTools: Sie gehören dem Benutzer 65532 und geben Gruppe und anderen keine Rechte, etwa mit den Rechten 600. Sonst startet Ecclium nicht und nennt den Grund.
+Ein neues Volume von Docker gehört root. Übergeben Sie es vor dem ersten Start dem Benutzer 65532, wie unter «Benutzer und Rechte» in [Runner](runner.md#benutzer-und-rechte) beschrieben. Die Images selbst haben dafür keine Shell. Dasselbe gilt für eingebundene Dateien mit Geheimnissen wie die Token-Datei für ChurchTools: Sie gehören dem Benutzer 65532 und geben Gruppe und anderen keine Rechte, etwa mit den Rechten 600. Sonst startet Ecclium nicht und nennt den Grund. Erlaubt Ihre Plattform das nicht, lesen Sie «Geheimnisse einer Plattform».
+
+### Geheimnisse einer Plattform
+
+Docker Compose ohne Swarm bindet eine Datei als Secret mit Eigentümer und Rechten des Hosts ein. Legen Sie sie dort dem Benutzer 65532 mit den Rechten 400 oder 600 ab, dann prüft Ecclium sie streng und braucht keine Lockerung. Andere Plattformen geben Secrets als Dateien in den Container, die root gehören und die Gruppe oder andere lesen dürfen, Docker Swarm etwa nach seiner Voreinstellung mit den Rechten 444. Solche Dateien lehnt die strenge Prüfung ab. Für sie gibt es im offiziellen Image `ECCLIUM_SECRET_FILE_CHECK=relaxed`:
+
+- Ecclium prüft dann Eigentümer und Rechte dieser Dateien nicht mehr: das Token für ChurchTools, den Ordner der Runner-Tokens und die Dateien darin, die Datei der Bearer-Tokens beim Start und bei jeder Anfrage, die Schlüssel für Pseudonyme, den Schlüssel der Kennzeichnung, die Schlüssel der Modelle und die Datei der Ping-URL.
+- Weiter prüft es, dass der Pfad absolut ist und nicht in einem Link endet, dass er auf eine gewöhnliche Datei zeigt, ihre Grösse, ihr Zeilenende und ihre Zeichen.
+- Streng bleiben die Dateien ohne Geheimnis, also Richtlinie, Routinen und Anbieter, dazu Zustand, Audit und der Ordner der Tagesschlüssel. `ecclium token` prüft die Datei der Bearer-Tokens weiter streng, weil es sie selbst schreibt.
+- Jeder Start von Server und Runner warnt, auch `ecclium run-once`, solange die Prüfung gelockert ist. `ecclium config check` zeigt die Zeile «Geheimnis-Dateien» und bei jeder gelockerten Datei aus einer Variablen, dass Eigentümer und Dateirechte nicht geprüft sind. `ecclium doctor` meldet einen Befund und endet mit 65.
+- Ausserhalb des offiziellen Images, etwa mit dem Paket aus npm, endet jeder Start mit 78. Das Image erkennt Ecclium an der Datei `/app/ecclium-image`, die root gehört und die sonst niemand schreiben darf.
+
+Gelockert liest jeder die Geheimnisse mit, der im Container oder auf dem Host die Dateien lesen kann, und wer sie schreiben kann, schiebt ein eigenes Token unter. Binden Sie die Secrets darum nur lesbar ein, und nur in einen Container, in dem allein Ecclium läuft. Kann Ihre Plattform Eigentümer und Rechte setzen, wie Docker Swarm mit `uid`, `gid` und `mode`, legen Sie die Dateien besser dem Benutzer 65532 mit den Rechten 400 oder 600 ab und lassen die Prüfung streng.
+
+Kubernetes legt die Schlüssel eines Secrets in einem Volume als Links an, damit es sie bei einer Änderung auf einen Schlag austauschen kann. Einem Link folgt Ecclium auch gelockert nicht. Ein möglicher Weg ist, jede Datei einzeln mit `subPath` einzubinden. Eine solche Datei führt Kubernetes bei einer Änderung des Secrets nicht nach: Starten Sie den Pod nach einem neuen Token neu. Gegen einen Cluster mit Kubernetes ist dieser Weg noch nicht geprüft, auch nicht, ob die Datei dann ohne Link im Container liegt.
+
+Ein neues Token wirkt beim Runner ohne Neustart nur, wenn Sie den Ordner der Tokens von Ihrem Rechner einbinden ([Runner](runner.md#pfade)). Mit Secrets einer Plattform, die einzelne Dateien in den Container geben, starten Sie den Container nach einem neuen Token neu.
 
 ### Ohne Permission Model
 

@@ -298,7 +298,9 @@ function readEntries(
   // What the file is before and after the read: a change in between would
   // make the entries read a mix of two files.
   const before: FileIdentity | undefined = identityOf(path, writeFiles);
-  const read = readBearerTokensFile(path, options.readFiles);
+  // Strict always: the command writes the file, and a file that others may
+  // replace is no place to write a token to (ADR 0038).
+  const read = readBearerTokensFile(path, options.readFiles, 'strict');
   const after: FileIdentity | undefined = identityOf(path, writeFiles);
   const missing = !read.ok && read.code === 'bearer_tokens_file_missing';
   if ((read.ok || missing) && !sameIdentity(before, after)) {

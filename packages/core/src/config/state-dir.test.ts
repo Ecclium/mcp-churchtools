@@ -121,7 +121,7 @@ const tokensPath = '/path/to/tokens';
 
 const tokensCodeOf = (options: FakeOptions, value = tokensPath): string =>
   ((result) => (result.ok ? 'ok' : result.code))(
-    checkRunnerTokensDir(value, fake(options).fs),
+    checkRunnerTokensDir(value, fake(options).fs, 'strict'),
   );
 
 describe('isNormalizedAbsolutePath', () => {
@@ -631,7 +631,9 @@ describe('checkRunnerTokensDir with file functions', () => {
       audit: { symlink: true },
       snapshot: { mode: 0o40777 },
     });
-    expect(checkRunnerTokensDir(tokensPath, fs)).toEqual({ ok: true });
+    expect(checkRunnerTokensDir(tokensPath, fs, 'strict')).toEqual({
+      ok: true,
+    });
     expect(looked).toEqual([tokensPath]);
   });
 
@@ -649,9 +651,43 @@ describe('checkRunnerTokensDir with file functions', () => {
     expect(tokensCodeOf({ folder: { mode: 0o47755 } })).toBe('ok');
   });
 
+  // The official image takes the folder as a platform mounts it (ADR
+  // 0038): owner and mode are the only checks it leaves out.
+  it('passes a folder of another owner that others may write only when relaxed', () => {
+    const foreign = { uid: 0, mode: 0o40777 } as const;
+    const relaxedCode = (folder: Entry): string =>
+      ((result) => (result.ok ? 'ok' : result.code))(
+        checkRunnerTokensDir(tokensPath, fake({ folder }).fs, 'relaxed'),
+      );
+    expect(relaxedCode(foreign)).toBe('ok');
+    expect(tokensCodeOf({ folder: foreign })).toBe('runner_tokens_dir_owner');
+    expect(tokensCodeOf({ folder: { mode: 0o40777 } })).toBe(
+      'runner_tokens_dir_mode',
+    );
+    expect(relaxedCode({ ...foreign, symlink: true })).toBe(
+      'runner_tokens_dir_symlink',
+    );
+    expect(relaxedCode({ ...foreign, directory: false })).toBe(
+      'runner_tokens_dir_not_directory',
+    );
+    expect(relaxedCode({ error: fsError('ENOENT') })).toBe(
+      'runner_tokens_dir_missing',
+    );
+  });
+
+  it('throws for a check other than strict and relaxed, without looking', () => {
+    const { fs, looked } = fake();
+    for (const check of ['RELAXED', 'off', '', null]) {
+      expect(() =>
+        checkRunnerTokensDir(tokensPath, fs, check as 'strict'),
+      ).toThrow(TypeError);
+    }
+    expect(looked).toEqual([]);
+  });
+
   it('refuses the platform before the form of the path, without looking', () => {
     const { fs, looked } = fake({ constants: { O_NOFOLLOW: 1 } });
-    expect(checkRunnerTokensDir('tokens', fs)).toEqual({
+    expect(checkRunnerTokensDir('tokens', fs, 'strict')).toEqual({
       ok: false,
       code: 'runner_tokens_dir_platform',
     });
@@ -667,7 +703,7 @@ describe('checkRunnerTokensDir with file functions', () => {
     [`/${'ä'.repeat(448)}`, 'runner_tokens_dir_too_long'],
   ])('refuses %j with %s without looking at the disk', (value, code) => {
     const { fs, looked } = fake();
-    expect(checkRunnerTokensDir(value, fs)).toMatchObject({ code });
+    expect(checkRunnerTokensDir(value, fs, 'strict')).toMatchObject({ code });
     expect(looked).toEqual([]);
   });
 
@@ -687,9 +723,10 @@ describe('checkRunnerTokensDir with file functions', () => {
     const refused = checkRunnerTokensDir(
       tokensPath,
       fake({ folder: { error: fsError('EACCES') } }).fs,
+      'strict',
     );
     for (const result of [
-      checkRunnerTokensDir(tokensPath, fake().fs),
+      checkRunnerTokensDir(tokensPath, fake().fs, 'strict'),
       refused,
     ]) {
       expect(Object.isFrozen(result)).toBe(true);
@@ -701,7 +738,7 @@ describe('checkRunnerTokensDir with file functions', () => {
 
   it('throws for a path that is no string', () => {
     expect(() =>
-      checkRunnerTokensDir(1 as unknown as string, fake().fs),
+      checkRunnerTokensDir(1 as unknown as string, fake().fs, 'strict'),
     ).toThrow(
       new TypeError('The path of the folder of the tokens must be a string.'),
     );
@@ -709,7 +746,7 @@ describe('checkRunnerTokensDir with file functions', () => {
 
   it('passes the root folder of root', () => {
     const { fs, looked } = fake({ folder: { uid: 0 }, getuid: () => 0 });
-    expect(checkRunnerTokensDir('/', fs)).toEqual({ ok: true });
+    expect(checkRunnerTokensDir('/', fs, 'strict')).toEqual({ ok: true });
     expect(looked).toEqual(['/']);
   });
 });
@@ -728,32 +765,41 @@ describe('checkRunnerTokensDir on the disk', () => {
   });
 
   it('passes a folder with 0700 and one with 0755', () => {
-    expect(checkRunnerTokensDir(fresh('closed'))).toEqual({ ok: true });
-    expect(checkRunnerTokensDir(fresh('readable', 0o755))).toEqual({
+    expect(checkRunnerTokensDir(fresh('closed'), undefined, 'strict')).toEqual({
+      ok: true,
+    });
+    expect(
+      checkRunnerTokensDir(fresh('readable', 0o755), undefined, 'strict'),
+    ).toEqual({
       ok: true,
     });
   });
 
   it('refuses a missing folder, one others may write in, a link and a file', () => {
-    expect(checkRunnerTokensDir(join(base, 'missing'))).toMatchObject({
+    expect(
+      checkRunnerTokensDir(join(base, 'missing'), undefined, 'strict'),
+    ).toMatchObject({
       code: 'runner_tokens_dir_missing',
     });
     for (const [name, mode] of [
       ['group', 0o775],
       ['others', 0o757],
     ] as const) {
-      expect(checkRunnerTokensDir(fresh(name, mode)), name).toMatchObject({
+      expect(
+        checkRunnerTokensDir(fresh(name, mode), undefined, 'strict'),
+        name,
+      ).toMatchObject({
         code: 'runner_tokens_dir_mode',
       });
     }
     const link = join(base, 'link');
     symlinkSync(fresh('target'), link);
-    expect(checkRunnerTokensDir(link)).toMatchObject({
+    expect(checkRunnerTokensDir(link, undefined, 'strict')).toMatchObject({
       code: 'runner_tokens_dir_symlink',
     });
     const file = join(base, 'file');
     writeFileSync(file, '', { mode: 0o600 });
-    expect(checkRunnerTokensDir(file)).toMatchObject({
+    expect(checkRunnerTokensDir(file, undefined, 'strict')).toMatchObject({
       code: 'runner_tokens_dir_not_directory',
     });
   });

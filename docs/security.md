@@ -256,6 +256,14 @@ Ein Schreibvorgang des Kerns lässt sich 30 Tage lang mit `ecclium undo` zurück
 - **Fremder Text im Terminal:** Den Text der Seite und die Felder eines Termins oder einer Buchung zeigt der Befehl nur in einer Form aus ASCII, Umlauten, «ß» und «» ‹›, jedes andere Zeichen als `\u{…}` und einen Backslash doppelt vor einem zweiten Backslash, vor `u`, vor einem Leerzeichen, vor einem Zeichen, das als `\u{…}` erscheint, und am Ende des Texts. Das setzt ein Terminal mit UTF-8 voraus: Eines, das Latin-1 liest und Steuerzeichen aus acht Bit befolgt, könnte schon ein Byte eines Umlauts als Steuerzeichen nehmen. In Log und Audit steht nie Text einer Seite oder eines Termins.
 - **Grenzen:** Was eine Seite vor dem Schreibvorgang enthielt, schreibt die Rücknahme ungeprüft zurück, auch einen Link oder eine Kontaktangabe, die die ContentPolicy einem Modell nicht erlaubte: Es ist der Stand vor Ecclium. Nach 30 Tagen oder mit `ECCLIUM_SNAPSHOTS=off` gibt es nichts zurückzunehmen.
 
+## Dateien mit Geheimnissen im Container
+
+Ecclium liest jedes Geheimnis aus einer Datei, die dem eigenen Benutzer gehört und Gruppe und anderen keine Rechte gibt. Im offiziellen Image lockert `ECCLIUM_SECRET_FILE_CHECK=relaxed` diese Prüfung für Secrets einer Plattform, die root gehören oder die andere lesen dürfen ([Container-Images](betrieb/container.md#geheimnisse-einer-plattform), [ADR 0038](adr/0038-container-images.md)).
+
+- **Was bleibt:** Ein Link am Ende des Pfads, eine Datei, die keine gewöhnliche ist, eine zu grosse Datei und fremde Zeichen weist Ecclium weiter ab. Richtlinie, Routinen, Anbieter, Zustand und Audit prüft es weiter streng.
+- **Was es kostet:** Wer im Container oder auf dem Host die Dateien lesen kann, liest die Geheimnisse mit, und wer sie schreiben kann, schiebt ein eigenes Token unter. Binden Sie die Secrets nur lesbar ein, in einen Container, in dem allein Ecclium läuft.
+- **Sichtbar:** Jeder Start von Server und Runner warnt, und `ecclium doctor` meldet einen Befund. Ausserhalb des offiziellen Images endet jeder Start mit 78.
+
 ## Was später kommt
 
 - Phase 7: der Betrieb über HTTP, voreingestellt mit `elicitation-or-queue` und damit ohne Echo. Setzen Sie dort `ECCLIUM_WRITE_CONFIRMATION=echo-allowed` ausdrücklich, gilt das Echo, und jeder Start warnt.

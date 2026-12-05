@@ -159,7 +159,11 @@ export function checkRunnerConfig(options: RunnerCheckOptions): ExitCode {
   );
   for (const provider of loaded.config.providers ?? []) {
     if (!aliases.has(provider.alias)) continue;
-    const key = readKey(provider.apiKeyFile);
+    const key = readKey(
+      provider.apiKeyFile,
+      undefined,
+      loaded.config.secretFileCheck,
+    );
     if (!key.ok) {
       keysRefused = true;
       output.stdout(`  - ${modelKeyText(provider.alias, key.code)}`);

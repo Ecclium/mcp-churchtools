@@ -209,6 +209,11 @@ const exampleResource = '‹https://mcp.example.org/mcp›';
 const egressProxy = quote('ECCLIUM_EGRESS_PROXY');
 const egress = quote('ECCLIUM_EGRESS');
 const allowLan = quote('ECCLIUM_EGRESS_ALLOW_LAN');
+const secretFileCheck = quote('ECCLIUM_SECRET_FILE_CHECK');
+// The files whose owner and rights the switch leaves unchecked, in the
+// words of the problem and the warning (ADR 0038).
+const relaxedFiles =
+  'Beim Token von ChurchTools, den Tokens des Runners und ihrem Ordner, der Datei der Tokens für HTTP, den Schlüsseln für Pseudonyme, die Kennzeichnung und die Modelle und der Adresse des Pings';
 const providersFile = quote('ECCLIUM_PROVIDERS_FILE');
 // Why the file of the providers matters (ADR 0033).
 const providersReason =
@@ -591,6 +596,14 @@ const problems: Readonly<
       'Setzen Sie einen der erlaubten Werte.',
     );
   },
+  // The switch is a feature of the official image, never of a host where
+  // other users may read or replace the files (ADR 0038).
+  secret_file_check_outside_image: (name = secretFileCheck) =>
+    message(
+      `${name} steht auf ‹relaxed›, aber Ecclium läuft nicht im offiziellen Image.`,
+      `Die Lockerung gilt nur im offiziellen Image, in dem kein anderer Benutzer läuft. ${relaxedFiles} liesse sie Eigentümer und Rechte ungeprüft. Auf einem anderen System könnten andere Benutzer die Dateien lesen oder ersetzen.`,
+      `Entfernen Sie ${name} und legen Sie die Dateien Ihrem Benutzer mit den Rechten 600 ab.`,
+    ),
   invalid_toolsets: (name = toolsets) =>
     message(
       `Der Wert von ${name} ist nicht erlaubt.`,
@@ -1970,6 +1983,13 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
     `${allowLan} ist gesetzt, aber der Runner läuft ohne Proxy, weil ${egress} auf ‹off› steht.`,
     `Die Ziele im lokalen Netz wirken nur über die Liste, die ‹ecclium init egress› für den Proxy erzeugt. Ohne Proxy bewirken sie nichts.`,
     `Setzen Sie ${egressProxy} und entfernen Sie ${egress}, oder entfernen Sie ${allowLan}.`,
+  ),
+  // On every start with the switch in the official image, which doctor
+  // also counts as a finding (ADR 0038).
+  secret_file_check_relaxed: message(
+    `Die Prüfung der Dateien mit Geheimnissen ist gelockert, weil ${secretFileCheck} auf ‹relaxed› steht.`,
+    `${relaxedFiles} prüft Ecclium weder Eigentümer noch Rechte. Wer im Container oder auf dem Host eine dieser Dateien lesen oder ersetzen kann, liest das Geheimnis mit oder schiebt ein eigenes unter. Link, gewöhnliche Datei, Grösse und Zeichen prüft Ecclium weiter.`,
+    `Geben Sie die Dateien nur als Secret Ihrer Plattform und nur lesbar in den Container. Erlaubt es die Plattform, legen Sie sie dem Benutzer des Images mit den Rechten 400 oder 600 ab und entfernen Sie ${secretFileCheck}.`,
   ),
   // The report of `ecclium config check` names each variable with its
   // former name (ADR 0055).

@@ -11,6 +11,7 @@
  * @packageDocumentation
  */
 import { KeyMaterial } from '../keys/index.js';
+import type { SecretFileCheck } from './secret-files.js';
 import {
   readTokenFile,
   type TokenFileCode,
@@ -78,19 +79,26 @@ export type PseudonymKeyFileResult =
  *
  * @param path - The absolute path of the file.
  * @param fs - The file functions, only for tests.
+ * @param check - How owner and rights are checked (ADR 0038).
  * @returns The key, or the code of the first check that failed.
  * @throws {TypeError} When the path is not a string.
  * @example
  * ```ts
- * const key = readPseudonymKeyFile('/path/to/key-file');
+ * const key = readPseudonymKeyFile('/path/to/key-file', undefined, 'strict');
  * if (!key.ok) report(key.code);
  * ```
  */
 export function readPseudonymKeyFile(
   path: string,
-  fs?: TokenFileSystem,
+  fs: TokenFileSystem | undefined,
+  check: SecretFileCheck,
 ): PseudonymKeyFileResult {
-  const read = readTokenFile(path, (value) => new KeyMaterial(value), fs);
+  const read = readTokenFile(
+    path,
+    (value) => new KeyMaterial(value),
+    fs,
+    check,
+  );
   if (read.ok) {
     return Object.freeze({ __proto__: null, ok: true, value: read.value });
   }

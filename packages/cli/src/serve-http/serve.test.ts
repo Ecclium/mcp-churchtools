@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import {
   createBearerToken,
   hashBearerToken,
+  loadConfig,
   readBearerLastUse,
   serializeBearerTokens,
 } from '@ecclium/mcp-churchtools-core';
@@ -38,7 +39,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { showAudit } from '../commands/audit-show.js';
 import { verifyAudit } from '../commands/audit-verify.js';
 import { exitCodes } from '../exit-codes.js';
-import { problemText, startText } from '../messages/index.js';
+import { problemText, startText, warningText } from '../messages/index.js';
 import { createOutput } from '../output/index.js';
 import {
   runServeHttp,
@@ -387,6 +388,58 @@ describe('ecclium serve-http', () => {
       expect(session.text()).not.toContain(value);
     }
     assertNoCanary(session.text(), [canary.token, canary.email], 'stderr');
+  });
+
+  // A file of the tokens that others may write, as the stand-in for one a
+  // platform mounts with an owner and rights of its own (ADR 0038). The
+  // loader opens the file up before it reads, so that the start already
+  // meets it so.
+  const openTokensUp = (sources: Parameters<typeof loadConfig>[0]) => {
+    const path = sources.environment['ECCLIUM_HTTP_TOKENS_FILE'];
+    if (path !== undefined) chmodSync(path, 0o666);
+  };
+
+  it('does not start strictly with a file of the tokens that others may write: 78, and binds nothing', async () => {
+    const session = setup({
+      extra: {
+        load: (sources) => {
+          openTokensUp(sources);
+          return loadConfig(sources);
+        },
+      },
+    });
+    await expect(session.run).resolves.toBe(exitCodes.invalidConfig);
+    expect(session.listened).toEqual([]);
+  });
+
+  // In the official image the start and every request read that file with
+  // the relaxed check, and the start says so.
+  it('reads a file of the tokens that others may write in the official image, at the start and for each request', async () => {
+    const session = setup({
+      environment: { ECCLIUM_SECRET_FILE_CHECK: 'relaxed' },
+      extra: {
+        load: (sources) => {
+          openTokensUp(sources);
+          return loadConfig({
+            ...sources,
+            imageMarkerFiles: {
+              lstatSync: () => ({ isFile: () => true, uid: 0, mode: 0o100444 }),
+            },
+          });
+        },
+      },
+    });
+    const app = await session.bound;
+    expect(session.notices()).toContain(
+      warningText('secret_file_check_relaxed'),
+    );
+    const called = await ask(app, reader, 'tools/call', {
+      name: 'ct_whoami',
+      arguments: {},
+    });
+    expect(called.status).toBe(200);
+    session.signal('SIGTERM');
+    await expect(session.run).resolves.toBe(exitCodes.terminated);
   });
 
   it('ends with 130 after SIGINT, and a second signal ends the process at once', async () => {
