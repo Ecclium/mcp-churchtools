@@ -3339,3 +3339,208 @@ export function loadTokenCommandConfig(
     ),
   });
 }
+
+/** What `ecclium health` checks: the server over HTTP or the runner. */
+export type HealthKind = 'http' | 'runner';
+
+/** What the check of the server over HTTP asks (ADR 0038). */
+export interface HttpHealthConfig {
+  readonly kind: 'http';
+  /**
+   * The address to connect to: the one the server binds, or `127.0.0.1`
+   * for `0.0.0.0` and `::`, which bind every address. A socket on `::`
+   * takes IPv4 as well, and `127.0.0.1` answers also in a container
+   * without IPv6 on loopback.
+   */
+  readonly address: string;
+  /** The port of the server. */
+  readonly port: number;
+  /**
+   * The value of `Host`: the first entry of `ECCLIUM_ALLOWED_HOSTS` as it
+   * stands, or without a list `127.0.0.1` with the port, which the server
+   * takes then (ADR 0073).
+   */
+  readonly host: string;
+}
+
+/** What the check of the runner reads (ADR 0038). */
+export interface RunnerHealthConfig {
+  readonly kind: 'runner';
+  /** The metrics file, or undefined when it is not set. */
+  readonly metricsFile: string | undefined;
+}
+
+/** The configuration of `ecclium health`, or the problems that stop it. */
+export type HealthConfigResult =
+  | {
+      readonly ok: true;
+      readonly config: HttpHealthConfig | RunnerHealthConfig;
+    }
+  | {
+      readonly ok: false;
+      /** The first {@link maxReportedProblems} problems. */
+      readonly problems: readonly ConfigProblem[];
+      /** The problems beyond them. */
+      readonly omittedProblems: number;
+    };
+
+/** What the loader of `ecclium health` reads. */
+export interface HealthConfigSources {
+  /** The environment, which the loader never changes. */
+  readonly environment: Readonly<Record<string, string | undefined>>;
+  /** Which process to check. */
+  readonly kind: HealthKind;
+  /**
+   * The table of renamed variables, only for tests; the one of the core
+   * when absent.
+   */
+  readonly renamedVariables?: readonly RenamedVariable[];
+}
+
+// The addresses that bind every address, and the one the check asks
+// instead.
+const wildcardAddresses: readonly string[] = Object.freeze(['0.0.0.0', '::']);
+
+/**
+ * Loads the configuration of the check behind the healthcheck of a
+ * container (ADR 0038). It sorts every name with the prefix as the start
+ * does, so that an unknown, miscased or later name stops it as well, but
+ * reads only what the check needs: for the server over HTTP its address,
+ * port and list of hosts, for the runner the path of its metrics file. It
+ * needs neither ChurchTools nor a token and never opens a file.
+ *
+ * @param sources - The environment and the kind of check.
+ * @returns Where to ask the server or which file to read, or the problems.
+ * @throws {TypeError} When the sources or the environment are no plain
+ *   record, the kind is unknown, or a variable with the prefix is no
+ *   string or has a getter. Never for a wrong value.
+ * @example
+ * ```ts
+ * const loaded = loadHealthConfig({ environment, kind: 'http' });
+ * if (loaded.ok && loaded.config.kind === 'http') ask(loaded.config.host);
+ * ```
+ */
+export function loadHealthConfig(
+  sources: HealthConfigSources,
+): HealthConfigResult {
+  if (!isRecord(sources)) throw new TypeError(invalidSources);
+  const environment = ownData(sources, 'environment');
+  const kind = ownData(sources, 'kind');
+  const renamedTable = ownData(sources, 'renamedVariables') ?? renamedVariables;
+  if (!isRecord(environment)) throw new TypeError(invalidSources);
+  if (kind !== 'http' && kind !== 'runner') {
+    throw new TypeError(invalidSources);
+  }
+  if (!isRenamedTable(renamedTable)) throw new TypeError(invalidSources);
+
+  const ranked: Ranked[] = [];
+  const add = (
+    code: ConfigProblemCode,
+    rank: number,
+    variable?: string,
+  ): void => {
+    ranked.push({
+      rank,
+      name: variable ?? '',
+      problem: record(variable === undefined ? { code } : { code, variable }),
+    });
+  };
+  const report = (code: ConfigProblemCode, name: VariableName): void => {
+    add(code, variableNames.indexOf(name), name);
+  };
+
+  const given = new Map<VariableName, string>();
+  const fromOld: FromOld = new Map();
+  for (const key of Object.keys(environment)) {
+    if (asciiUpper(key.slice(0, variablePrefix.length)) !== variablePrefix) {
+      continue;
+    }
+    const value = ownData(environment, key);
+    if (value === undefined) continue;
+    if (typeof value !== 'string') throw new TypeError(invalidSources);
+    const sorted = sortName(key, renamedTable);
+    if (sorted.kind === 'known') given.set(sorted.name, value);
+    else if (sorted.kind === 'renamed') noteOld(fromOld, sorted.row, value);
+    else add(sorted.code, sorted.rank, sorted.variable);
+  }
+  takeRenamed(given, fromOld, (name) => {
+    report('renamed_variable_conflict', name);
+  });
+
+  // A value as the start reads it: empty, too long and a wrong form are
+  // problems, an unset one takes the default of its row. null marks a
+  // problem, undefined a value that is unset and has no default.
+  const pick = (
+    name: PlainVariableName,
+    code: ConfigProblemCode,
+  ): string | null | undefined => {
+    const value = given.get(name);
+    if (value === undefined) return row(name).defaultValue;
+    if (value === '') {
+      report('empty_value', name);
+      return null;
+    }
+    if (value.length > row(name).maxLength) {
+      report('value_too_long', name);
+      return null;
+    }
+    if (!fitsVariable(name, value)) {
+      report(code, name);
+      return null;
+    }
+    return value;
+  };
+
+  let config: HttpHealthConfig | RunnerHealthConfig | undefined;
+  if (kind === 'http') {
+    const address = pick('ECCLIUM_HTTP_ADDRESS', 'http_address_invalid');
+    const port = pick('ECCLIUM_HTTP_PORT', 'http_port_invalid');
+    const hosts = pick('ECCLIUM_ALLOWED_HOSTS', 'allowed_hosts_invalid');
+    // The schema of the list asks the same grammar, so a list that passed
+    // it parses; the result is read for its first entry only.
+    const first =
+      typeof hosts === 'string' ? parseAllowedHosts(hosts) : undefined;
+    if (
+      typeof address === 'string' &&
+      typeof port === 'string' &&
+      hosts !== null &&
+      first?.ok !== false
+    ) {
+      const portNumber = Number(port);
+      const entry = first?.hosts[0];
+      config = record({
+        kind: 'http' as const,
+        address: wildcardAddresses.includes(address) ? '127.0.0.1' : address,
+        port: portNumber,
+        host:
+          entry === undefined
+            ? `127.0.0.1:${String(portNumber)}`
+            : entry.port === undefined
+              ? entry.name
+              : `${entry.name}:${String(entry.port)}`,
+      });
+    }
+  } else {
+    const file = pick('ECCLIUM_RUNNER_METRICS_FILE', 'metrics_file_invalid');
+    if (file !== null) {
+      config = record({ kind: 'runner' as const, metricsFile: file });
+    }
+  }
+
+  if (ranked.length > 0 || config === undefined) {
+    const sorted = ranked.sort(
+      (left, right) =>
+        left.rank - right.rank ||
+        (left.name < right.name ? -1 : left.name > right.name ? 1 : 0),
+    );
+    const problems = Object.freeze(
+      sorted.slice(0, maxReportedProblems).map((entry) => entry.problem),
+    );
+    return record({
+      ok: false as const,
+      problems,
+      omittedProblems: sorted.length - problems.length,
+    });
+  }
+  return record({ ok: true as const, config });
+}
