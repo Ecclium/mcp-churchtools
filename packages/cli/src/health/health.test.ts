@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { maxWaitMs } from '../runner/daemon.js';
+import { maxMetricsBytes } from '../runner/metrics-file.js';
 import { exitCodes } from '../exit-codes.js';
 import type { Output } from '../output/index.js';
 import {
@@ -203,6 +205,31 @@ describe('ecclium health runner', () => {
     });
   });
 
+  it('reads the clock itself without a replacement', async () => {
+    // The limit is at least 20 minutes, far beyond the time of the test.
+    const path = metricsFile(renderRunnerMetrics({ routines: routines(1) }));
+    const result = await check({
+      environment: { ECCLIUM_RUNNER_METRICS_FILE: path },
+      kind: 'runner',
+    });
+    expect(result).toEqual({
+      code: exitCodes.ok,
+      stdout: [runnerHealthyText(0, 50)],
+      stderr: [],
+    });
+  });
+
+  it('ends with 78 for a path of the metrics file that is not absolute', async () => {
+    const result = await check({
+      environment: { ECCLIUM_RUNNER_METRICS_FILE: 'metrics/runner.prom' },
+      kind: 'runner',
+    });
+    expect(result.code).toBe(exitCodes.invalidConfig);
+    expect(result.stdout).toEqual([]);
+    expect(result.stderr.at(-1)).toBe(healthTexts.config_invalid);
+    expect(result.stderr.join('\n')).toContain('ECCLIUM_RUNNER_METRICS_FILE');
+  });
+
   it('allows 20 minutes for a file without routines', async () => {
     const path = metricsFile(renderRunnerMetrics({ routines: [] }));
     const result = await check({
@@ -251,6 +278,25 @@ describe('ecclium health runner', () => {
       stdout: [],
       stderr: [healthTexts.runner_unreadable],
     });
+  });
+
+  it('is not healthy for a link in the place of the file or a file too large', async () => {
+    const real = metricsFile(renderRunnerMetrics({ routines: [] }));
+    const link = join(real, '..', 'link.prom');
+    symlinkSync(real, link);
+    const large = metricsFile('');
+    writeFileSync(large, '#'.repeat(maxMetricsBytes + 1));
+    for (const path of [link, large]) {
+      const result = await check({
+        environment: { ECCLIUM_RUNNER_METRICS_FILE: path },
+        kind: 'runner',
+      });
+      expect(result).toEqual({
+        code: exitCodes.unavailable,
+        stdout: [],
+        stderr: [healthTexts.runner_unreadable],
+      });
+    }
   });
 
   it('is not healthy for bytes that are no UTF-8', async () => {
