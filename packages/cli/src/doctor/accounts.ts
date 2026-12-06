@@ -66,6 +66,11 @@ export type RightsRead =
   | {
       readonly kind: 'read';
       readonly granted: GrantedRights;
+      /**
+       * The person ID of the account, when the answer gave it as a number,
+       * so that `ecclium init` can tell two tokens of one person.
+       */
+      readonly personId?: number;
       /** Module and right of each list `ct_whoami` cut short. */
       readonly cut: ReadonlySet<string>;
     }
@@ -159,10 +164,12 @@ export function grantedOf(
     // __proto__.
     granted.push([module, Object.freeze(Object.fromEntries(values))]);
   }
+  const personId = field(data, 'id');
   return Object.freeze({
     kind: 'read',
     granted: Object.freeze(Object.fromEntries(granted)),
     cut,
+    ...(Number.isSafeInteger(personId) ? { personId: personId as number } : {}),
   });
 }
 
