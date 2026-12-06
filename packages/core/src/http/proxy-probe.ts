@@ -261,7 +261,9 @@ const handshake = (
           protocol: 'https:',
           port: target.port,
           servername: target.host,
-          httpSocket: socket as Socket,
+          // undici types the tunnel as a Duplex; it is the net.Socket of the
+          // connection to the proxy, on which the connector starts TLS.
+          httpSocket: socket as unknown as Socket,
         },
         (error, secured) => {
           if (error === null) secured.destroy();

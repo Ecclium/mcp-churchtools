@@ -62,7 +62,9 @@ describe('checkCodeMac', () => {
   });
 
   it('refuses what is no key and a part that is too long', () => {
-    expect(() => checkCodeMac({} as KeyMaterial, ['a'])).toThrow(TypeError);
+    expect(() => checkCodeMac({} as unknown as KeyMaterial, ['a'])).toThrow(
+      TypeError,
+    );
     expect(() => checkCodeMac(key, ['a'.repeat(65_536)])).toThrow(TypeError);
   });
 });
