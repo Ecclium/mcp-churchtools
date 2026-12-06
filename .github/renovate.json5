@@ -172,6 +172,7 @@
         'github/codeql-action',
         'actions/upload-artifact',
         'anthropics/claude-code-action',
+        'actions/attest',
       ],
       automerge: false,
       prBodyNotes: [

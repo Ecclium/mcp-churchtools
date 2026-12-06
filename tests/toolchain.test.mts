@@ -607,6 +607,7 @@ describe('Renovate', () => {
   it('names every action of a job that writes or holds a secret in the rule for exact SHAs', () => {
     const actions = privilegedActions();
     expect(actions).toEqual([
+      'actions/attest',
       'actions/upload-artifact',
       'anthropics/claude-code-action',
       'github/codeql-action',

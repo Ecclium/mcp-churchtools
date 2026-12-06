@@ -1,0 +1,193 @@
+# Draft of the release (ADR 0040). A maintainer starts it by hand from main.
+# It publishes nothing: npm, the images, a release on GitHub and the
+# environment release come with the first release.
+#
+# images-amd64 and images-arm64 build, pack, prove and scan the product
+# exactly as the jobs image-smoke-* of ci.yml do, and
+# tests/workflows/release.test.mts keeps their steps equal. Each writes the
+# SHA-256 of the two tarballs to the summary of the run. Only when both
+# pass, attest signs the tarballs of images-amd64 with a build provenance
+# through Sigstore. In this public repository that writes a permanent entry
+# to the public transparency log Rekor; the attestation itself, with the
+# names and checksums of the tarballs, is stored at GitHub. No file is
+# uploaded.
+#
+# Supply chain (ADR 0021): as in ci.yml, the workflow starts without
+# permissions, the image jobs only read, and no job uses secrets or a cache.
+# attest alone may sign and store attestations. It checks out nothing and
+# runs no code of the repository, and the organisation allows actions/attest
+# with its exact SHA only.
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # An explicit bash adds -o pipefail, so a failure inside a pipe fails the
+    # step instead of being hidden by the last command of the pipe.
+    shell: bash
+
+env:
+  MISE_LOCKED: 1
+
+jobs:
+  images-amd64:
+    name: images-amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      tarballs: ${{ steps.sums.outputs.tarballs }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Node.js, pnpm, gitleaks and Grype
+        # gitleaks scans the tarballs while they are packed, Grype the
+        # images once they passed the smoke test.
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.2
+          cache: false
+          install_args: node aqua:pnpm/pnpm aqua:gitleaks/gitleaks aqua:anchore/grype
+      - name: Install the dependencies from the lockfile
+        run: pnpm install --frozen-lockfile
+      - name: Check that the install changed no tracked file
+        run: git diff --exit-code
+      - name: Build
+        run: pnpm run build
+      - name: Pack the product
+        run: pnpm run product:pack
+      - name: Record the checksums of the tarballs
+        id: sums
+        # attest signs the checksums of images-amd64. Those of arm64 are
+        # only shown: the tarballs of both architectures need not be equal
+        # byte for byte.
+        run: |
+          sums=$(cd dist/pack && sha256sum -- *.tgz)
+          mapfile -t lines <<<"$sums"
+          {
+            echo '### SHA-256 of the tarballs'
+            echo
+            printf '    %s\n' "${lines[@]}"
+          } >>"$GITHUB_STEP_SUMMARY"
+          {
+            echo 'tarballs<<END_OF_TARBALLS'
+            echo "$sums"
+            echo 'END_OF_TARBALLS'
+          } >>"$GITHUB_OUTPUT"
+      - name: Build the images
+        run: pnpm run image:build
+      - name: Run the smoke test of the images
+        run: pnpm run image:smoke
+      - name: Check the bundle for self-hosting behind its proxy
+        run: pnpm run selfhost:check
+      - name: Scan the images with Grype
+        run: pnpm run image:scan
+      - name: Check that the smoke test, the check and the scan changed no tracked file
+        run: git diff --exit-code
+
+  images-arm64:
+    name: images-arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Node.js, pnpm, gitleaks and Grype
+        # gitleaks scans the tarballs while they are packed, Grype the
+        # images once they passed the smoke test.
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.2
+          cache: false
+          install_args: node aqua:pnpm/pnpm aqua:gitleaks/gitleaks aqua:anchore/grype
+      - name: Install the dependencies from the lockfile
+        run: pnpm install --frozen-lockfile
+      - name: Check that the install changed no tracked file
+        run: git diff --exit-code
+      - name: Build
+        run: pnpm run build
+      - name: Pack the product
+        run: pnpm run product:pack
+      - name: Record the checksums of the tarballs
+        id: sums
+        # attest signs the checksums of images-amd64. Those of arm64 are
+        # only shown: the tarballs of both architectures need not be equal
+        # byte for byte.
+        run: |
+          sums=$(cd dist/pack && sha256sum -- *.tgz)
+          mapfile -t lines <<<"$sums"
+          {
+            echo '### SHA-256 of the tarballs'
+            echo
+            printf '    %s\n' "${lines[@]}"
+          } >>"$GITHUB_STEP_SUMMARY"
+          {
+            echo 'tarballs<<END_OF_TARBALLS'
+            echo "$sums"
+            echo 'END_OF_TARBALLS'
+          } >>"$GITHUB_OUTPUT"
+      - name: Build the images
+        run: pnpm run image:build
+      - name: Run the smoke test of the images
+        run: pnpm run image:smoke
+      - name: Check the bundle for self-hosting behind its proxy
+        run: pnpm run selfhost:check
+      - name: Scan the images with Grype
+        run: pnpm run image:scan
+      - name: Check that the smoke test, the check and the scan changed no tracked file
+        run: git diff --exit-code
+
+  attest:
+    name: attest
+    needs: [images-amd64, images-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      attestations: write # store the attestation at GitHub
+      contents: read
+      id-token: write # sign it with a certificate of Sigstore for this run
+    steps:
+      - name: Check the ref and the checksums
+        # A run started from another branch runs that branch's copy of this
+        # file, which need not have this check, so it only prevents a
+        # mistake. What counts is the verification, which names this
+        # workflow and, from the first release on, a tag (ADR 0040).
+        env:
+          REF: ${{ github.ref }}
+          TARBALLS: ${{ needs.images-amd64.outputs.tarballs }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            echo "Only runs from main attest, not from $REF." >&2
+            exit 1
+          fi
+          sums="$RUNNER_TEMP/tarballs.sha256"
+          printf '%s\n' "$TARBALLS" >"$sums"
+          if grep -Evq '^[0-9a-f]{64}  [^/[:space:]]+$' "$sums"; then
+            echo 'A line is no SHA-256 of a file.' >&2
+            exit 1
+          fi
+          version=$(sed -En 's/^.{66}ecclium-mcp-churchtools-([0-9][0-9A-Za-z.+-]*)[.]tgz$/\1/p' "$sums")
+          expected=$(printf 'ecclium-mcp-churchtools-%s.tgz\necclium-mcp-churchtools-plugin-api-%s.tgz\n' "$version" "$version" | sort)
+          if [ "$(cut -c 67- "$sums" | sort)" != "$expected" ]; then
+            echo 'The lines do not name the two tarballs of one version.' >&2
+            exit 1
+          fi
+      - name: Attest the tarballs
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/tarballs.sha256
