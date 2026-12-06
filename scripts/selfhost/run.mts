@@ -64,7 +64,6 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -1109,8 +1108,11 @@ const cleanup = (): void => {
     // Compose before 2.39.3 refuses `down` while an env_file is missing,
     // as after a run that stopped before init wrote them.
     for (const file of ['server.env', 'runner.env']) {
-      const path = join(paths.bundle, file);
-      if (!existsSync(path)) writeFileSync(path, '');
+      try {
+        writeFileSync(join(paths.bundle, file), '', { flag: 'wx' });
+      } catch {
+        // There already, as init wrote it; the teardown goes on either way.
+      }
     }
     compose(
       ['down', '--volumes', '--remove-orphans', '--timeout', '30'],
