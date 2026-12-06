@@ -178,7 +178,7 @@ describe('KeyMaterial.sameAs', () => {
 
   it('refuses anything but a key', () => {
     const { key } = fresh();
-    expect(() => key.sameAs({} as KeyMaterial)).toThrow(TypeError);
+    expect(() => key.sameAs({} as unknown as KeyMaterial)).toThrow(TypeError);
     expect(() => key.sameAs(null as unknown as KeyMaterial)).toThrow(TypeError);
   });
 });
