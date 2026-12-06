@@ -2,9 +2,10 @@
 # Compose (ADR 0078). Die Anleitung steht in docs/betrieb/selfhost.md.
 #
 # Kopieren Sie diese Datei als docker-compose.yml in einen eigenen Ordner,
-# zusammen mit .env, server.env, runner.env, Caddyfile, fix-perms.mjs,
-# egress/, config/ und secrets/ und dem Ordner image/ mit dem Kontext der
-# Images. Ändern Sie diese Datei nicht: Was Sie einstellen, steht in .env,
+# zusammen mit .env, Caddyfile, fix-perms.mjs, egress/squid.conf und dem
+# Ordner image/ mit dem Kontext der Images. server.env, runner.env,
+# config/, egress/targets.conf und secrets/ schreibt der Dienst init.
+# Ändern Sie diese Datei nicht: Was Sie einstellen, steht in .env,
 # server.env und runner.env.
 #
 # Die Dienste:
@@ -23,6 +24,9 @@
 #   runner-cli  Befehle mit der Umgebung des Runners, Profil cli: init
 #               egress, policy init, run-once, doctor --runner, config check
 #               --runner, audit, undo --run, queue --runner, marker adopt.
+#   init        Richtet das Bundle ein: fragt nach ChurchTools, den Tokens
+#               und dem Modell, liest die Rechte beider Konten und schreibt
+#               die Dateien, Profil setup. Im Netz frontend, ohne env_file.
 #   fix-perms   Übergibt config/, secrets/server/, secrets/runner/ und die
 #               Volumes dem Benutzer der Images, Profil setup. Als root, ohne
 #               Netz, nur mit den Capabilities CHOWN und FOWNER.
@@ -218,6 +222,30 @@ services:
       - runner-state:/data
       - runner-keys:/keys
     networks: [runner-int]
+
+  init:
+    <<: *hardened
+    image: ecclium-mcp-churchtools-server:local
+    pull_policy: never
+    profiles: [setup]
+    init: true
+    pids_limit: 32
+    mem_limit: 256m
+    # ecclium init fragt im Terminal und schreibt server.env, runner.env,
+    # config/, egress/targets.conf und secrets/ in diesen Ordner, ohne eine
+    # Datei zu überschreiben. Starten Sie es mit Ihrem Benutzer, damit die
+    # Dateien Ihnen gehören:
+    #   docker compose --profile setup run --rm --user "$(id -u):$(id -g)" init
+    working_dir: /bundle
+    command:
+      - init
+      - --public-name
+      - ${MCP_HOST:?MCP_HOST fehlt in .env}
+      - --http-port
+      - ${HTTP_PORT:-8765}
+    volumes:
+      - .:/bundle
+    networks: [frontend]
 
   fix-perms:
     <<: *hardened

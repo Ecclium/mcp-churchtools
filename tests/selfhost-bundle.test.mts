@@ -19,6 +19,16 @@ import {
 import { makeCanary } from '@ecclium/mcp-churchtools-testkit';
 import { afterAll, describe, expect, it } from 'vitest';
 
+import {
+  type BundleValues,
+  runnerEnvText,
+  serverEnvText,
+} from '../packages/cli/src/init/files.ts';
+import {
+  containerMounts,
+  runnerVariables,
+  serverVariables,
+} from '../packages/cli/src/init/init.ts';
 import { readPolicyFile } from '../packages/core/src/policy/file.ts';
 import {
   healthPath,
@@ -189,7 +199,7 @@ const interpolated = (value: string): string =>
     },
   );
 
-const ecclium = ['server', 'runner', 'cli', 'runner-cli', 'fix-perms'];
+const ecclium = ['server', 'runner', 'cli', 'runner-cli', 'init', 'fix-perms'];
 
 const runnerPage = read('docs/betrieb/runner.md');
 
@@ -203,7 +213,7 @@ function section(text: string, heading: string): string {
 }
 
 describe('the services of the bundle', () => {
-  it('are the seven of the guide, each in its profile', () => {
+  it('are the eight of the guide, each in its profile', () => {
     expect([...services.keys()]).toEqual([
       'server',
       'runner',
@@ -211,6 +221,7 @@ describe('the services of the bundle', () => {
       'caddy',
       'cli',
       'runner-cli',
+      'init',
       'fix-perms',
     ]);
     const profiles = Object.fromEntries(
@@ -226,6 +237,7 @@ describe('the services of the bundle', () => {
       caddy: ['tls'],
       cli: ['cli'],
       'runner-cli': ['cli'],
+      init: ['setup'],
       'fix-perms': ['setup'],
     });
   });
@@ -279,6 +291,8 @@ describe('the services of the bundle', () => {
       'user',
       'cap_add',
       'network_mode',
+      'working_dir',
+      'command',
     ]);
     const where = (key: string): string[] =>
       [...services.keys()].filter((name) => serviceOf(name).has(key));
@@ -295,6 +309,9 @@ describe('the services of the bundle', () => {
     expect(fixPerms.get('user')?.inline).toBe("'0:0'");
     expect(listOf(fixPerms.get('cap_add'))).toEqual(['CHOWN', 'FOWNER']);
     expect(fixPerms.get('network_mode')?.inline).toBe('none');
+    // Only init, in the folder of the bundle it writes.
+    expect(where('working_dir')).toEqual(['init']);
+    expect(where('command')).toEqual(['init']);
     // Only Caddy, for port 443 in its own network namespace.
     expect(where('sysctls')).toEqual(['caddy']);
     expect(fieldOf(serviceOf('caddy'), 'sysctls').lines).toEqual([
@@ -328,7 +345,7 @@ describe('the services of the bundle', () => {
   });
 
   it('start Node.js with an init, restart the daemons and give the runner time to end a write', () => {
-    for (const name of ['server', 'runner', 'cli', 'runner-cli']) {
+    for (const name of ['server', 'runner', 'cli', 'runner-cli', 'init']) {
       expect(serviceOf(name).get('init')?.inline, name).toBe('true');
     }
     const restarting = [...services.keys()].filter((name) =>
@@ -361,6 +378,7 @@ describe('the images of the bundle', () => {
       runner: local(imageNames.runner),
       cli: local(imageNames.server),
       'runner-cli': local(imageNames.runner),
+      init: local(imageNames.server),
       'fix-perms': local(imageNames.runner),
     });
     for (const name of ecclium) {
@@ -445,6 +463,7 @@ describe('the ports and networks of the bundle', () => {
       caddy: ['edge', 'proxy'],
       cli: ['frontend'],
       'runner-cli': ['runner-int'],
+      init: ['frontend'],
       'fix-perms': [],
     });
     expect([...networks.keys()].sort()).toEqual(
@@ -557,6 +576,7 @@ describe('the mounts of the bundle', () => {
         if (!mount.startsWith('./')) continue;
         if (
           name === 'fix-perms' ||
+          name === 'init' ||
           mount.startsWith('./secrets/server:/run/')
         ) {
           continue;
@@ -564,6 +584,9 @@ describe('the mounts of the bundle', () => {
         expect(mount, name).toMatch(/:ro$/);
       }
     }
+    // ecclium init writes the files of the bundle into its folder.
+    expect(mountsOf('init')).toEqual(['.:/bundle']);
+    expect(serviceOf('init').get('working_dir')?.inline).toBe('/bundle');
     expect(mountsOf('egress')).toEqual([
       './egress/squid.conf:/etc/squid/squid.conf:ro',
       './egress/targets.conf:/etc/squid/ecclium-targets.conf:ro',
@@ -710,6 +733,21 @@ describe('the variables of the bundle', () => {
     }
   });
 
+  it('start init without a file of variables, with the name and port of .env', () => {
+    const init = serviceOf('init');
+    expect(init.has('env_file')).toBe(false);
+    expect(init.has('environment')).toBe(false);
+    const server = environmentOf('server').get('ECCLIUM_ALLOWED_HOSTS') ?? '';
+    const [publicName = '', loopback = ''] = server.split(',');
+    expect(listOf(init.get('command'))).toEqual([
+      'init',
+      '--public-name',
+      publicName,
+      '--http-port',
+      loopback.replace(/^127\.0\.0\.1:/, ''),
+    ]);
+  });
+
   it('lets the server take requests for the name of Caddy and on loopback, its metrics only in its own name', () => {
     const server = environmentOf('server');
     expect(interpolated(server.get('ECCLIUM_ALLOWED_HOSTS') ?? '')).toBe(
@@ -717,6 +755,54 @@ describe('the variables of the bundle', () => {
     );
     expect(server.get('ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS')).toBe(
       `server:${server.get('ECCLIUM_HTTP_METRICS_PORT') ?? ''}`,
+    );
+  });
+});
+
+describe('the files of ecclium init', () => {
+  const values: BundleValues = {
+    churchtoolsUrl: 'https://example.church.tools',
+    timeZone: 'Europe/Zurich',
+    toolsets: '',
+    oauthIssuer: undefined,
+    oauthResource: undefined,
+    inquiriesTo: 'Sekretariat der Gemeinde',
+    provider: {
+      vendor: 'example',
+      model: 'model-1',
+      hostingCountry: 'CH',
+      endpoint: 'https://api.example.org/v1/chat/completions',
+      structuredOutput: false,
+      transferBasis: undefined,
+    },
+  };
+
+  it('set the variables of the examples of server.env and runner.env', () => {
+    expect(assignmentsOf(serverEnvText(values))).toEqual([...serverSettings]);
+    expect(assignmentsOf(runnerEnvText(values))).toEqual([...runnerSettings]);
+    for (const text of [runnerEnvText(values), bundle('runner.env.example')]) {
+      expect(text).toContain('\n# ECCLIUM_EGRESS_ALLOW_LAN=');
+    }
+  });
+
+  it('check the answers with the variables the Compose file gives server and runner', () => {
+    // The final check of init loads the configurations as server and runner
+    // will; it must see what the Compose file sets in their containers.
+    const server = Object.fromEntries(
+      [...environmentOf('server')].map(([name, value]) => [
+        name,
+        interpolated(value),
+      ]),
+    );
+    expect(
+      serverVariables(
+        containerMounts,
+        composeSettings.get('MCP_HOST') ?? '',
+        composeSettings.get('HTTP_PORT') ?? '',
+      ),
+    ).toEqual(server);
+    expect(runnerVariables(containerMounts)).toEqual(
+      Object.fromEntries(environmentOf('runner')),
     );
   });
 });

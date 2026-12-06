@@ -106,6 +106,7 @@ describe('the exit codes', () => {
       noInput: 66,
       unavailable: 69,
       internal: 70,
+      cantCreate: 73,
       ioError: 74,
       tempFail: 75,
       noPermission: 77,
@@ -1080,8 +1081,8 @@ describe('ecclium init egress in the command line', () => {
     return { code, stdout: text(1), stderr: text(2) };
   };
 
+  // `init` alone is `ecclium init`, which init.test.ts checks.
   it.each([
-    [['init'], 'command'],
     [['init', 'egress', 'squid'], 'command'],
     [['init', 'egress', '--runner'], 'option'],
     [['init', 'egress', '--show-values'], 'option'],

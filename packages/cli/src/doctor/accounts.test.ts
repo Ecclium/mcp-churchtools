@@ -31,8 +31,16 @@ describe('grantedOf', () => {
         churchcal: { view: true },
       },
       cut: new Set(),
+      personId: 7,
     });
     expect(Object.isFrozen(read)).toBe(true);
+  });
+
+  it('gives the person ID only as a whole number', () => {
+    for (const id of ['7', 7.5, null, undefined, Number.MAX_SAFE_INTEGER + 1]) {
+      const read = grantedOf({ id, rights: { status: 'known', modules: [] } });
+      expect(read?.kind === 'read' && 'personId' in read).toBe(false);
+    }
   });
 
   it('notes a list ct_whoami cut short', () => {

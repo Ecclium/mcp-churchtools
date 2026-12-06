@@ -104,6 +104,40 @@ export function offersWrites(config: EccliumConfig): boolean {
 }
 
 /**
+ * Reads the rights of the account whose token the configuration names,
+ * with `ct_whoami` through a pipeline of its own and a line in the audit.
+ *
+ * @param options - Configuration, the audit file and a replacement of the
+ *   transport.
+ * @returns The rights as `whoamiRights` read them.
+ * @throws {TypeError} When a factory of core refuses its options, as
+ *   `composeToolPipeline` does.
+ * @example
+ * ```ts
+ * const read = await readAccountRights({ config, reading });
+ * ```
+ */
+export async function readAccountRights(
+  options: ServerRightsOptions,
+): Promise<Exclude<RightsRead, { readonly kind: 'account' }>> {
+  const { config, reading } = options;
+  const narrowed = whoamiConfigOf(config);
+  const { pipeline, transport } = composeToolPipeline({
+    config: narrowed,
+    catalog: createStdioCatalog(narrowed),
+    writer: reading.writer,
+    clock: reading.clock,
+    auditFile: reading.auditFile,
+    createTransport: options.createTransport,
+  });
+  try {
+    return await whoamiRights(pipeline, narrowed);
+  } finally {
+    await transport.close().catch(() => undefined);
+  }
+}
+
+/**
  * Reads and judges the rights of the account of the server.
  *
  * @param options - Configuration, the audit file and a replacement of the
@@ -119,30 +153,33 @@ export function offersWrites(config: EccliumConfig): boolean {
 export async function checkServerRights(
   options: ServerRightsOptions,
 ): Promise<ServerRightsCheck> {
-  const { config, reading } = options;
+  return judgeServerRights(options.config, await readAccountRights(options));
+}
+
+/**
+ * Judges the rights `ct_whoami` gave for the account of a server: the
+ * comparison of {@link checkServerRights} without the reading, for
+ * `ecclium init`, which reads the rights once and also shows them.
+ *
+ * @param config - The configuration of the server.
+ * @param read - The rights as `whoamiRights` read them.
+ * @returns The judged rights, or why they were not judged, frozen.
+ * @example
+ * ```ts
+ * const judged = judgeServerRights(config, await whoamiRights(pipeline, narrowed));
+ * ```
+ */
+export function judgeServerRights(
+  config: EccliumConfig,
+  read: Exclude<RightsRead, { readonly kind: 'account' }>,
+): ServerRightsCheck {
+  if (read.kind !== 'read') return read;
   const offered = offeredOf(config);
   // Every tool that writes, to tell a right to write from one to read.
   const known = createStdioCatalog({
     readOnly: false,
     toolsets: withRights(toolsetNames),
   }).list();
-
-  const narrowed = whoamiConfigOf(config);
-  const { pipeline, transport } = composeToolPipeline({
-    config: narrowed,
-    catalog: createStdioCatalog(narrowed),
-    writer: reading.writer,
-    clock: reading.clock,
-    auditFile: reading.auditFile,
-    createTransport: options.createTransport,
-  });
-  let read: Awaited<ReturnType<typeof whoamiRights>>;
-  try {
-    read = await whoamiRights(pipeline, narrowed);
-  } finally {
-    await transport.close().catch(() => undefined);
-  }
-  if (read.kind !== 'read') return read;
 
   const judged = withCut(
     serverRightsOf(offered, known, config.policy, read.granted),

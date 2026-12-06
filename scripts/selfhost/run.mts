@@ -7,43 +7,50 @@
 // It walks through docs/betrieb/selfhost.md in a work folder outside the
 // repository, as an operator would: copies the examples of deploy/selfhost/
 // and the context of the images from dist/image/, compares the copy with
-// SHA256SUMS, builds both images with Docker Compose, lays out config/ and
-// secrets/ as the user of the job, hands them over with fix-perms, makes a
-// token with the service cli, writes the list of egress with runner-cli
-// and starts the bundle with the profile tls. A second Compose file adds
+// SHA256SUMS, builds both images with Docker Compose, sets the bundle up
+// with the service init as the user of the job, its answers piped in,
+// adds a routine and a target in the local network, hands config/ and
+// secrets/ over with fix-perms, makes a token with the service cli,
+// writes the list of egress with runner-cli and starts the bundle with
+// the profile tls. A second Compose file adds
 // only what an installation has outside the bundle: stand-ins for
 // ChurchTools and a model (scripts/e2e/mock.mts) in the network
 // egress-ext, ChurchTools also in frontend, where the server reaches it
-// as it would on the internet; the runner and the service cli trust their
-// certificates; and egress-ext internal, so that nothing leaves the job.
+// as it would on the internet; the runner and the services cli and init
+// trust their certificates; and egress-ext internal, so that nothing
+// leaves the job.
 //
 // The proofs, each of which fails the run:
 //
 // 1. The context: the copy fits SHA256SUMS, and Compose builds both images
 //    from it, equal to those of image:build but for the label of the
 //    version.
-// 2. The strict check: before fix-perms `config check` ends with 78 at an
+// 2. The setup: Compose builds and runs init without server.env and
+//    runner.env; init reads both accounts with ct_whoami, ends with 0,
+//    writes every file of the bundle and shows no token or key; a second
+//    run ends with 73 before its first question and changes nothing.
+// 3. The strict check: before fix-perms `config check` ends with 78 at an
 //    owner; fix-perms ends with 0 twice and hands config/ and the folders
 //    of secrets/ to 65532, while secrets/ and config/stop stay the
 //    operator's; then `config check` and `config check --runner` end with
 //    0, and `init egress` lists ChurchTools and the model.
-// 3. The start: egress, server and runner become healthy and Caddy runs;
+// 4. The start: egress, server and runner become healthy and Caddy runs;
 //    only the server and Caddy publish a port, each on 127.0.0.1.
-// 4. Through Caddy, trusting only its own authority: /healthz and the
+// 5. Through Caddy, trusting only its own authority: /healthz and the
 //    metadata of the OAuth mode reach the server; /readyz, /metrics, / and
 //    any other path end at Caddy with 404; initialize without a token or
 //    with a wrong one gets 401 with WWW-Authenticate, with the token 200,
 //    and tools/list lists tools.
-// 5. The networks: the metrics answer in frontend, never on the host; from
+// 6. The networks: the metrics answer in frontend, never on the host; from
 //    edge, the network of Caddy towards the outside, the server cannot be
 //    reached; on the host the server answers on its published port.
-// 6. Forged X-Forwarded-For: refused sign-ins from the host, each with
+// 7. Forged X-Forwarded-For: refused sign-ins from the host, each with
 //    another forged address, end with 429; a client in edge still gets 401.
-// 7. The runner: the daemon becomes healthy; a run by hand with runner-cli
+// 8. The runner: the daemon becomes healthy; a run by hand with runner-cli
 //    reads the wiki, asks the model and leaves a draft, through Squid.
-// 8. The audit: lines before `docker compose up -d --force-recreate`, as
+// 9. The audit: lines before `docker compose up -d --force-recreate`, as
 //    many after, and one more after a further refused sign-in.
-// 9. doctor: `cli doctor --http` and `runner-cli doctor --runner` end with
+// 10. doctor: `cli doctor --http` and `runner-cli doctor --runner` end with
 //    0 and no finding; the server reads its rights with one line in its
 //    audit, the clock is measured, the token shows its last use, and both
 //    give the age of the image by the day of the context.
@@ -71,7 +78,7 @@ import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import type { MockConfig, MockReport } from '../e2e/mock.mts';
+import { type MockConfig, type MockReport, readyLine } from '../e2e/mock.mts';
 import { makeCertificates, nodeImageOf, squidImageOf } from '../e2e/run.mts';
 import { imageNames, versionOf } from '../image/context.mts';
 import { ask, type ClientAnswer, type ClientRequest } from './client.mts';
@@ -138,6 +145,14 @@ const proofs: Proof[] = [];
 const paths = { work: '', bundle: '', override: '' };
 // The token of the client, from `ecclium token create`, only in memory.
 const client = { token: '' };
+// The tokens of both accounts and the key of the model, canaries that init
+// gets as answers and that no output may show.
+const secret = (): string => randomBytes(32).toString('hex');
+const canaries = {
+  server: `canary-server-${secret()}`,
+  runner: `canary-runner-${secret()}`,
+  model: `canary-model-${secret()}`,
+} as const;
 // The image behind each tag :local before the run, if any.
 const previousLocal = new Map<string, string | undefined>();
 
@@ -180,10 +195,13 @@ const environment: NodeJS.ProcessEnv = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !dropped.has(name)),
 );
 
-const docker = (args: readonly string[]): SpawnSyncReturns<string> =>
+const docker = (
+  args: readonly string[],
+  input = '',
+): SpawnSyncReturns<string> =>
   spawnSync('docker', args, {
     encoding: 'utf8',
-    input: '',
+    input,
     maxBuffer: 64 * 1024 * 1024,
     env: environment,
   });
@@ -191,20 +209,24 @@ const docker = (args: readonly string[]): SpawnSyncReturns<string> =>
 const compose = (
   args: readonly string[],
   profiles: readonly string[] = ['tls'],
+  input = '',
 ): SpawnSyncReturns<string> =>
-  docker([
-    'compose',
-    '--project-name',
-    project,
-    '--project-directory',
-    paths.bundle,
-    '--file',
-    join(paths.bundle, 'docker-compose.yml'),
-    '--file',
-    paths.override,
-    ...profiles.flatMap((profile) => ['--profile', profile]),
-    ...args,
-  ]);
+  docker(
+    [
+      'compose',
+      '--project-name',
+      project,
+      '--project-directory',
+      paths.bundle,
+      '--file',
+      join(paths.bundle, 'docker-compose.yml'),
+      '--file',
+      paths.override,
+      ...profiles.flatMap((profile) => ['--profile', profile]),
+      ...args,
+    ],
+    input,
+  );
 
 const tail = (result: SpawnSyncReturns<string>): string =>
   `${result.stderr}${result.stdout}`.trim().split('\n').slice(-3).join(' | ');
@@ -263,19 +285,6 @@ const copyExample = (
   }
   writeFileSync(join(paths.bundle, to), text, { mode: 0o644 });
 };
-
-const secret = (): string => randomBytes(32).toString('hex');
-
-const providersYaml = `schema: providers.v1
-providers:
-  - alias: default
-    vendor: example
-    model: example-model-1
-    hostingCountry: CH
-    endpoint: https://model.e2e.test/v1/chat/completions
-    structuredOutput: true
-    apiKeyFile: /run/secrets/model_api_key
-`;
 
 // A draft from the pages of one category, which the policy of the example
 // allows without an entry for routines. Its schedule is never due during
@@ -339,15 +348,15 @@ const overrideYaml = (): string => {
     volumes:
       - ${quoted(`${join(standIns, 'tls', 'ca.pem')}:/standins/ca.pem:ro`)}`;
   return `# Written by scripts/selfhost/run.mts for one run; not part of the bundle.
-services:${standIn('churchtools', ['egress-ext', 'frontend'])}${standIn('model', ['egress-ext'])}${trusting('runner')}${trusting('runner-cli')}${trusting('cli')}
+services:${standIn('churchtools', ['egress-ext', 'frontend'])}${standIn('model', ['egress-ext'])}${trusting('runner')}${trusting('runner-cli')}${trusting('cli')}${trusting('init')}
 networks:
   egress-ext:
     internal: true
 `;
 };
 
-// Lays out the bundle as docs/betrieb/selfhost.md says, as the user of the
-// job, and beside it the stand-ins.
+// Copies the bundle as docs/betrieb/selfhost.md says, as the user of the
+// job, and lays out the stand-ins beside it. The rest init writes.
 const layOut = (): void => {
   const bundle = join(paths.work, 'bundle');
   paths.bundle = bundle;
@@ -356,61 +365,8 @@ const layOut = (): void => {
   copyExample('Caddyfile.example', 'Caddyfile');
   copyExample('fix-perms.mjs', 'fix-perms.mjs');
   copyExample('.env.example', '.env', { MCP_HOST: mcpHost });
-  copyExample('server.env.example', 'server.env', {
-    ECCLIUM_CHURCHTOOLS_URL: 'https://churchtools.e2e.test',
-  });
-  copyExample('runner.env.example', 'runner.env', {
-    ECCLIUM_CHURCHTOOLS_URL: 'https://churchtools.e2e.test',
-    // The stand-ins have private addresses in the network of Docker, like
-    // a model in the network of a congregation.
-    ECCLIUM_EGRESS_ALLOW_LAN: targets.join(','),
-  });
   mkdirSync(join(bundle, 'egress'), { mode: 0o755 });
   copyExample('egress/squid.conf', 'egress/squid.conf');
-  // Empty before the first start, so that Docker mounts a file there and
-  // not a folder.
-  writeFileSync(join(bundle, 'egress', 'targets.conf'), '', { mode: 0o644 });
-
-  const config = join(bundle, 'config');
-  mkdirSync(join(config, 'routines', 'prompts'), {
-    recursive: true,
-    mode: 0o755,
-  });
-  mkdirSync(join(config, 'routines', 'templates'), { mode: 0o755 });
-  mkdirSync(join(config, 'stop'), { mode: 0o755 });
-  copyExample('policy.example.yaml', 'config/policy.yaml');
-  writeFileSync(join(config, 'providers.yaml'), providersYaml, { mode: 0o644 });
-  writeFileSync(join(config, 'routines', `${routineId}.yaml`), routineYaml, {
-    mode: 0o644,
-  });
-  writeFileSync(
-    join(config, 'routines', 'prompts', `${routineId}.md`),
-    'Fasse die Seiten in kurzen Punkten zusammen.\n',
-    { mode: 0o644 },
-  );
-  writeFileSync(
-    join(config, 'routines', 'templates', `${routineId}.md`),
-    '{{#punkte}}\n- {{text}}\n{{/punkte}}\n',
-    { mode: 0o644 },
-  );
-
-  const serverToken = `canary-server-${secret()}`;
-  const runnerToken = `canary-runner-${secret()}`;
-  const modelKey = `canary-model-${secret()}`;
-  const secrets = join(bundle, 'secrets');
-  mkdirSync(join(secrets, 'server'), { recursive: true, mode: 0o700 });
-  mkdirSync(join(secrets, 'runner'), { mode: 0o700 });
-  const files: Record<string, string> = {
-    'server/ct_token_server': serverToken,
-    'server/server_mac_key': secret(),
-    'runner/ct_token_runner': runnerToken,
-    'runner/model_api_key': modelKey,
-    'runner/pseudonym_key': secret(),
-    'runner/runner_mac_key': secret(),
-  };
-  for (const [file, value] of Object.entries(files)) {
-    writeFileSync(join(secrets, file), `${value}\n`, { mode: 0o600 });
-  }
   cpSync(builtContext, join(bundle, 'image'), { recursive: true });
 
   const standIns = join(paths.work, 'standins');
@@ -421,11 +377,11 @@ const layOut = (): void => {
       accounts: [
         // The account of the server. With ECCLIUM_TOOLSETS empty, as in
         // the example, it offers only ct_whoami, which needs no right.
-        { token: serverToken, id: 102, rights: {} },
+        { token: canaries.server, id: 102, rights: {} },
         // The account of the runner: the routine has no account of its
         // own and reads the wiki with this one.
         {
-          token: runnerToken,
+          token: canaries.runner,
           id: 101,
           rights: {
             churchwiki: { view: true, 'view category': [category.id] },
@@ -439,7 +395,7 @@ const layOut = (): void => {
         text: 'Berichte der Gemeinde.',
       },
     },
-    model: { key: modelKey, block: 'punkte', field: 'text' },
+    model: { key: canaries.model, block: 'punkte', field: 'text' },
   };
   writeFileSync(join(standIns, 'mock.json'), JSON.stringify(mock), {
     mode: 0o644,
@@ -648,6 +604,138 @@ const proveContext = (): Promise<boolean> =>
           ),
         );
       }
+    },
+  );
+
+// The answers to the questions of init, in their order: ChurchTools, the
+// time zone and the toolsets as the examples have them, both tokens, whom
+// to ask, then the model with its key, no OAuth.
+const initAnswers = (): string =>
+  `${[
+    'https://churchtools.e2e.test',
+    '',
+    '',
+    canaries.server,
+    canaries.runner,
+    'Sekretariat der Gemeinde',
+    'https://model.e2e.test/v1/chat/completions',
+    'example-model-1',
+    'example',
+    'CH',
+    'j',
+    canaries.model,
+    '',
+  ].join('\n')}\n`;
+
+const runInit = (answers: string): SpawnSyncReturns<string> =>
+  compose(
+    [
+      'run',
+      '--rm',
+      '-T',
+      '--user',
+      `${String(process.getuid?.() ?? 0)}:${String(process.getgid?.() ?? 0)}`,
+      'init',
+    ],
+    ['setup'],
+    answers,
+  );
+
+// ChurchTools is on the internet for an operator; here its stand-in has
+// to listen before init reads the accounts. Its log comes from Docker:
+// Compose before 2.39.3 refuses `logs` while server.env is missing.
+const startChurchTools = async (): Promise<void> => {
+  must(compose(['up', '--detach', 'churchtools']), 'Der Start von ChurchTools');
+  const id = docker([
+    'ps',
+    '--quiet',
+    '--filter',
+    `label=com.docker.compose.project=${project}`,
+    '--filter',
+    'label=com.docker.compose.service=churchtools',
+  ]).stdout.trim();
+  for (let waited = 0; waited < 60; waited += 1) {
+    if (docker(['logs', id]).stdout.includes(readyLine)) return;
+    await sleep(1000);
+  }
+  throw new Error('Der Stellvertreter von ChurchTools wurde nicht bereit.');
+};
+
+const proveInit = (): Promise<boolean> =>
+  proof(
+    'Einrichtung: init schreibt das Bundle ohne Geheimnis in der Ausgabe, ein zweiter Lauf endet mit 73',
+    async (failures) => {
+      await startChurchTools();
+      const first = runInit(initAnswers());
+      const shown = `${first.stdout}${first.stderr}`;
+      if (Object.values(canaries).some((canary) => shown.includes(canary))) {
+        failures.push(
+          'Die Ausgabe von init zeigt ein Token oder einen Schlüssel.',
+        );
+      }
+      if (first.status !== 0) {
+        failures.push(
+          `init endete mit ${String(first.status)}: ${tail(first)}`,
+        );
+        return;
+      }
+      const written = [
+        'server.env',
+        'runner.env',
+        'config/policy.yaml',
+        'config/providers.yaml',
+        'egress/targets.conf',
+        'secrets/server/ct_token_server',
+        'secrets/server/http-tokens.yaml',
+        'secrets/runner/ct_token_runner',
+        'secrets/runner/model_api_key',
+        'init-state',
+      ];
+      for (const path of written) {
+        try {
+          statSync(join(paths.bundle, path));
+        } catch {
+          failures.push(`init hat ${path} nicht geschrieben.`);
+        }
+      }
+      const tree = (): string =>
+        readdirSync(paths.bundle, { recursive: true }).sort().join('\n');
+      const before = tree();
+      const second = runInit('');
+      if (second.status !== 73 || tree() !== before) {
+        failures.push(
+          `Ein zweiter Lauf von init endete mit ${String(second.status)} statt 73 oder änderte den Ordner.`,
+        );
+      }
+
+      // What the operator adds after init: the stand-ins have private
+      // addresses in the network of Docker, like a model in the network of
+      // a congregation, and a routine that writes a draft.
+      const runnerEnv = join(paths.bundle, 'runner.env');
+      writeFileSync(
+        runnerEnv,
+        setting(
+          readFileSync(runnerEnv, 'utf8'),
+          'ECCLIUM_EGRESS_ALLOW_LAN',
+          targets.join(','),
+        ),
+      );
+      const routines = join(paths.bundle, 'config', 'routines');
+      mkdirSync(join(routines, 'prompts'), { mode: 0o755 });
+      mkdirSync(join(routines, 'templates'), { mode: 0o755 });
+      writeFileSync(join(routines, `${routineId}.yaml`), routineYaml, {
+        mode: 0o644,
+      });
+      writeFileSync(
+        join(routines, 'prompts', `${routineId}.md`),
+        'Fasse die Seiten in kurzen Punkten zusammen.\n',
+        { mode: 0o644 },
+      );
+      writeFileSync(
+        join(routines, 'templates', `${routineId}.md`),
+        '{{#punkte}}\n- {{text}}\n{{/punkte}}\n',
+        { mode: 0o644 },
+      );
     },
   );
 
@@ -1017,6 +1105,15 @@ const proveDoctor = (): Promise<boolean> =>
 
 const cleanup = (): void => {
   if (paths.override !== '') {
+    // Compose before 2.39.3 refuses `down` while an env_file is missing,
+    // as after a run that stopped before init wrote them.
+    for (const file of ['server.env', 'runner.env']) {
+      try {
+        writeFileSync(join(paths.bundle, file), '', { flag: 'wx' });
+      } catch {
+        // There already, as init wrote it; the teardown goes on either way.
+      }
+    }
     compose(
       ['down', '--volumes', '--remove-orphans', '--timeout', '30'],
       ['tls', 'cli', 'setup'],
@@ -1107,7 +1204,7 @@ const main = async (): Promise<number> => {
     for (const image of [nodeImage, squidImage, caddyImage]) await pull(image);
     layOut();
     // Each of these builds on the one before.
-    for (const step of [proveContext, proveHandOver, proveStart]) {
+    for (const step of [proveContext, proveInit, proveHandOver, proveStart]) {
       if (!(await step())) throw new Stop();
     }
     await proveProxy();
