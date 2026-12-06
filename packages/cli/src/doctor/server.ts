@@ -28,9 +28,9 @@ import { warningText } from '../messages/index.js';
 import { policyLines, renderConfigReport } from '../output/index.js';
 import { withReading } from '../policy/names.js';
 import { watchClock } from './clock.js';
-import type { DoctorOptions } from './doctor.js';
 import { checkHttpTokens } from './http-tokens.js';
 import { checkImageAge } from './image.js';
+import type { DoctorOptions } from './options.js';
 import { checkServerRights, offersWrites } from './server-rights.js';
 import { checkSignIn } from './sign-in.js';
 import {

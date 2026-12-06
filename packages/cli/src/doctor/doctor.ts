@@ -29,40 +29,22 @@
  * @packageDocumentation
  */
 import {
-  type ConfigResult,
-  type ConfigSources,
   type EccliumConfig,
   loadConfig,
   readProviderKey,
 } from '@ecclium/mcp-churchtools-core';
 import { systemClock } from '@ecclium/mcp-churchtools-core/composition';
-import type {
-  HttpTransport,
-  HttpTransportOptions,
-  OAuthHttpTransportOptions,
-  OAuthTransport,
-} from '@ecclium/mcp-churchtools-core/http';
-import {
-  isIsoDate,
-  type QuotaStore,
-} from '@ecclium/mcp-churchtools-plugin-api';
-import type { RoutineFileSystem } from '@ecclium/mcp-churchtools-workflows';
+import { isIsoDate } from '@ecclium/mcp-churchtools-plugin-api';
 
 import { type ExitCode, exitCodes } from '../exit-codes.js';
 import { warningText } from '../messages/index.js';
 import {
-  type Output,
   policyLines,
   providerLines,
   renderConfigReport,
 } from '../output/index.js';
 import { withReading } from '../policy/names.js';
-import type { WriteSyncFn } from '../send.js';
-import {
-  type RunnerStartOptions,
-  runnerStartWarnings,
-  startRunner,
-} from '../runner/start.js';
+import { runnerStartWarnings, startRunner } from '../runner/start.js';
 import {
   modelKeyText,
   refusedText,
@@ -71,8 +53,9 @@ import {
 } from '../runner/texts.js';
 import { checkAccounts } from './accounts.js';
 import { watchClock } from './clock.js';
-import { checkEgress, type EgressProbes, egressProbes } from './egress.js';
-import { checkImageAge, type ImageFileSystem } from './image.js';
+import { checkEgress, egressProbes } from './egress.js';
+import { checkImageAge } from './image.js';
+import type { DoctorOptions } from './options.js';
 import { runServerDoctor } from './server.js';
 import {
   accountsNoAuditText,
@@ -93,53 +76,6 @@ import {
   secretFileCheckRelaxedText,
   warningsHeadingTexts,
 } from './texts.js';
-
-/**
- * The kind of the check (ADR 0080): the server over stdio, the server
- * over HTTP, or the runner.
- */
-export type DoctorTarget = 'stdio' | 'http' | 'runner';
-
-/** What `ecclium doctor` needs, with replacements for tests. */
-export interface DoctorOptions {
-  readonly environment: Readonly<Record<string, string | undefined>>;
-  readonly execArgv: readonly string[];
-  /** The kind of the check, from `--http` and `--runner`. */
-  readonly target: DoctorTarget;
-  /**
-   * Whether to name hosts, ports, the names of the tokens and exact
-   * deviations and days, which the report hides by default.
-   */
-  readonly showValues: boolean;
-  readonly output: Output;
-  /** Replaces the loader of the configuration. */
-  readonly load?: ((sources: ConfigSources) => ConfigResult) | undefined;
-  /** Replaces the file functions of the loader of the routines. */
-  readonly routineFiles?: RoutineFileSystem | undefined;
-  /** Replaces the catalog of the runner. */
-  readonly createCatalog?: RunnerStartOptions['createCatalog'] | undefined;
-  /** Replaces the reading of the file of a key of a model. */
-  readonly readModelKey?: typeof readProviderKey | undefined;
-  /** Replaces the checks of the outbound path. */
-  readonly probes?: EgressProbes | undefined;
-  /** Replaces the factory of the transport, such as with the double. */
-  readonly createTransport?:
-    ((options: HttpTransportOptions) => HttpTransport) | undefined;
-  /** Replaces `writeSync` of the stderr writer of the logs. */
-  readonly writeSync?: WriteSyncFn | undefined;
-  /**
-   * Replaces the time, for the day of the exceptions of the policy, the
-   * clock and the age of the image.
-   */
-  readonly now?: (() => number) | undefined;
-  /** Replaces the file functions of the check of the age of the image. */
-  readonly imageFiles?: ImageFileSystem | undefined;
-  /** Replaces the store of the last uses of the bearer tokens. */
-  readonly lastUseStore?: QuotaStore | undefined;
-  /** Replaces the factory of the transport to the sign-in service. */
-  readonly createOAuthTransport?:
-    ((options: OAuthHttpTransportOptions) => OAuthTransport) | undefined;
-}
 
 // The section of the providers: the summary of `config check`, which
 // routines use each, and the key of every model a routine that starts

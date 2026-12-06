@@ -25,7 +25,6 @@ import { formatNumber } from '../messages/index.js';
 import { tokensFileText } from '../token/texts.js';
 import type { AccountCheck } from './accounts.js';
 import { type ClockCheck, clockIsOff } from './clock.js';
-import type { DoctorTarget } from './doctor.js';
 import type { CheckedTarget, EgressCheck } from './egress.js';
 import { outsideTarget } from './egress.js';
 import {
@@ -35,6 +34,7 @@ import {
   unusedAfterDays,
 } from './http-tokens.js';
 import { type ImageAgeCheck, maxImageAgeDays } from './image.js';
+import type { DoctorTarget } from './options.js';
 import type { ServerRightsCheck } from './server-rights.js';
 import type { SignInCheck } from './sign-in.js';
 

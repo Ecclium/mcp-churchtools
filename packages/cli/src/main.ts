@@ -45,7 +45,7 @@ import {
   type UsageProblem,
   usageProblemTexts,
 } from './output/index.js';
-import type { DoctorOptions, DoctorTarget } from './doctor/doctor.js';
+import type { DoctorOptions, DoctorTarget } from './doctor/options.js';
 import type { HealthOptions } from './health/health.js';
 import type { AdoptOptions } from './marker/adopt.js';
 import type { PolicyInitOptions } from './policy/init.js';
