@@ -78,7 +78,7 @@ import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import type { MockConfig, MockReport } from '../e2e/mock.mts';
+import { type MockConfig, type MockReport, readyLine } from '../e2e/mock.mts';
 import { makeCertificates, nodeImageOf, squidImageOf } from '../e2e/run.mts';
 import { imageNames, versionOf } from '../image/context.mts';
 import { ask, type ClientAnswer, type ClientRequest } from './client.mts';
@@ -641,10 +641,22 @@ const runInit = (answers: string): SpawnSyncReturns<string> =>
     answers,
   );
 
+// ChurchTools is on the internet for an operator; here its stand-in has
+// to listen before init reads the accounts.
+const startChurchTools = async (): Promise<void> => {
+  must(compose(['up', '--detach', 'churchtools']), 'Der Start von ChurchTools');
+  for (let waited = 0; waited < 60; waited += 1) {
+    if (compose(['logs', 'churchtools']).stdout.includes(readyLine)) return;
+    await sleep(1000);
+  }
+  throw new Error('Der Stellvertreter von ChurchTools wurde nicht bereit.');
+};
+
 const proveInit = (): Promise<boolean> =>
   proof(
     'Einrichtung: init schreibt das Bundle ohne Geheimnis in der Ausgabe, ein zweiter Lauf endet mit 73',
-    (failures) => {
+    async (failures) => {
+      await startChurchTools();
       const first = runInit(initAnswers());
       const shown = `${first.stdout}${first.stderr}`;
       if (Object.values(canaries).some((canary) => shown.includes(canary))) {
