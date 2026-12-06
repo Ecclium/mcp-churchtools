@@ -1,0 +1,114 @@
+/**
+ * The check of a server by `ecclium doctor` (ADR 0080): over stdio without
+ * an option, over HTTP with `--http`. It loads the configuration of that
+ * kind, as the start of the server does, and checks what the server
+ * relies on. The report fits into a public issue as it is.
+ *
+ * The findings of the policy show as `ecclium config check` shows them
+ * and do not count for the exit code, because they are often meant.
+ *
+ * @packageDocumentation
+ */
+import { loadConfig } from '@ecclium/mcp-churchtools-core';
+
+import { type ExitCode, exitCodes } from '../exit-codes.js';
+import { warningText } from '../messages/index.js';
+import { policyLines, renderConfigReport } from '../output/index.js';
+import type { DoctorOptions } from './doctor.js';
+import {
+  configInvalidTexts,
+  configValidTexts,
+  countFindings,
+  findingPrefix,
+  headingTexts,
+  notCheckedTexts,
+  resultText,
+  runnerHintText,
+  secretFileCheckRelaxedText,
+  warningsHeadingTexts,
+} from './texts.js';
+
+/** The two kinds of the check of a server. */
+export type ServerTarget = 'stdio' | 'http';
+
+/**
+ * Variables only the runner reads, the two it requires. Set for a check
+ * of a server, they mean the environment is likely the one of the runner.
+ */
+const runnerVariables: readonly string[] = Object.freeze([
+  'ECCLIUM_RUNNER_TOKENS_DIR',
+  'ECCLIUM_ROUTINES_DIR',
+]);
+
+/**
+ * Runs the check of a server.
+ *
+ * @param options - What `ecclium doctor` takes, with the kind of a server.
+ * @returns 0 without a finding that counts, 65 with one, 78 for an
+ *   invalid configuration of the server.
+ * @throws {TypeError} Only for an internal error, which the command line
+ *   turns into 70.
+ * @example
+ * ```ts
+ * const code = await runServerDoctor({ environment, execArgv, target: 'http', showValues: false, output });
+ * ```
+ */
+export function runServerDoctor(
+  options: DoctorOptions & { readonly target: ServerTarget },
+): Promise<ExitCode> {
+  const { output, target, environment } = options;
+  const write = (lines: readonly string[]): void => {
+    for (const line of lines) output.stdout(line);
+  };
+  write([headingTexts[target]]);
+  const hint = runnerVariables.some((name) => {
+    const value = environment[name];
+    return value !== undefined && value !== '';
+  })
+    ? [runnerHintText]
+    : [];
+  const loaded = (options.load ?? loadConfig)({
+    environment,
+    transport: target,
+    execArgv: options.execArgv,
+  });
+  if (!loaded.ok) {
+    write(
+      // Without values even with --show-values, as for the runner: the
+      // report of the configuration would show paths as well.
+      renderConfigReport(loaded.report, {
+        valid: false,
+        showValues: false,
+        withoutEnding: true,
+      }),
+    );
+    write([configInvalidTexts[target], ...hint]);
+    return Promise.resolve(exitCodes.invalidConfig);
+  }
+  const { config } = loaded;
+  write([configValidTexts[target], ...hint]);
+  const { warnings } = loaded.report;
+  if (warnings.length > 0) {
+    write([
+      warningsHeadingTexts[target],
+      ...warnings.map((code) => `  - ${warningText(code)}`),
+    ]);
+  }
+  let findings = 0;
+  // As for the runner: the start goes on with the relaxed check of the
+  // secret files, but doctor counts it (ADR 0038).
+  if (config.secretFileCheck === 'relaxed') {
+    findings += 1;
+    write([`${findingPrefix}${secretFileCheckRelaxedText}`]);
+  }
+
+  const policy = policyLines(config.policy);
+  write(policy);
+  const policyFindings = countFindings(policy);
+
+  write([
+    resultText({ target, findings, policyFindings, policyCounted: false }),
+    notCheckedTexts[target],
+  ]);
+  return Promise.resolve(findings === 0 ? exitCodes.ok : exitCodes.dataError);
+}

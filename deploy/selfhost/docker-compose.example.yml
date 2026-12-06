@@ -17,11 +17,12 @@
 #               aus egress/squid.conf und der Liste aus egress/targets.conf.
 #   caddy       TLS vor dem Server, nur mit dem Profil tls. Er gibt nur den
 #               MCP-Pfad, /healthz und die Metadaten des OAuth-Modus weiter.
-#   cli         Befehle mit der Umgebung des Servers, Profil cli: doctor,
-#               config check, token, audit show, audit verify, undo, queue.
+#   cli         Befehle mit der Umgebung des Servers, Profil cli: doctor
+#               --http, config check, token, audit show, audit verify, undo,
+#               queue.
 #   runner-cli  Befehle mit der Umgebung des Runners, Profil cli: init
-#               egress, policy init, run-once, doctor, config check --runner,
-#               audit, undo --run, queue --runner, marker adopt.
+#               egress, policy init, run-once, doctor --runner, config check
+#               --runner, audit, undo --run, queue --runner, marker adopt.
 #   fix-perms   Übergibt config/, secrets/server/, secrets/runner/ und die
 #               Volumes dem Benutzer der Images, Profil setup. Als root, ohne
 #               Netz, nur mit den Capabilities CHOWN und FOWNER.

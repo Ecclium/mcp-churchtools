@@ -385,6 +385,7 @@ const setup = (options: SetupOptions = {}) => {
     const code = await runDoctor({
       environment,
       execArgv: [],
+      target: 'runner',
       showValues: call.showValues ?? false,
       output: {
         stdout: (line) => stdout.push(line) > 0,
@@ -517,7 +518,7 @@ describe('ecclium doctor', () => {
       'Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     );
     expect(stdout.at(-1)).toBe(
-      'Nicht geprüft in dieser Fassung: die Uhrzeit, der Ablauf der Tokens, das Alter des Images und die Rechte des Kontos des Servers. Sie kommen mit einer späteren Fassung von ‹ecclium doctor›.',
+      'Nicht geprüft in dieser Fassung: die Uhrzeit und das Alter des Images.',
     );
     // ct_whoami with each account, each with its line in the audit, in the
     // mode operator, and no other request.
@@ -842,17 +843,17 @@ describe('ecclium doctor', () => {
     expect(calls).toEqual([]);
     expect(requests).toEqual([]);
     expect(stdout.at(-1)).toBe(
-      'Mit dieser Konfiguration startet der Runner nicht, darum prüft ‹ecclium doctor› nichts weiter und fragt nichts an. Beheben Sie die Probleme und rufen Sie ‹ecclium doctor› erneut auf.',
+      'Mit dieser Konfiguration startet der Runner nicht, darum prüft ‹ecclium doctor --runner› nichts weiter und fragt nichts an. Beheben Sie die Probleme und rufen Sie ‹ecclium doctor --runner› erneut auf.',
     );
   });
 
-  it('runs from the command line, with --show-values and no other option', async () => {
+  it('runs from the command line with --runner and --show-values, never with --http as well', async () => {
     const { environment, probesOf, createTransport } = setup();
     const { probes } = probesOf();
     const stdout: string[] = [];
     const decoder = new TextDecoder();
     const code = await run(
-      ['doctor', '--show-values'],
+      ['doctor', '--runner', '--show-values'],
       { ...environment },
       [],
       {
@@ -870,7 +871,7 @@ describe('ecclium doctor', () => {
     expect(code).toBe(exitCodes.ok);
     expect(stdout.join('')).toContain(exampleHost);
     expect(
-      run(['doctor', '--runner'], { ...environment }, [], {
+      run(['doctor', '--http', '--runner'], { ...environment }, [], {
         writeSync: (_fd, _buffer, _offset, length) => length,
       }),
     ).toBe(exitCodes.usage);

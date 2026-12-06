@@ -181,11 +181,28 @@ describe('the texts of ecclium doctor', () => {
     expect(routinesCountText(1_200, 2)).toBe(
       "Routinen: 1'200 starten, 2 starten nicht.",
     );
-    expect(resultText(1, 0)).toBe(
+    const count = { findings: 0, policyFindings: 0, policyCounted: false };
+    expect(resultText({ ...count, target: 'runner', findings: 1 })).toBe(
       'Ergebnis: 1 Befund zu Weg, Anbietern, Routinen und Konten.',
     );
-    expect(resultText(0, 0)).toBe(
+    expect(resultText({ ...count, target: 'runner' })).toBe(
       'Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten.',
+    );
+    expect(resultText({ ...count, target: 'http', findings: 2 })).toBe(
+      'Ergebnis: 2 Befunde zum Server.',
+    );
+    expect(resultText({ ...count, target: 'stdio', policyFindings: 1 })).toBe(
+      'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    );
+    expect(
+      resultText({
+        target: 'stdio',
+        findings: 1,
+        policyFindings: 1,
+        policyCounted: true,
+      }),
+    ).toBe(
+      'Ergebnis: 1 Befund zum Server. Die übrigen Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     );
     expect(providerUseText('default', ['a', 'b'])).toBe(
       '‹default›: genutzt von ‹a›, ‹b›.',
