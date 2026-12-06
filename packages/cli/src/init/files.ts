@@ -299,9 +299,13 @@ const nodeFiles: BundleFileSystem = Object.freeze({
       }
       fsyncSync(fd);
     } catch (error) {
-      // The file is this run's from the open on: a half file goes too.
-      closeSync(fd);
-      unlinkSync(path);
+      // The file is this run's from the open on: a half file goes too,
+      // even when closing fails.
+      try {
+        closeSync(fd);
+      } finally {
+        unlinkSync(path);
+      }
       throw error;
     }
     closeSync(fd);
