@@ -1,40 +1,75 @@
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { loadConfig } from '@ecclium/mcp-churchtools-core';
+import { type EccliumConfig, loadConfig } from '@ecclium/mcp-churchtools-core';
+import type {
+  HttpTransport,
+  HttpTransportOptions,
+} from '@ecclium/mcp-churchtools-core/http';
 import {
   assertNoCanary,
+  createChurchToolsDouble,
   doubleOrigin,
   makeCanary,
+  type MockedHttpTransport,
 } from '@ecclium/mcp-churchtools-testkit';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { exitCodes } from '../exit-codes.js';
 import { run } from '../main.js';
 import { warningText } from '../messages/index.js';
+import { createStdioCatalog } from '../stdio/catalog.js';
 import { type DoctorTarget, runDoctor } from './doctor.js';
 import { secretFileCheckRelaxedText } from './texts.js';
 
 // `ecclium doctor` and `ecclium doctor --http` over real temporary
-// folders and the loader of the server. A canary in every folder and in
+// folders, the loader of the server and the double of ChurchTools for
+// ct_whoami with the token of the server. A canary in every folder and in
 // the token, so that a path or a secret in the report would show. All
 // data are made up.
 
 const day = Date.parse('2026-12-06T10:00:00Z');
+const json = { headers: { 'content-type': 'application/json' } };
 
 const cleanup: string[] = [];
-afterEach(() => {
+const open: MockedHttpTransport[] = [];
+afterEach(async () => {
+  await Promise.all(
+    open.splice(0).map((double) => double.close().catch(() => undefined)),
+  );
   for (const dir of cleanup.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// The rights the tools of a server require, as a granted answer of
+// ChurchTools; the right to edit categories lists the given categories.
+const rightsOf = (
+  config: Pick<EccliumConfig, 'readOnly' | 'toolsets'>,
+  categories: readonly number[] = [],
+): Record<string, Record<string, true | number[]>> => {
+  const granted: Record<string, Record<string, true | number[]>> = {};
+  for (const entry of createStdioCatalog(config).list()) {
+    for (const { module, right } of entry.meta.requiredRights) {
+      granted[module] ??= {};
+      granted[module][right] =
+        module === 'churchwiki' && right === 'edit category'
+          ? [...categories]
+          : true;
+    }
+  }
+  return granted;
+};
 
 const privateDir = (path: string): string => {
   mkdirSync(path, { mode: 0o700 });
@@ -52,6 +87,15 @@ const privateFile = (path: string, text: string): string => {
 interface SetupOptions {
   /** Variables to set or, with undefined, to leave out. */
   readonly extra?: Readonly<Record<string, string | undefined>>;
+  /** The rights of the account; by default what the default server needs. */
+  readonly rights?: unknown;
+  /** The status of whoami, 200 by default. */
+  readonly whoamiStatus?: number;
+  /**
+   * A server over stdio that writes to the wiki, with the categories of
+   * the targets of its interactive part.
+   */
+  readonly writing?: { readonly categories: readonly number[] };
 }
 
 const setup = (options: SetupOptions = {}) => {
@@ -74,10 +118,101 @@ const setup = (options: SetupOptions = {}) => {
     ECCLIUM_STATE_DIR: stateDir,
     ECCLIUM_HTTP_TOKENS_FILE: tokensFile,
   };
+  if (options.writing !== undefined) {
+    const targets = options.writing.categories.map((id) => ({
+      target: { kind: 'wiki_category', id, name: `Kategorie ${String(id)}` },
+      tools: ['ct_wiki_page_create'],
+      maxPerDay: 4,
+    }));
+    // The folder of the kill switches, which a server that writes needs.
+    privateDir(join(stateDir, 'stop'));
+    Object.assign(environment, {
+      ECCLIUM_READ_ONLY: 'false',
+      ECCLIUM_TOOLSETS: 'wiki',
+      ECCLIUM_KEYS_DIR: privateDir(join(base, 'keys')),
+      ECCLIUM_MARKER_KEY_FILE: privateFile(
+        join(configDir, 'marker-key'),
+        `${createHash('sha256').update('doctor-marker').digest('hex')}\n`,
+      ),
+      ECCLIUM_POLICY_FILE: privateFile(
+        join(configDir, 'policy.json'),
+        JSON.stringify({
+          schema: 'policy.v1',
+          interactive: { inquiriesTo: 'Sekretariat', targets },
+        }),
+      ),
+    });
+  }
   for (const [name, value] of Object.entries(options.extra ?? {})) {
     if (value === undefined) Reflect.deleteProperty(environment, name);
     else environment[name] = value;
   }
+
+  const rights = options.rights ?? rightsOf({ readOnly: true, toolsets: [] });
+  const requests: string[] = [];
+  const createTransport = (given: HttpTransportOptions): HttpTransport => {
+    const double = createChurchToolsDouble({
+      token: given.token,
+      origin: given.origin,
+      logger: given.logger,
+    });
+    open.push(double);
+    const headers = { authorization: `Login ${token.value}` };
+    double
+      .intercept({
+        path: '/api/whoami?only_allow_authenticated=true',
+        method: 'GET',
+        headers,
+      })
+      .reply(() => {
+        requests.push('whoami');
+        return {
+          statusCode: options.whoamiStatus ?? 200,
+          data: JSON.stringify({
+            data: {
+              id: 7,
+              guid: '00000000-0000-0000-0000-000000000007',
+              firstName: 'Max',
+              lastName: 'Mustermann',
+              email: 'max.mustermann@example.org',
+            },
+          }),
+          responseOptions: json,
+        };
+      })
+      .persist();
+    double
+      .intercept({ path: '/api/permissions/global', method: 'GET', headers })
+      .reply(() => {
+        requests.push('permissions');
+        return {
+          statusCode: 200,
+          data: JSON.stringify({ data: rights }),
+          responseOptions: json,
+        };
+      })
+      .persist();
+    double
+      .intercept({ path: () => true, method: 'GET' })
+      .reply(() => {
+        requests.push('other');
+        return { statusCode: 401, data: '{}', responseOptions: json };
+      })
+      .persist();
+    return double.transport;
+  };
+
+  const auditLines = (): readonly Record<string, unknown>[] => {
+    const folder = join(stateDir, 'audit');
+    return readdirSync(folder)
+      .filter((name) => name.endsWith('.jsonl'))
+      .flatMap((name) =>
+        readFileSync(join(folder, name), 'utf8')
+          .split('\n')
+          .filter((line) => line !== '')
+          .map((line) => JSON.parse(line) as Record<string, unknown>),
+      );
+  };
 
   const doctor = async (
     call: {
@@ -88,6 +223,8 @@ const setup = (options: SetupOptions = {}) => {
   ) => {
     const stdout: string[] = [];
     const stderr: string[] = [];
+    const logs: string[] = [];
+    const decoder = new TextDecoder();
     const code = await runDoctor({
       environment,
       execArgv: [],
@@ -98,21 +235,36 @@ const setup = (options: SetupOptions = {}) => {
         stderr: (line) => stderr.push(line) > 0,
       },
       load: call.load ?? loadConfig,
+      createTransport,
+      writeSync: (_fd, buffer, offset, length) => {
+        logs.push(decoder.decode(buffer.subarray(offset, offset + length)));
+        return length;
+      },
       now: () => day,
     });
     assertNoCanary(
-      [stdout, stderr],
+      [stdout, stderr, logs],
       [pathCanary, token],
       'the report of ecclium doctor',
     );
-    return { code, stdout, stderr };
+    return { code, stdout, stderr, logs };
   };
 
-  return { doctor, environment };
+  return {
+    doctor,
+    environment,
+    requests,
+    auditLines,
+    createTransport,
+    stateDir,
+  };
 };
 
+// The findings, without their indent.
 const findings = (lines: readonly string[]): readonly string[] =>
-  lines.filter((line) => line.trimStart().startsWith('Befund: '));
+  lines
+    .map((line) => line.trimStart())
+    .filter((line) => line.startsWith('Befund: '));
 
 describe('ecclium doctor for a server', () => {
   it('checks the server over stdio without an option', async () => {
@@ -136,6 +288,180 @@ describe('ecclium doctor for a server', () => {
     ]);
     expect(stdout).toContain(
       'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    );
+  });
+
+  it('reads the rights of the account of the server with ct_whoami, in the mode operator and with a line in the audit', async () => {
+    const { doctor, requests, auditLines } = setup();
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.ok);
+    expect(stdout).toContain(
+      'Konto des Servers, Rechte gelesen mit ‹ct_whoami› mit dem Token des Servers und vermerkt im Audit:',
+    );
+    expect(stdout).toContain(
+      '  Rechte: keine, die seine Tools nicht brauchen.',
+    );
+    expect(requests).toEqual(['whoami', 'permissions']);
+    const lines = auditLines().filter((line) => line['tool'] === 'ct_whoami');
+    expect(lines.map((line) => line['mode'])).toEqual(['operator']);
+    // No name of the account and no host without --show-values.
+    expect(stdout.join('\n')).not.toContain('Mustermann');
+    expect(stdout.join('\n')).not.toContain(new URL(doubleOrigin).hostname);
+  });
+
+  it('reports rights the tools of the server do not need', async () => {
+    const { doctor } = setup({ rights: { churchcal: { view: true } } });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.dataError);
+    expect(findings(stdout)).toContain(
+      'Befund: Rechte, die seine Tools nicht brauchen: ‹churchcal› ‹view›.',
+    );
+    expect(stdout).toContain(
+      'Ergebnis: 1 Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    );
+  });
+
+  it('reports rights to write on a server that only reads, on a line of their own', async () => {
+    const wiki = { readOnly: true, toolsets: ['wiki'] } as const;
+    const { doctor } = setup({
+      extra: { ECCLIUM_TOOLSETS: 'wiki' },
+      rights: {
+        ...rightsOf(wiki),
+        churchwiki: { ...rightsOf(wiki)['churchwiki'], 'edit category': [7] },
+      },
+    });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.dataError);
+    // The policy shows first, its finding does not count.
+    expect(findings(stdout)).toEqual([
+      expect.stringContaining(
+        'Der interaktive Teil hat keine Einträge.',
+      ) as string,
+      'Befund: Rechte zum Schreiben, obwohl der Server mit ‹ECCLIUM_READ_ONLY› nur liest: ‹churchwiki› ‹edit category›. Entziehen Sie sie dem Konto, der Server braucht sie nicht.',
+    ]);
+  });
+
+  it('reports rights the tools of the server need and the account lacks', async () => {
+    const { doctor } = setup({
+      extra: { ECCLIUM_TOOLSETS: 'calendars' },
+      rights: {},
+    });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.dataError);
+    expect(findings(stdout)).toContain(
+      'Befund: Rechte, die seine Tools brauchen und die ‹ct_whoami› nicht zeigt: ‹churchcal› ‹view category›, ‹churchresource› ‹view resource›. Ein Tool liefert dann womöglich weniger oder nichts, und ein Schreibvorgang scheitert am Recht. Schalten Sie Toolsets ab, die der Server nicht braucht. Rechte aus einer Gruppe zeigt ‹ct_whoami› womöglich nicht.',
+    );
+    // The same rights granted: no finding about the account.
+    const granted = setup({
+      extra: { ECCLIUM_TOOLSETS: 'calendars' },
+      rights: rightsOf({ readOnly: true, toolsets: ['calendars'] }),
+    });
+    const second = await granted.doctor();
+    expect(second.code).toBe(exitCodes.ok);
+  });
+
+  it('counts no right to read as too wide with the toolset api, but a right to write', async () => {
+    const { doctor } = setup({
+      extra: { ECCLIUM_TOOLSETS: 'api' },
+      rights: { churchcal: { view: true } },
+    });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.ok);
+    expect(stdout).toContain(
+      '  Mit dem Toolset ‹api› liest der Server, was das Konto lesen darf. Ein Recht zum Lesen zählt darum nie als zu weit.',
+    );
+    const writes = setup({
+      extra: { ECCLIUM_TOOLSETS: 'api' },
+      rights: { churchwiki: { 'edit category': [7] } },
+    });
+    const second = await writes.doctor();
+    expect(second.code).toBe(exitCodes.dataError);
+    expect(findings(second.stdout)).toContain(
+      'Befund: Rechte zum Schreiben, obwohl der Server mit ‹ECCLIUM_READ_ONLY› nur liest: ‹churchwiki› ‹edit category›. Entziehen Sie sie dem Konto, der Server braucht sie nicht.',
+    );
+  });
+
+  it('judges a list of categories cut short only when the targets of the interactive part limit it', async () => {
+    const twelve = Array.from({ length: 12 }, (_, index) => index + 1);
+    const ten = twelve.slice(0, 10);
+    const writing = { readOnly: false, toolsets: ['wiki'] } as const;
+    // Ten targets and twelve categories: ct_whoami shows the lowest ten,
+    // which all fit, so the right is not judged whole.
+    const limited = setup({
+      writing: { categories: ten },
+      rights: rightsOf(writing, twelve),
+    });
+    const first = await limited.doctor();
+    expect(first.code).toBe(exitCodes.dataError);
+    expect(findings(first.stdout)).toEqual([
+      'Befund: Das Konto darf in mehr als 10 Kategorien des Wikis schreiben. ‹ct_whoami› nennt nur die ersten 10, darum prüft ‹ecclium doctor› das Recht ‹edit category› nicht ganz.',
+    ]);
+    // A target among the categories beyond the tenth is never missing.
+    const beyondTen = setup({
+      writing: { categories: [...ten.slice(1), 12] },
+      rights: rightsOf(writing, twelve),
+    });
+    const second = await beyondTen.doctor();
+    expect(findings(second.stdout)).toEqual([
+      'Befund: Rechte, die seine Tools nicht brauchen: ‹churchwiki› ‹edit category›.',
+    ]);
+    // Without a target the server may write to every category, so the
+    // list is not judged.
+    const open = setup({
+      writing: { categories: [] },
+      rights: rightsOf(writing, twelve),
+    });
+    const third = await open.doctor();
+    expect(
+      findings(third.stdout).filter((line) => line.includes('Kategorien')),
+    ).toEqual([]);
+  });
+
+  it('reports a token ChurchTools does not take', async () => {
+    const { doctor } = setup({ whoamiStatus: 401 });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.dataError);
+    expect(findings(stdout)).toContain(
+      'Befund: Die Rechte liessen sich nicht lesen, Fehler ‹auth›. ChurchTools nimmt das Token des Servers nicht an. Erneuern Sie das Token in der Datei aus ‹ECCLIUM_CHURCHTOOLS_TOKEN_FILE›.',
+    );
+  });
+
+  it('reports rights in a form the core does not know', async () => {
+    const { doctor } = setup({ rights: { '': { view: true } } });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.dataError);
+    expect(findings(stdout)).toContain(
+      'Befund: ChurchTools gab die Rechte in einer Form, die Ecclium nicht kennt. ‹ecclium doctor› prüft sie darum nicht.',
+    );
+  });
+
+  it('reads nothing from ChurchTools over stdio without a folder of state', async () => {
+    const { doctor, requests } = setup({
+      extra: {
+        ECCLIUM_STATE_DIR: undefined,
+        ECCLIUM_HTTP_TOKENS_FILE: undefined,
+      },
+    });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.ok);
+    expect(requests).toEqual([]);
+    expect(stdout).toContain(
+      'Konto des Servers: nicht geprüft, weil ‹ECCLIUM_STATE_DIR› nicht gesetzt ist. Ohne Audit liest ‹ecclium doctor› nichts aus ChurchTools.',
+    );
+  });
+
+  it('counts a check of the account that the audit file prevents', async () => {
+    const { doctor, requests, stateDir } = setup();
+    // A folder of the audit the process may not write to; the loader looks
+    // only at owner and mode of the folder of state.
+    mkdirSync(join(stateDir, 'audit'), { mode: 0o500 });
+    chmodSync(join(stateDir, 'audit'), 0o500);
+    const { code, stdout, stderr } = await doctor({ target: 'http' });
+    expect(code).toBe(exitCodes.dataError);
+    expect(requests).toEqual([]);
+    expect(stderr).toHaveLength(1);
+    expect(findings(stdout)).toContain(
+      'Befund: Konto des Servers: nicht geprüft, weil sich die Audit-Datei oder der Ordner der Zähler im Zustandsordner nicht verwenden lässt; den Grund nennt die Zeile auf stderr. Ohne Audit liest ‹ecclium doctor› nichts aus ChurchTools.',
     );
   });
 
@@ -197,7 +523,7 @@ describe('ecclium doctor for a server', () => {
   });
 
   it('runs from the command line over stdio and with --http', async () => {
-    const { environment } = setup();
+    const { environment, createTransport } = setup();
     const lines = (args: readonly string[]) => {
       const stdout: string[] = [];
       const decoder = new TextDecoder();
@@ -210,7 +536,12 @@ describe('ecclium doctor for a server', () => {
           }
           return length;
         },
-        doctor: { load: loadConfig, now: () => day },
+        doctor: {
+          load: loadConfig,
+          createTransport,
+          writeSync: (_fd, _buffer, _offset, length) => length,
+          now: () => day,
+        },
       });
       return { code, stdout };
     };

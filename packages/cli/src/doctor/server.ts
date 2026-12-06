@@ -7,6 +7,10 @@
  * The findings of the policy show as `ecclium config check` shows them
  * and do not count for the exit code, because they are often meant.
  *
+ * It reads the rights of the account of the server with `ct_whoami`, which
+ * leaves a line in the audit. Without a folder of state there is no audit
+ * file, so it then reads nothing from ChurchTools and says so.
+ *
  * @packageDocumentation
  */
 import { loadConfig } from '@ecclium/mcp-churchtools-core';
@@ -14,7 +18,9 @@ import { loadConfig } from '@ecclium/mcp-churchtools-core';
 import { type ExitCode, exitCodes } from '../exit-codes.js';
 import { warningText } from '../messages/index.js';
 import { policyLines, renderConfigReport } from '../output/index.js';
+import { withReading } from '../policy/names.js';
 import type { DoctorOptions } from './doctor.js';
+import { checkServerRights } from './server-rights.js';
 import {
   configInvalidTexts,
   configValidTexts,
@@ -25,6 +31,9 @@ import {
   resultText,
   runnerHintText,
   secretFileCheckRelaxedText,
+  serverRightsNoAuditText,
+  serverRightsNoStateText,
+  serverRightsSection,
   warningsHeadingTexts,
 } from './texts.js';
 
@@ -53,7 +62,7 @@ const runnerVariables: readonly string[] = Object.freeze([
  * const code = await runServerDoctor({ environment, execArgv, target: 'http', showValues: false, output });
  * ```
  */
-export function runServerDoctor(
+export async function runServerDoctor(
   options: DoctorOptions & { readonly target: ServerTarget },
 ): Promise<ExitCode> {
   const { output, target, environment } = options;
@@ -83,7 +92,7 @@ export function runServerDoctor(
       }),
     );
     write([configInvalidTexts[target], ...hint]);
-    return Promise.resolve(exitCodes.invalidConfig);
+    return exitCodes.invalidConfig;
   }
   const { config } = loaded;
   write([configValidTexts[target], ...hint]);
@@ -106,9 +115,40 @@ export function runServerDoctor(
   write(policy);
   const policyFindings = countFindings(policy);
 
+  const { stateDir } = config;
+  if (stateDir === undefined) {
+    // Over stdio the folder of state is optional; without it the server
+    // writes no audit, and doctor reads nothing without one (ADR 0028).
+    write([serverRightsNoStateText]);
+  } else {
+    const read = await withReading(
+      config,
+      stateDir,
+      options,
+      async (reading) => ({
+        ok: true as const,
+        value: await checkServerRights({
+          config,
+          reading,
+          createTransport: options.createTransport,
+        }),
+      }),
+    );
+    if (read.ok) {
+      const rights = serverRightsSection(read.value);
+      write(rights.lines);
+      findings += rights.findings;
+    } else {
+      // The audit file or the folder of the counters could not be used;
+      // the text is on stderr.
+      findings += 1;
+      write([`${findingPrefix}${serverRightsNoAuditText}`]);
+    }
+  }
+
   write([
     resultText({ target, findings, policyFindings, policyCounted: false }),
     notCheckedTexts[target],
   ]);
-  return Promise.resolve(findings === 0 ? exitCodes.ok : exitCodes.dataError);
+  return findings === 0 ? exitCodes.ok : exitCodes.dataError;
 }

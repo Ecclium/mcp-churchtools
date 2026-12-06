@@ -26,6 +26,7 @@ import type { AccountCheck } from './accounts.js';
 import type { DoctorTarget } from './doctor.js';
 import type { CheckedTarget, EgressCheck } from './egress.js';
 import { outsideTarget } from './egress.js';
+import type { ServerRightsCheck } from './server-rights.js';
 
 /** Lines of a section and how many of them are findings. */
 export interface Section {
@@ -114,8 +115,8 @@ export const secretFileCheckRelaxedText =
 export const notCheckedTexts: Readonly<Record<DoctorTarget, string>> =
   Object.freeze({
     stdio:
-      'Nicht geprüft in dieser Fassung: die Rechte des Kontos des Servers, die Uhrzeit und das Alter des Images.',
-    http: 'Nicht geprüft in dieser Fassung: die Rechte des Kontos des Servers, die Uhrzeit, das Alter des Images, die Bearer-Tokens und der Anmeldedienst.',
+      'Nicht geprüft in dieser Fassung: die Uhrzeit und das Alter des Images.',
+    http: 'Nicht geprüft in dieser Fassung: die Uhrzeit, das Alter des Images, die Bearer-Tokens und der Anmeldedienst.',
     runner:
       'Nicht geprüft in dieser Fassung: die Uhrzeit und das Alter des Images.',
   });
@@ -367,15 +368,31 @@ const rightsText = (rights: readonly RightRef[]): string =>
     .map(({ module, right }) => `${quote(module)} ${quote(right)}`)
     .join(', ');
 
-// What a code of the pipeline says about the account, after the code.
+const networkHint =
+  ' Ecclium erreichte ChurchTools nicht, mit einem Proxy auch nicht durch ihn.';
+
+// What a code of the pipeline says about an account of the runner, after
+// the code.
 const failureHints: Partial<Readonly<Record<ErrorCode, string>>> =
   Object.freeze({
     auth: ' ChurchTools nimmt das Token des Kontos nicht an. Erneuern Sie das Token in der Datei des Kontos.',
     upstream:
       ' Diesen Fehler gibt es auch, wenn das Konto mehr als 150 gesetzte Rechte hat. Ein Konto des Runners braucht nur die Rechte seiner Routinen.',
-    network:
-      ' Ecclium erreichte ChurchTools nicht, mit einem Proxy auch nicht durch ihn.',
+    network: networkHint,
   });
+
+// The same for the account of the server.
+const serverFailureHints: Partial<Readonly<Record<ErrorCode, string>>> =
+  Object.freeze({
+    auth: ' ChurchTools nimmt das Token des Servers nicht an. Erneuern Sie das Token in der Datei aus ‹ECCLIUM_CHURCHTOOLS_TOKEN_FILE›.',
+    upstream:
+      ' Diesen Fehler gibt es auch, wenn das Konto mehr als 150 gesetzte Rechte hat. Das Konto des Servers braucht nur die Rechte seiner Tools.',
+    network: networkHint,
+  });
+
+const unknownRightsText = `${findingPrefix}ChurchTools gab die Rechte in einer Form, die Ecclium nicht kennt. ‹ecclium doctor› prüft sie darum nicht.`;
+
+const cutText = `${findingPrefix}Das Konto darf in mehr als 10 Kategorien des Wikis schreiben. ‹ct_whoami› nennt nur die ersten 10, darum prüft ‹ecclium doctor› das Recht ‹edit category› nicht ganz.`;
 
 const accountLines = (account: AccountCheck): Section => {
   const name =
@@ -399,9 +416,7 @@ const accountLines = (account: AccountCheck): Section => {
       );
       return { lines, findings: 1 };
     case 'unknown':
-      lines.push(
-        `    ${findingPrefix}ChurchTools gab die Rechte in einer Form, die Ecclium nicht kennt. ‹ecclium doctor› prüft sie darum nicht.`,
-      );
+      lines.push(`    ${unknownRightsText}`);
       return { lines, findings: 1 };
     case 'failed':
       lines.push(
@@ -429,9 +444,7 @@ const accountLines = (account: AccountCheck): Section => {
   }
   if (rights.cut) {
     findings += 1;
-    lines.push(
-      `    ${findingPrefix}Das Konto darf in mehr als 10 Kategorien des Wikis schreiben. ‹ct_whoami› nennt nur die ersten 10, darum prüft ‹ecclium doctor› das Recht ‹edit category› nicht ganz.`,
-    );
+    lines.push(`    ${cutText}`);
   }
   for (const { routine, until, holds } of exceptions) {
     const exception = `Die Ausnahme ‹acceptRightsDrift› der Routine ${quote(routine)}`;
@@ -482,6 +495,89 @@ export function accountsSection(accounts: readonly AccountCheck[]): Section {
 /** The finding when the audit file of the reads cannot be used. */
 export const accountsNoAuditText =
   'Konten des Runners: nicht geprüft, weil sich die Audit-Datei oder der Ordner der Zähler im Zustandsordner nicht verwenden lässt; den Grund nennt die Zeile auf stderr. Ohne Audit liest ‹ecclium doctor› nichts aus ChurchTools.';
+
+const keyOf = ({ module, right }: RightRef): string =>
+  `${module}\u0000${right}`;
+
+/**
+ * The section of the account of the server.
+ *
+ * @param check - How the rights of the account came out.
+ * @returns The lines and the number of findings.
+ * @example
+ * ```ts
+ * serverRightsSection(await checkServerRights(options));
+ * ```
+ */
+export function serverRightsSection(check: ServerRightsCheck): Section {
+  const lines = [
+    'Konto des Servers, Rechte gelesen mit ‹ct_whoami› mit dem Token des Servers und vermerkt im Audit:',
+  ];
+  switch (check.kind) {
+    case 'unknown':
+      lines.push(`  ${unknownRightsText}`);
+      return { lines, findings: 1 };
+    case 'failed':
+      lines.push(
+        `  ${findingPrefix}Die Rechte liessen sich nicht lesen, Fehler ${quote(check.code)}.${serverFailureHints[check.code] ?? ''}`,
+      );
+      return { lines, findings: 1 };
+    case 'judged':
+      break;
+  }
+  const { beyond, missing, writing } = check.rights;
+  const writes = new Set(writing.map(keyOf));
+  // With the toolset api the server reads whatever the account may read,
+  // so only a right to write is too wide; a server that only reads names
+  // its rights to write on a line of their own.
+  const wide = beyond.filter((ref) =>
+    writes.has(keyOf(ref)) ? !check.readOnly : !check.escapeHatch,
+  );
+  const written = check.readOnly ? writing : [];
+  let findings = 0;
+  if (wide.length === 0 && written.length === 0) {
+    lines.push('  Rechte: keine, die seine Tools nicht brauchen.');
+  }
+  if (wide.length > 0) {
+    findings += 1;
+    lines.push(
+      `  ${findingPrefix}Rechte, die seine Tools nicht brauchen: ${rightsText(wide)}.`,
+    );
+  }
+  if (written.length > 0) {
+    findings += 1;
+    lines.push(
+      `  ${findingPrefix}Rechte zum Schreiben, obwohl der Server mit ‹ECCLIUM_READ_ONLY› nur liest: ${rightsText(written)}. Entziehen Sie sie dem Konto, der Server braucht sie nicht.`,
+    );
+  }
+  if (check.escapeHatch) {
+    lines.push(
+      '  Mit dem Toolset ‹api› liest der Server, was das Konto lesen darf. Ein Recht zum Lesen zählt darum nie als zu weit.',
+    );
+  }
+  if (missing.length > 0) {
+    findings += 1;
+    lines.push(
+      `  ${findingPrefix}Rechte, die seine Tools brauchen und die ‹ct_whoami› nicht zeigt: ${rightsText(missing)}. Ein Tool liefert dann womöglich weniger oder nichts, und ein Schreibvorgang scheitert am Recht. Schalten Sie Toolsets ab, die der Server nicht braucht. Rechte aus einer Gruppe zeigt ‹ct_whoami› womöglich nicht.`,
+    );
+  }
+  if (check.cut) {
+    findings += 1;
+    lines.push(`  ${cutText}`);
+  }
+  return { lines, findings };
+}
+
+/**
+ * The line when the server runs without a folder of state: then no audit
+ * file exists, and doctor reads nothing from ChurchTools.
+ */
+export const serverRightsNoStateText =
+  'Konto des Servers: nicht geprüft, weil ‹ECCLIUM_STATE_DIR› nicht gesetzt ist. Ohne Audit liest ‹ecclium doctor› nichts aus ChurchTools.';
+
+/** The finding when the audit file of the read cannot be used. */
+export const serverRightsNoAuditText =
+  'Konto des Servers: nicht geprüft, weil sich die Audit-Datei oder der Ordner der Zähler im Zustandsordner nicht verwenden lässt; den Grund nennt die Zeile auf stderr. Ohne Audit liest ‹ecclium doctor› nichts aus ChurchTools.';
 
 /** The line when the routines do not load and no account is judged. */
 export const accountsSkippedText =
