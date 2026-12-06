@@ -273,5 +273,7 @@ describe('readMarkdown', () => {
     // never gets here with it: the limit on asterisks comes first.
     const deep = `${'**'.repeat(20_000)}x${'**'.repeat(20_000)}`;
     expect(reasonsOf(deep)).toEqual(['unparsable']);
-  });
+    // Running out of stack takes up to two seconds under coverage and more
+    // on a busy runner, so the default of five seconds is too tight.
+  }, 30_000);
 });
