@@ -9,8 +9,9 @@
  * The runner: it loads the configuration of the kind `runner` and then
  * checks, in this order: the outbound path through the proxy and past it,
  * the providers of the models with the keys of the models the routines
- * use, the policy as `ecclium config check` shows it, the routines, and
- * the rights of each account of the runner.
+ * use, the policy as `ecclium config check` shows it, the routines, the
+ * rights of each account of the runner, and the clock from the answers of
+ * those reads.
  *
  * It only reads. It asks ChurchTools with `ct_whoami` for each account,
  * which leaves a line in the audit, never a model, and the proxy only for
@@ -64,12 +65,14 @@ import {
   runnerStartTexts,
 } from '../runner/texts.js';
 import { checkAccounts } from './accounts.js';
+import { watchClock } from './clock.js';
 import { checkEgress, type EgressProbes, egressProbes } from './egress.js';
 import { runServerDoctor } from './server.js';
 import {
   accountsNoAuditText,
   accountsSection,
   accountsSkippedText,
+  clockSection,
   configInvalidTexts,
   configValidTexts,
   countFindings,
@@ -232,6 +235,14 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
   const policyFindings = countFindings(policy);
   const result = (): string =>
     resultText({ target, findings, policyFindings, policyCounted: false });
+  // The clock from the answers of the reads of the accounts (ADR 0080).
+  const now = options.now ?? (() => systemClock.now());
+  const clock = watchClock(now, options.createTransport);
+  const time = (): readonly string[] => {
+    const section = clockSection(clock.check(), showValues);
+    findings += section.findings;
+    return section.lines;
+  };
 
   if (!started.ok) {
     const { problem } = started;
@@ -255,7 +266,7 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
       case 'routine_unknown':
         break;
     }
-    write([accountsSkippedText, result(), notCheckedTexts[target]]);
+    write([accountsSkippedText, ...time(), result(), notCheckedTexts[target]]);
     return exitCodes.dataError;
   }
 
@@ -266,8 +277,7 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
     write([`  ${findingPrefix}${refusedText(item)}`]);
   }
 
-  const now = options.now?.() ?? systemClock.now();
-  const day = new Date(now).toISOString().slice(0, 10);
+  const day = new Date(now()).toISOString().slice(0, 10);
   if (!isIsoDate(day) || config.stateDir === undefined) {
     throw new TypeError('The runner has no day or no folder of state.');
   }
@@ -284,7 +294,7 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
         refused,
         reading,
         day,
-        createTransport: options.createTransport,
+        createTransport: clock.createTransport,
       }),
     }),
   );
@@ -294,6 +304,7 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
     findings += 1;
     write([
       `${findingPrefix}${accountsNoAuditText}`,
+      ...time(),
       result(),
       notCheckedTexts[target],
     ]);
@@ -303,7 +314,7 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
   write(accounts.lines);
   findings += accounts.findings;
 
-  write([result(), notCheckedTexts[target]]);
+  write([...time(), result(), notCheckedTexts[target]]);
   return findings === 0 ? exitCodes.ok : exitCodes.dataError;
 }
 

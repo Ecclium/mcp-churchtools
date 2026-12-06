@@ -23,6 +23,7 @@ import type {
 
 import { formatNumber } from '../messages/index.js';
 import type { AccountCheck } from './accounts.js';
+import { type ClockCheck, clockIsOff } from './clock.js';
 import type { DoctorTarget } from './doctor.js';
 import type { CheckedTarget, EgressCheck } from './egress.js';
 import { outsideTarget } from './egress.js';
@@ -114,11 +115,9 @@ export const secretFileCheckRelaxedText =
 /** What this version does not check yet, for each kind of the check. */
 export const notCheckedTexts: Readonly<Record<DoctorTarget, string>> =
   Object.freeze({
-    stdio:
-      'Nicht geprüft in dieser Fassung: die Uhrzeit und das Alter des Images.',
-    http: 'Nicht geprüft in dieser Fassung: die Uhrzeit, das Alter des Images, die Bearer-Tokens und der Anmeldedienst.',
-    runner:
-      'Nicht geprüft in dieser Fassung: die Uhrzeit und das Alter des Images.',
+    stdio: 'Nicht geprüft in dieser Fassung: das Alter des Images.',
+    http: 'Nicht geprüft in dieser Fassung: das Alter des Images, die Bearer-Tokens und der Anmeldedienst.',
+    runner: 'Nicht geprüft in dieser Fassung: das Alter des Images.',
   });
 
 const plural = (count: number, one: string, many: string): string =>
@@ -578,6 +577,60 @@ export const serverRightsNoStateText =
 /** The finding when the audit file of the read cannot be used. */
 export const serverRightsNoAuditText =
   'Konto des Servers: nicht geprüft, weil sich die Audit-Datei oder der Ordner der Zähler im Zustandsordner nicht verwenden lässt; den Grund nennt die Zeile auf stderr. Ohne Audit liest ‹ecclium doctor› nichts aus ChurchTools.';
+
+/**
+ * The line of the clock. Without `--show-values` it says only whether the
+ * clock is off by more than 60 seconds, not by how much.
+ *
+ * @param check - How the clock came out.
+ * @param showValues - Whether to name the offset in seconds.
+ * @returns The line and whether it is a finding.
+ * @example
+ * ```ts
+ * clockSection(clock.check(), false);
+ * ```
+ */
+export function clockSection(check: ClockCheck, showValues: boolean): Section {
+  switch (check.kind) {
+    case 'none':
+      return {
+        lines: [
+          'Uhr: nicht geprüft, weil keine Antwort von ChurchTools vorliegt.',
+        ],
+        findings: 0,
+      };
+    case 'no_date':
+      return {
+        lines: [
+          'Uhr: nicht geprüft, weil ChurchTools keine lesbare Uhrzeit mitschickte.',
+        ],
+        findings: 0,
+      };
+    case 'measured':
+      break;
+  }
+  const seconds = Math.round(Math.abs(check.offsetMs) / 1000);
+  const margin = Math.max(1, Math.ceil(check.uncertaintyMs / 1000));
+  const exact = `Die lokale Uhr ${
+    seconds === 0
+      ? 'stimmt mit der Uhr von ChurchTools überein'
+      : `geht gegenüber ChurchTools etwa ${plural(seconds, 'Sekunde', 'Sekunden')} ${check.offsetMs > 0 ? 'vor' : 'nach'}`
+  }, auf etwa ${plural(margin, 'Sekunde', 'Sekunden')} genau.`;
+  if (!clockIsOff(check)) {
+    return {
+      lines: [
+        `Uhr: ${showValues ? exact : 'Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.'}`,
+      ],
+      findings: 0,
+    };
+  }
+  return {
+    lines: [
+      `${findingPrefix}${showValues ? exact : 'Die lokale Uhr weicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.'} Zeitstempel im Audit und in den Logs stimmen dann nicht, und was von der Zeit abhängt, etwa Anmeldungen über OAuth oder die Zeitpläne des Runners, kann scheitern oder zur falschen Zeit laufen. Lassen Sie die Uhr über NTP stellen; in einem Container gilt die Uhr des Hosts.`,
+    ],
+    findings: 1,
+  };
+}
 
 /** The line when the routines do not load and no account is judged. */
 export const accountsSkippedText =

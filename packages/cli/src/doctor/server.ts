@@ -8,20 +8,24 @@
  * and do not count for the exit code, because they are often meant.
  *
  * It reads the rights of the account of the server with `ct_whoami`, which
- * leaves a line in the audit. Without a folder of state there is no audit
- * file, so it then reads nothing from ChurchTools and says so.
+ * leaves a line in the audit, and times the answers for the clock. Without
+ * a folder of state there is no audit file, so it then reads nothing from
+ * ChurchTools and says so.
  *
  * @packageDocumentation
  */
 import { loadConfig } from '@ecclium/mcp-churchtools-core';
+import { systemClock } from '@ecclium/mcp-churchtools-core/composition';
 
 import { type ExitCode, exitCodes } from '../exit-codes.js';
 import { warningText } from '../messages/index.js';
 import { policyLines, renderConfigReport } from '../output/index.js';
 import { withReading } from '../policy/names.js';
+import { watchClock } from './clock.js';
 import type { DoctorOptions } from './doctor.js';
 import { checkServerRights } from './server-rights.js';
 import {
+  clockSection,
   configInvalidTexts,
   configValidTexts,
   countFindings,
@@ -115,6 +119,11 @@ export async function runServerDoctor(
   write(policy);
   const policyFindings = countFindings(policy);
 
+  // The clock from the answers of the reads below (ADR 0080).
+  const clock = watchClock(
+    options.now ?? (() => systemClock.now()),
+    options.createTransport,
+  );
   const { stateDir } = config;
   if (stateDir === undefined) {
     // Over stdio the folder of state is optional; without it the server
@@ -130,7 +139,7 @@ export async function runServerDoctor(
         value: await checkServerRights({
           config,
           reading,
-          createTransport: options.createTransport,
+          createTransport: clock.createTransport,
         }),
       }),
     );
@@ -145,6 +154,9 @@ export async function runServerDoctor(
       write([`${findingPrefix}${serverRightsNoAuditText}`]);
     }
   }
+  const time = clockSection(clock.check(), options.showValues);
+  write(time.lines);
+  findings += time.findings;
 
   write([
     resultText({ target, findings, policyFindings, policyCounted: false }),

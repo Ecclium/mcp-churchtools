@@ -4,6 +4,7 @@ import type { AccountCheck } from './accounts.js';
 import type { EgressCheck } from './egress.js';
 import {
   accountsSection,
+  clockSection,
   egressSection,
   providerUseText,
   resultText,
@@ -207,5 +208,27 @@ describe('the texts of ecclium doctor', () => {
     expect(providerUseText('default', ['a', 'b'])).toBe(
       '‹default›: genutzt von ‹a›, ‹b›.',
     );
+  });
+
+  it('names the offset of the clock in whole seconds only with --show-values', () => {
+    const measured = (offsetMs: number, uncertaintyMs: number) =>
+      ({ kind: 'measured', offsetMs, uncertaintyMs }) as const;
+    expect(clockSection(measured(-400, 600), true)).toEqual({
+      lines: [
+        'Uhr: Die lokale Uhr stimmt mit der Uhr von ChurchTools überein, auf etwa 1 Sekunde genau.',
+      ],
+      findings: 0,
+    });
+    expect(clockSection(measured(30_000, 1500), true).lines).toEqual([
+      'Uhr: Die lokale Uhr geht gegenüber ChurchTools etwa 30 Sekunden vor, auf etwa 2 Sekunden genau.',
+    ]);
+    expect(clockSection(measured(30_000, 1500), false).lines).toEqual([
+      'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
+    ]);
+    // A wait of two minutes leaves an offset of 61 seconds open.
+    expect(clockSection(measured(61_000, 60_500), false).findings).toBe(0);
+    expect(clockSection(measured(1_000, 500), true).lines).toEqual([
+      'Uhr: Die lokale Uhr geht gegenüber ChurchTools etwa 1 Sekunde vor, auf etwa 1 Sekunde genau.',
+    ]);
   });
 });

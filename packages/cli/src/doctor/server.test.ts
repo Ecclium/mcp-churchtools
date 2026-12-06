@@ -92,6 +92,11 @@ interface SetupOptions {
   /** The status of whoami, 200 by default. */
   readonly whoamiStatus?: number;
   /**
+   * The header Date of the answers of ChurchTools, by default the time of
+   * the clock of the test; null leaves it out.
+   */
+  readonly date?: string | null;
+  /**
    * A server over stdio that writes to the wiki, with the categories of
    * the targets of its interactive part.
    */
@@ -150,6 +155,14 @@ const setup = (options: SetupOptions = {}) => {
 
   const rights = options.rights ?? rightsOf({ readOnly: true, toolsets: [] });
   const requests: string[] = [];
+  const date =
+    options.date === undefined ? new Date(day).toUTCString() : options.date;
+  const answer = {
+    headers: {
+      'content-type': 'application/json',
+      ...(date === null ? {} : { date }),
+    },
+  };
   const createTransport = (given: HttpTransportOptions): HttpTransport => {
     const double = createChurchToolsDouble({
       token: given.token,
@@ -177,7 +190,7 @@ const setup = (options: SetupOptions = {}) => {
               email: 'max.mustermann@example.org',
             },
           }),
-          responseOptions: json,
+          responseOptions: answer,
         };
       })
       .persist();
@@ -188,7 +201,7 @@ const setup = (options: SetupOptions = {}) => {
         return {
           statusCode: 200,
           data: JSON.stringify({ data: rights }),
-          responseOptions: json,
+          responseOptions: answer,
         };
       })
       .persist();
@@ -300,6 +313,9 @@ describe('ecclium doctor for a server', () => {
     );
     expect(stdout).toContain(
       '  Rechte: keine, die seine Tools nicht brauchen.',
+    );
+    expect(stdout).toContain(
+      'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
     );
     expect(requests).toEqual(['whoami', 'permissions']);
     const lines = auditLines().filter((line) => line['tool'] === 'ct_whoami');
@@ -417,6 +433,54 @@ describe('ecclium doctor for a server', () => {
     ).toEqual([]);
   });
 
+  it('reports a clock off by more than 60 seconds against the header Date of ChurchTools', async () => {
+    const consequences =
+      ' Zeitstempel im Audit und in den Logs stimmen dann nicht, und was von der Zeit abhängt, etwa Anmeldungen über OAuth oder die Zeitpläne des Runners, kann scheitern oder zur falschen Zeit laufen. Lassen Sie die Uhr über NTP stellen; in einem Container gilt die Uhr des Hosts.';
+    // ChurchTools two minutes ahead: the local clock is behind.
+    const { doctor } = setup({ date: 'Sun, 06 Dec 2026 10:02:00 GMT' });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.dataError);
+    expect(findings(stdout)).toContain(
+      `Befund: Die lokale Uhr weicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.${consequences}`,
+    );
+    // The seconds only with --show-values.
+    const shown = await doctor({ showValues: true });
+    expect(findings(shown.stdout)).toContain(
+      `Befund: Die lokale Uhr geht gegenüber ChurchTools etwa 121 Sekunden nach, auf etwa 1 Sekunde genau.${consequences}`,
+    );
+    // One minute and the half second of the header: no finding yet.
+    const near = setup({ date: 'Sun, 06 Dec 2026 10:01:00 GMT' });
+    const second = await near.doctor({ showValues: true });
+    expect(second.code).toBe(exitCodes.ok);
+    expect(second.stdout).toContain(
+      'Uhr: Die lokale Uhr geht gegenüber ChurchTools etwa 61 Sekunden nach, auf etwa 1 Sekunde genau.',
+    );
+  });
+
+  it('measures the clock also from an answer with an error status', async () => {
+    const { doctor } = setup({
+      whoamiStatus: 401,
+      date: 'Sun, 06 Dec 2026 09:58:00 GMT',
+    });
+    const { stdout } = await doctor({ showValues: true });
+    expect(
+      findings(stdout).filter((line) =>
+        line.startsWith(
+          'Befund: Die lokale Uhr geht gegenüber ChurchTools etwa 120 Sekunden vor,',
+        ),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('does not count a clock it cannot read', async () => {
+    const { doctor } = setup({ date: null });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.ok);
+    expect(stdout).toContain(
+      'Uhr: nicht geprüft, weil ChurchTools keine lesbare Uhrzeit mitschickte.',
+    );
+  });
+
   it('reports a token ChurchTools does not take', async () => {
     const { doctor } = setup({ whoamiStatus: 401 });
     const { code, stdout } = await doctor();
@@ -447,6 +511,9 @@ describe('ecclium doctor for a server', () => {
     expect(requests).toEqual([]);
     expect(stdout).toContain(
       'Konto des Servers: nicht geprüft, weil ‹ECCLIUM_STATE_DIR› nicht gesetzt ist. Ohne Audit liest ‹ecclium doctor› nichts aus ChurchTools.',
+    );
+    expect(stdout).toContain(
+      'Uhr: nicht geprüft, weil keine Antwort von ChurchTools vorliegt.',
     );
   });
 

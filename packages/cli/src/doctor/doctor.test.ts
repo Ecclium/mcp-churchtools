@@ -48,6 +48,10 @@ const wikiRoutine = 'wochen-bericht';
 const draftRoutine = 'termin-entwurf';
 const json = { headers: { 'content-type': 'application/json' } };
 const day = Date.parse('2026-11-13T10:00:00Z');
+// An answer of ChurchTools with its time, that of the clock of the test.
+const answer = {
+  headers: { ...json.headers, date: new Date(day).toUTCString() },
+};
 
 const template = [
   '### Termine {{period}}',
@@ -311,7 +315,7 @@ const setup = (options: SetupOptions = {}) => {
                 email: 'max.mustermann@example.org',
               },
             }),
-            responseOptions: json,
+            responseOptions: answer,
           };
         })
         .persist();
@@ -326,7 +330,7 @@ const setup = (options: SetupOptions = {}) => {
           return {
             statusCode: 200,
             data: JSON.stringify({ data: rights[alias] }),
-            responseOptions: json,
+            responseOptions: answer,
           };
         })
         .persist();
@@ -517,8 +521,11 @@ describe('ecclium doctor', () => {
     expect(stdout.at(-2)).toBe(
       'Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     );
+    expect(stdout.at(-3)).toBe(
+      'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
+    );
     expect(stdout.at(-1)).toBe(
-      'Nicht geprüft in dieser Fassung: die Uhrzeit und das Alter des Images.',
+      'Nicht geprüft in dieser Fassung: das Alter des Images.',
     );
     // ct_whoami with each account, each with its line in the audit, in the
     // mode operator, and no other request.
@@ -810,6 +817,9 @@ describe('ecclium doctor', () => {
     expect(requests).toEqual([]);
     expect(stdout).toContain(
       'Konten des Runners: nicht geprüft, weil die Routinen nicht laden.',
+    );
+    expect(stdout).toContain(
+      'Uhr: nicht geprüft, weil keine Antwort von ChurchTools vorliegt.',
     );
     expect(
       findings(stdout).filter((line) => line.startsWith('Befund: ')),
