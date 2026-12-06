@@ -8,7 +8,7 @@
 
 /** The short form of the call. */
 export const usageLine =
-  'Aufruf: ecclium stdio | ecclium serve-http | ecclium config check [Optionen] | ecclium audit verify [Optionen] | ecclium audit show [Optionen] | ecclium policy init --interactive | ecclium policy init --routine <Routine> --credential <Alias> | ecclium init egress | ecclium doctor [--show-values] | ecclium undo <Kennung> [--overwrite] [--runner] | ecclium undo --run <Lauf> [--overwrite] | ecclium marker adopt --run <Lauf> [--confirm <Prüfwert>] | ecclium queue list [--runner] | ecclium queue show <Kennung> [--runner] | ecclium queue approve <Kennung> [--runner] | ecclium queue reject <Kennung> [--runner] | ecclium run-once --due | ecclium run-once <Routine> [--preview] | ecclium runner | ecclium token create <Name> [--write] [--days <Tage>] | ecclium token rotate <Name> [--days <Tage>] | ecclium token revoke <Name> | ecclium token list | ecclium health http | ecclium health runner | ecclium --version';
+  'Aufruf: ecclium stdio | ecclium serve-http | ecclium config check [Optionen] | ecclium audit verify [Optionen] | ecclium audit show [Optionen] | ecclium policy init --interactive | ecclium policy init --routine <Routine> --credential <Alias> | ecclium init egress | ecclium doctor [--http | --runner] [--show-values] | ecclium undo <Kennung> [--overwrite] [--runner] | ecclium undo --run <Lauf> [--overwrite] | ecclium marker adopt --run <Lauf> [--confirm <Prüfwert>] | ecclium queue list [--runner] | ecclium queue show <Kennung> [--runner] | ecclium queue approve <Kennung> [--runner] | ecclium queue reject <Kennung> [--runner] | ecclium run-once --due | ecclium run-once <Routine> [--preview] | ecclium runner | ecclium token create <Name> [--write] [--days <Tage>] | ecclium token rotate <Name> [--days <Tage>] | ecclium token revoke <Name> | ecclium token list | ecclium health http | ecclium health runner | ecclium --version';
 
 /** The help, for `--help` and `-h`. */
 export const helpLines: readonly string[] = Object.freeze([
@@ -30,8 +30,10 @@ export const helpLines: readonly string[] = Object.freeze([
   '    --routine <Routine> den Eintrag einer Routine für ihre Seite im Wiki, zum Einfügen unter ‹unattended›',
   '    --credential <Alias> mit ‹--routine›: das Konto, das später schreibt und jetzt die Namen liest, mit der Konfiguration des Runners',
   '  init egress           schreibt die Liste der Ziele für die Vorlage für Squid auf stdout, aus der Konfiguration des Runners',
-  '  doctor                prüft den Runner: den Weg nach aussen über den Proxy, die Anbieter, die Richtlinie, die Routinen und die Rechte seiner Konten',
-  '    --show-values       nennt bei ‹doctor› auch Name und Port jedes Ziels und den Host jedes Anbieters',
+  '  doctor                prüft den Server über stdio: die Konfiguration, die Richtlinie, die Rechte seines Kontos, die Uhr und das Alter des Images',
+  '    --http              prüft den Server über HTTP, dazu seine Bearer-Tokens und den Anmeldedienst',
+  '    --runner            prüft den Runner: den Weg nach aussen über den Proxy, die Anbieter, die Richtlinie, die Routinen und die Rechte seiner Konten',
+  '    --show-values       nennt bei ‹doctor› auch Hosts, Ports, die Namen der Tokens und genaue Abweichungen und Tage',
   '  undo <Kennung>        nimmt einen Schreibvorgang aus seinem Snapshot zurück, die Kennung steht im Audit',
   '    --overwrite         schreibt auch, wenn jemand die Seite seither geändert hat',
   '    --runner            nimmt den Schreibvorgang eines Laufs zurück, mit der Konfiguration des Runners',
@@ -72,7 +74,7 @@ export const usageProblemTexts: Readonly<Record<UsageProblem, string>> =
     repeated:
       'Eine Option steht mehr als einmal im Aufruf. Ausser ‹--log› gilt jede Option nur einmal, damit kein Aufruf zweideutig ist. Nennen Sie jede andere Option höchstens einmal.',
     value:
-      'Eine Option hat einen Wert, den sie nicht annimmt, oder ihr fehlt einer. ‹--show-values›, ‹--runner›, ‹--interactive›, ‹--overwrite›, ‹--due›, ‹--preview›, ‹--write›, ‹--version› und ‹--help› nehmen keinen Wert an, ‹--log›, ‹--object›, ‹--run›, ‹--since›, ‹--until›, ‹--routine›, ‹--credential›, ‹--confirm› und ‹--days› brauchen einen. Prüfen Sie den Aufruf mit ‹ecclium --help›.',
+      'Eine Option hat einen Wert, den sie nicht annimmt, oder ihr fehlt einer. ‹--show-values›, ‹--runner›, ‹--http›, ‹--interactive›, ‹--overwrite›, ‹--due›, ‹--preview›, ‹--write›, ‹--version› und ‹--help› nehmen keinen Wert an, ‹--log›, ‹--object›, ‹--run›, ‹--since›, ‹--until›, ‹--routine›, ‹--credential›, ‹--confirm› und ‹--days› brauchen einen. Prüfen Sie den Aufruf mit ‹ecclium --help›.',
   });
 
 /** The one text for an internal error. */

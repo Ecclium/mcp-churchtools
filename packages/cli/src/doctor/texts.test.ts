@@ -4,6 +4,7 @@ import type { AccountCheck } from './accounts.js';
 import type { EgressCheck } from './egress.js';
 import {
   accountsSection,
+  clockSection,
   egressSection,
   providerUseText,
   resultText,
@@ -181,14 +182,53 @@ describe('the texts of ecclium doctor', () => {
     expect(routinesCountText(1_200, 2)).toBe(
       "Routinen: 1'200 starten, 2 starten nicht.",
     );
-    expect(resultText(1, 0)).toBe(
-      'Ergebnis: 1 Befund zu Weg, Anbietern, Routinen und Konten.',
+    const count = { findings: 0, policyFindings: 0, policyCounted: false };
+    expect(resultText({ ...count, target: 'runner', findings: 1 })).toBe(
+      'Ergebnis: 1 Befund zum Runner.',
     );
-    expect(resultText(0, 0)).toBe(
-      'Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten.',
+    expect(resultText({ ...count, target: 'runner' })).toBe(
+      'Ergebnis: kein Befund zum Runner.',
+    );
+    expect(resultText({ ...count, target: 'http', findings: 2 })).toBe(
+      'Ergebnis: 2 Befunde zum Server.',
+    );
+    expect(resultText({ ...count, target: 'stdio', policyFindings: 1 })).toBe(
+      'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    );
+    expect(
+      resultText({
+        target: 'stdio',
+        findings: 1,
+        policyFindings: 1,
+        policyCounted: true,
+      }),
+    ).toBe(
+      'Ergebnis: 1 Befund zum Server. Die übrigen Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     );
     expect(providerUseText('default', ['a', 'b'])).toBe(
       '‹default›: genutzt von ‹a›, ‹b›.',
     );
+  });
+
+  it('names the offset of the clock in whole seconds only with --show-values', () => {
+    const measured = (offsetMs: number, uncertaintyMs: number) =>
+      ({ kind: 'measured', offsetMs, uncertaintyMs }) as const;
+    expect(clockSection(measured(-400, 600), true)).toEqual({
+      lines: [
+        'Uhr: Die lokale Uhr stimmt mit der Uhr von ChurchTools überein, auf etwa 1 Sekunde genau.',
+      ],
+      findings: 0,
+    });
+    expect(clockSection(measured(30_000, 1500), true).lines).toEqual([
+      'Uhr: Die lokale Uhr geht gegenüber ChurchTools etwa 30 Sekunden vor, auf etwa 2 Sekunden genau.',
+    ]);
+    expect(clockSection(measured(30_000, 1500), false).lines).toEqual([
+      'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
+    ]);
+    // A wait of two minutes leaves an offset of 61 seconds open.
+    expect(clockSection(measured(61_000, 60_500), false).findings).toBe(0);
+    expect(clockSection(measured(1_000, 500), true).lines).toEqual([
+      'Uhr: Die lokale Uhr geht gegenüber ChurchTools etwa 1 Sekunde vor, auf etwa 1 Sekunde genau.',
+    ]);
   });
 });

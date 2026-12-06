@@ -6,7 +6,9 @@
 //
 // 1. Prepares the context in dist/image/: both tarballs of dist/pack/, a
 //    package.json and a package-lock.json (scripts/image/context.mts), a
-//    copy of deploy/images/Dockerfile and SHA256SUMS over these files. The
+//    copy of deploy/images/Dockerfile, the file ecclium-image-date with
+//    the UTC day of the context, from which ecclium doctor tells the age
+//    of the image (ADR 0080), and SHA256SUMS over these files. The
 //    bundle for self-hosting builds its images from a copy of this folder
 //    (ADR 0078); the checksum of SHA256SUMS, printed with the context,
 //    lets the operator compare the copy with what was built here.
@@ -109,11 +111,18 @@ writeFileSync(
   `${JSON.stringify(imageLockfile(context), null, 2)}\n`,
 );
 copyFileSync(dockerfile, join(out, 'Dockerfile'));
+// The day of the context, not of a later build from a copy: the base images
+// are pinned by digest, so such a build makes nothing in the image younger.
+writeFileSync(
+  join(out, 'ecclium-image-date'),
+  `${new Date().toISOString().slice(0, 10)}\n`,
+);
 // The format of sha256sum, so that sha256sum -c checks a copy.
 const sums = [
   'Dockerfile',
   context.product.file,
   context.pluginApi.file,
+  'ecclium-image-date',
   'package-lock.json',
   'package.json',
 ]

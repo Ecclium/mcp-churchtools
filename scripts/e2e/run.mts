@@ -23,7 +23,7 @@
 //    handed-over one does not; the daemon ends on docker stop with 143; a
 //    folder of the kill switches others may write in stops the start; the
 //    peaks of memory and processes of each run stay below the limits.
-// 6. `ecclium doctor` from inside the network of the runner.
+// 6. `ecclium doctor --runner` from inside the network of the runner.
 // 7. The search of the page and the signal, with a policy that allows the
 //    whole category: without a stop the run writes once; `docker stop`
 //    while ChurchTools holds the list of pages of the search ends the run
@@ -1343,8 +1343,8 @@ const main = async (): Promise<number> => {
     // Exit 0 says: no finding on the way out, the providers, the routines
     // and the accounts; the findings on the policy do not count.
     await proof('ecclium doctor im internen Netz ohne Befund', (failures) => {
-      const report = runner(work, ['doctor']);
-      expectCode(failures, 'ecclium doctor', report, 0);
+      const report = runner(work, ['doctor', '--runner']);
+      expectCode(failures, 'ecclium doctor --runner', report, 0);
       if (!/ecclium-doctor\.invalid.*403/u.test(report.stdout)) {
         failures.push(
           'Der Bericht von doctor nennt die Abweisung eines Ziels ausserhalb der Liste nicht.',

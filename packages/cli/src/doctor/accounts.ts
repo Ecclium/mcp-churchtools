@@ -27,6 +27,7 @@ import {
   type EccliumConfig,
   runnerOwnAlias,
   type ToolCatalog,
+  type ToolPipeline,
   type ToolRequest,
 } from '@ecclium/mcp-churchtools-core';
 import type {
@@ -56,6 +57,9 @@ import { createStdioCatalog } from '../stdio/catalog.js';
 
 /** The right whose list of categories `accountRightsOf` compares. */
 const wikiEdit = 'churchwiki\u0000edit category';
+
+const isWikiEdit = ({ module, right }: RightRef): boolean =>
+  `${module}\u0000${right}` === wikiEdit;
 
 /** The rights `ct_whoami` gave, or why there are none. */
 export type RightsRead =
@@ -116,7 +120,9 @@ const field = (value: unknown, key: string): unknown =>
  * grantedOf({ rights: { status: 'known', modules: [{ module: 'churchwiki', rights: [{ right: 'view' }] }] } });
  * ```
  */
-export function grantedOf(data: unknown): RightsRead | undefined {
+export function grantedOf(
+  data: unknown,
+): Extract<RightsRead, { readonly kind: 'read' | 'unknown' }> | undefined {
   const rights = field(data, 'rights');
   const status = field(rights, 'status');
   if (status === 'unknown') return Object.freeze({ kind: 'unknown' });
@@ -179,6 +185,97 @@ export interface AccountsOptions {
     ((options: HttpTransportOptions) => HttpTransport) | undefined;
 }
 
+/**
+ * The configuration of a reading of rights: only the tools that are always
+ * there, among them `ct_whoami`, and none that writes.
+ *
+ * @param config - The checked configuration.
+ * @returns The same configuration without toolsets and only reading.
+ * @example
+ * ```ts
+ * createStdioCatalog(whoamiConfigOf(config)).has('ct_whoami'); // true
+ * ```
+ */
+export function whoamiConfigOf(config: EccliumConfig): EccliumConfig {
+  return Object.freeze({
+    ...config,
+    toolsets: Object.freeze([]),
+    readOnly: true,
+  });
+}
+
+/**
+ * Asks for the rights of the account of a pipeline with `ct_whoami`, in
+ * the mode `operator`, so that the call leaves a line in the audit.
+ *
+ * @param pipeline - A pipeline built from {@link whoamiConfigOf}.
+ * @param config - The configuration the pipeline was built from.
+ * @returns The rights, or why there are none.
+ * @example
+ * ```ts
+ * const read = await whoamiRights(pipeline, whoamiConfigOf(config));
+ * ```
+ */
+export async function whoamiRights(
+  pipeline: Pick<ToolPipeline, 'call'>,
+  config: EccliumConfig,
+): Promise<Exclude<RightsRead, { readonly kind: 'account' }>> {
+  // The mode is a literal of the command, never taken from the
+  // configuration or a request (ADR 0024).
+  const request: ToolRequest = Object.freeze({
+    assignment: await createStdioTenantResolver().resolve(
+      createStdioIdentity(config),
+    ),
+    mode: 'operator',
+    redaction: config.redaction,
+    readOnly: true,
+    features: Object.freeze([]),
+    signal: new AbortController().signal,
+  });
+  const outcome = await pipeline.call('ct_whoami', {}, request);
+  if (!outcome.ok) {
+    return Object.freeze({ kind: 'failed', code: outcome.error.code });
+  }
+  return (
+    grantedOf(outcome.data) ??
+    Object.freeze({ kind: 'failed', code: 'internal' })
+  );
+}
+
+/**
+ * Takes in a list of the categories of `edit category` that `ct_whoami`
+ * cut short. Such a list may hold a category beyond its first ten, so it
+ * never shows a category as missing, and it is judged whole only when a
+ * category of the first ten is too wide already.
+ *
+ * @param judged - The rights as the chain of the write guard judged them.
+ * @param cut - Module and right of each list `ct_whoami` cut short.
+ * @returns The rights without a missing category of a list cut short,
+ *   and whether the right is not judged whole.
+ * @example
+ * ```ts
+ * const { rights, cut } = withCut(accountRightsOf(...), read.cut);
+ * ```
+ */
+export function withCut<
+  T extends {
+    readonly beyond: readonly RightRef[];
+    readonly missing: readonly RightRef[];
+  },
+>(
+  judged: T,
+  cut: ReadonlySet<string>,
+): { readonly rights: T; readonly cut: boolean } {
+  if (!cut.has(wikiEdit)) return Object.freeze({ rights: judged, cut: false });
+  return Object.freeze({
+    rights: Object.freeze({
+      ...judged,
+      missing: Object.freeze(judged.missing.filter((ref) => !isWikiEdit(ref))),
+    }),
+    cut: !judged.beyond.some(isWikiEdit),
+  });
+}
+
 // Reads the rights of one account with ct_whoami, through a pipeline that
 // only reads, with the token of the account and a line in the audit.
 const readRights = async (
@@ -186,13 +283,7 @@ const readRights = async (
   credential: string,
 ): Promise<RightsRead> => {
   const { config, reading } = options;
-  // Only the tools that are always there, among them ct_whoami, and none
-  // that writes.
-  const narrowed: EccliumConfig = Object.freeze({
-    ...config,
-    toolsets: Object.freeze([]),
-    readOnly: true,
-  });
+  const narrowed = whoamiConfigOf(config);
   const built = composeAccountPipeline({
     config: narrowed,
     catalog: createStdioCatalog(narrowed),
@@ -204,26 +295,7 @@ const readRights = async (
   });
   if (!built.ok) return Object.freeze({ kind: 'account', code: built.code });
   try {
-    // The mode is a literal of the command, never taken from the
-    // configuration or a request (ADR 0024).
-    const request: ToolRequest = Object.freeze({
-      assignment: await createStdioTenantResolver().resolve(
-        createStdioIdentity(narrowed),
-      ),
-      mode: 'operator',
-      redaction: config.redaction,
-      readOnly: true,
-      features: Object.freeze([]),
-      signal: new AbortController().signal,
-    });
-    const outcome = await built.pipeline.call('ct_whoami', {}, request);
-    if (!outcome.ok) {
-      return Object.freeze({ kind: 'failed', code: outcome.error.code });
-    }
-    return (
-      grantedOf(outcome.data) ??
-      Object.freeze({ kind: 'failed', code: 'internal' })
-    );
+    return await whoamiRights(built.pipeline, narrowed);
   } finally {
     await built.close().catch(() => undefined);
   }
@@ -270,26 +342,10 @@ export async function checkAccounts(
         read.granted,
         day,
       );
-      const isWikiEdit = ({ module, right }: RightRef): boolean =>
-        `${module}\u0000${right}` === wikiEdit;
-      const cut = read.cut.has(wikiEdit);
       rights =
         judged === undefined
           ? Object.freeze({ kind: 'failed', code: 'internal' })
-          : Object.freeze({
-              kind: 'judged',
-              // A list cut short may hold a category beyond its first ten,
-              // so it never shows a category as missing.
-              rights: cut
-                ? Object.freeze({
-                    ...judged,
-                    missing: Object.freeze(
-                      judged.missing.filter((ref) => !isWikiEdit(ref)),
-                    ),
-                  })
-                : judged,
-              cut: cut && !judged.beyond.some(isWikiEdit),
-            });
+          : Object.freeze({ kind: 'judged', ...withCut(judged, read.cut) });
     } else {
       rights = read;
     }

@@ -40,4 +40,7 @@ export {
   accountRightsOf,
   type RightsException,
   type RunPageRef,
+  type ServerRights,
+  serverRightsOf,
+  type ServerTool,
 } from './run-write.js';

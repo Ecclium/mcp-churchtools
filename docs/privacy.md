@@ -107,7 +107,7 @@ Schreibt Ecclium mit dem Toolset `wiki`, legen Sie eine Datei mit dem Schlüssel
 
 ### Schlüsseldatei eines Anbieters
 
-Für jedes Sprachmodell legen Sie eine Datei mit dem Schlüssel des Anbieters an. Ihren Pfad nennt die [Datei der Anbieter](providers.md) unter `apiKeyFile`. Der Runner liest sie in jedem Durchgang neu, sobald ein Lauf das Modell braucht, und schreibt sie nie. `ecclium config check --runner` und `ecclium doctor` lesen sie, um sie zu prüfen. Sie enthält keine Personendaten. Wer sie hat, stellt auf Ihre Rechnung Anfragen an den Anbieter. Schützen Sie sie wie die Token-Datei. Der Server über stdio liest sie nie.
+Für jedes Sprachmodell legen Sie eine Datei mit dem Schlüssel des Anbieters an. Ihren Pfad nennt die [Datei der Anbieter](providers.md) unter `apiKeyFile`. Der Runner liest sie in jedem Durchgang neu, sobald ein Lauf das Modell braucht, und schreibt sie nie. `ecclium config check --runner` und `ecclium doctor --runner` lesen sie, um sie zu prüfen. Sie enthält keine Personendaten. Wer sie hat, stellt auf Ihre Rechnung Anfragen an den Anbieter. Schützen Sie sie wie die Token-Datei. Der Server über stdio liest sie nie.
 
 ### Routinen, Prompts und Datei der Anbieter
 

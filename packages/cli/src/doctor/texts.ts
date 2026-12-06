@@ -22,9 +22,21 @@ import type {
 } from '@ecclium/mcp-churchtools-plugin-api';
 
 import { formatNumber } from '../messages/index.js';
+import { tokensFileText } from '../token/texts.js';
 import type { AccountCheck } from './accounts.js';
+import { type ClockCheck, clockIsOff } from './clock.js';
 import type { CheckedTarget, EgressCheck } from './egress.js';
 import { outsideTarget } from './egress.js';
+import {
+  expiringWithinDays,
+  type HttpTokensCheck,
+  type TokenJudgement,
+  unusedAfterDays,
+} from './http-tokens.js';
+import { type ImageAgeCheck, maxImageAgeDays } from './image.js';
+import type { DoctorTarget } from './options.js';
+import type { ServerRightsCheck } from './server-rights.js';
+import type { SignInCheck } from './sign-in.js';
 
 /** Lines of a section and how many of them are findings. */
 export interface Section {
@@ -37,26 +49,70 @@ const quote = (text: string): string => `‹${text}›`;
 /** The start of a line that is a finding. */
 export const findingPrefix = 'Befund: ';
 
+/**
+ * How many lines are findings: they start like every finding, after the
+ * indent.
+ *
+ * @param lines - The lines of a section, such as those of the policy.
+ * @returns How many of them are findings.
+ * @example
+ * ```ts
+ * countFindings(policyLines(config.policy));
+ * ```
+ */
+export const countFindings = (lines: readonly string[]): number =>
+  lines.filter((line) => line.trimStart().startsWith(findingPrefix)).length;
+
 // A date of the policy, as people in Switzerland write it.
 const dayText = (day: IsoDate): string => {
   const [year = '', month = '', date = ''] = day.split('-');
   return `${date}.${month}.${year}`;
 };
 
-/** The heading of the report. */
-export const headingText =
-  'Prüfung durch ‹ecclium doctor›, erste Fassung: Sie prüft den Runner, noch nicht den Server.';
+/** The heading of the report, for each kind of the check (ADR 0080). */
+export const headingTexts: Readonly<Record<DoctorTarget, string>> =
+  Object.freeze({
+    stdio:
+      'Prüfung durch ‹ecclium doctor›: der Server über stdio, mit der Konfiguration, mit der ‹ecclium stdio› startet. Den Server über HTTP prüft ‹ecclium doctor --http›, den Runner ‹ecclium doctor --runner›.',
+    http: 'Prüfung durch ‹ecclium doctor --http›: der Server über HTTP, mit der Konfiguration, mit der ‹ecclium serve-http› startet.',
+    runner:
+      'Prüfung durch ‹ecclium doctor --runner›: der Runner, mit der Konfiguration, mit der ‹ecclium runner› startet.',
+  });
 
 /** The line for a valid configuration. */
-export const configValidText =
-  'Die Konfiguration des Runners ist gültig. Einzelheiten zeigt ‹ecclium config check --runner›.';
+export const configValidTexts: Readonly<Record<DoctorTarget, string>> =
+  Object.freeze({
+    stdio:
+      'Die Konfiguration des Servers über stdio ist gültig. Einzelheiten zeigt ‹ecclium config check›.',
+    http: 'Die Konfiguration des Servers über HTTP ist gültig.',
+    runner:
+      'Die Konfiguration des Runners ist gültig. Einzelheiten zeigt ‹ecclium config check --runner›.',
+  });
 
 /** The line after the report of an invalid configuration. */
-export const configInvalidText =
-  'Mit dieser Konfiguration startet der Runner nicht, darum prüft ‹ecclium doctor› nichts weiter und fragt nichts an. Beheben Sie die Probleme und rufen Sie ‹ecclium doctor› erneut auf.';
+export const configInvalidTexts: Readonly<Record<DoctorTarget, string>> =
+  Object.freeze({
+    stdio:
+      'Mit dieser Konfiguration startet der Server über stdio nicht, darum prüft ‹ecclium doctor› nichts weiter und fragt nichts an. Beheben Sie die Probleme und rufen Sie ‹ecclium doctor› erneut auf.',
+    http: 'Mit dieser Konfiguration startet der Server über HTTP nicht, darum prüft ‹ecclium doctor --http› nichts weiter und fragt nichts an. Beheben Sie die Probleme und rufen Sie ‹ecclium doctor --http› erneut auf.',
+    runner:
+      'Mit dieser Konfiguration startet der Runner nicht, darum prüft ‹ecclium doctor --runner› nichts weiter und fragt nichts an. Beheben Sie die Probleme und rufen Sie ‹ecclium doctor --runner› erneut auf.',
+  });
+
+/**
+ * The line when a check of a server finds variables only the runner
+ * reads: the environment is likely the one of the runner.
+ */
+export const runnerHintText =
+  'Die Umgebung setzt Variablen, die nur der Runner liest. Den Runner prüft ‹ecclium doctor --runner›.';
 
 /** The line before the warnings of the start. */
-export const warningsHeadingText = 'Beim Start meldet der Runner:';
+export const warningsHeadingTexts: Readonly<Record<DoctorTarget, string>> =
+  Object.freeze({
+    stdio: 'Beim Start meldet der Server:',
+    http: 'Beim Start meldet der Server:',
+    runner: 'Beim Start meldet der Runner:',
+  });
 
 /**
  * The finding for the relaxed check of the secret files in the official
@@ -65,34 +121,52 @@ export const warningsHeadingText = 'Beim Start meldet der Runner:';
 export const secretFileCheckRelaxedText =
   'Eigentümer und Rechte der Dateien mit Geheimnissen prüft Ecclium nicht, weil ‹ECCLIUM_SECRET_FILE_CHECK› auf ‹relaxed› steht. Legen Sie die Dateien dem Benutzer des Images mit den Rechten 400 oder 600 ab, sobald Ihre Plattform es erlaubt, und entfernen Sie die Variable.';
 
-/** What this version never checks. */
-export const notCheckedText =
-  'Nicht geprüft in dieser Fassung: die Uhrzeit, der Ablauf der Tokens, das Alter des Images und die Rechte des Kontos des Servers. Sie kommen mit einer späteren Fassung von ‹ecclium doctor›.';
+/**
+ * Under the findings of the policy of a server that offers tools to
+ * write: the empty interactive part counts, unlike the other findings of
+ * the policy.
+ */
+export const interactiveCountedText =
+  '  Der Befund zum leeren interaktiven Teil zählt für den Exit-Code, weil der Server Tools zum Schreiben anbietet. Ohne solche Tools, etwa mit ‹ECCLIUM_READ_ONLY›, zählt er nicht.';
 
 const plural = (count: number, one: string, many: string): string =>
   count === 1 ? `1 ${one}` : `${formatNumber(count)} ${many}`;
+
+/** What the last line of the report counts. */
+export interface ResultCount {
+  /** The kind of the check. */
+  readonly target: DoctorTarget;
+  /** The findings that count for the exit code. */
+  readonly findings: number;
+  /** The findings of the policy that do not count. */
+  readonly policyFindings: number;
+  /**
+   * Whether a finding of the policy counts among the findings, the empty
+   * interactive part of a server that writes.
+   */
+  readonly policyCounted: boolean;
+}
 
 /**
  * The last line: how many findings count for the exit code, and whether
  * the findings of the policy above do not.
  *
- * @param findings - The findings on the outbound path, the providers, the
- *   routines and the accounts.
- * @param policyFindings - The findings of the policy.
+ * @param count - The kind of the check and what it counts.
  * @returns One text.
  * @example
  * ```ts
- * resultText(0, 1);
+ * resultText({ target: 'runner', findings: 0, policyFindings: 1, policyCounted: false });
  * ```
  */
-export function resultText(findings: number, policyFindings: number): string {
+export function resultText(count: ResultCount): string {
+  const { target, findings, policyFindings, policyCounted } = count;
+  const about = target === 'runner' ? 'zum Runner' : 'zum Server';
   const counted =
     findings === 0
-      ? 'Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten.'
-      : `Ergebnis: ${plural(findings, 'Befund', 'Befunde')} zu Weg, Anbietern, Routinen und Konten.`;
-  return policyFindings === 0
-    ? counted
-    : `${counted} Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.`;
+      ? `Ergebnis: kein Befund ${about}.`
+      : `Ergebnis: ${plural(findings, 'Befund', 'Befunde')} ${about}.`;
+  if (policyFindings === 0) return counted;
+  return `${counted} Die ${policyCounted ? 'übrigen ' : ''}Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.`;
 }
 
 // The roles of a target, such as «ChurchTools und Anbieter ‹default›»,
@@ -299,15 +373,31 @@ const rightsText = (rights: readonly RightRef[]): string =>
     .map(({ module, right }) => `${quote(module)} ${quote(right)}`)
     .join(', ');
 
-// What a code of the pipeline says about the account, after the code.
+const networkHint =
+  ' Ecclium erreichte ChurchTools nicht, mit einem Proxy auch nicht durch ihn.';
+
+// What a code of the pipeline says about an account of the runner, after
+// the code.
 const failureHints: Partial<Readonly<Record<ErrorCode, string>>> =
   Object.freeze({
     auth: ' ChurchTools nimmt das Token des Kontos nicht an. Erneuern Sie das Token in der Datei des Kontos.',
     upstream:
       ' Diesen Fehler gibt es auch, wenn das Konto mehr als 150 gesetzte Rechte hat. Ein Konto des Runners braucht nur die Rechte seiner Routinen.',
-    network:
-      ' Ecclium erreichte ChurchTools nicht, mit einem Proxy auch nicht durch ihn.',
+    network: networkHint,
   });
+
+// The same for the account of the server.
+const serverFailureHints: Partial<Readonly<Record<ErrorCode, string>>> =
+  Object.freeze({
+    auth: ' ChurchTools nimmt das Token des Servers nicht an. Erneuern Sie das Token in der Datei aus ‹ECCLIUM_CHURCHTOOLS_TOKEN_FILE›.',
+    upstream:
+      ' Diesen Fehler gibt es auch, wenn das Konto mehr als 150 gesetzte Rechte hat. Das Konto des Servers braucht nur die Rechte seiner Tools.',
+    network: networkHint,
+  });
+
+const unknownRightsText = `${findingPrefix}ChurchTools gab die Rechte in einer Form, die Ecclium nicht kennt. ‹ecclium doctor› prüft sie darum nicht.`;
+
+const cutText = `${findingPrefix}Das Konto darf in mehr als 10 Kategorien des Wikis schreiben. ‹ct_whoami› nennt nur die ersten 10, darum prüft ‹ecclium doctor› das Recht ‹edit category› nicht ganz.`;
 
 const accountLines = (account: AccountCheck): Section => {
   const name =
@@ -331,9 +421,7 @@ const accountLines = (account: AccountCheck): Section => {
       );
       return { lines, findings: 1 };
     case 'unknown':
-      lines.push(
-        `    ${findingPrefix}ChurchTools gab die Rechte in einer Form, die Ecclium nicht kennt. ‹ecclium doctor› prüft sie darum nicht.`,
-      );
+      lines.push(`    ${unknownRightsText}`);
       return { lines, findings: 1 };
     case 'failed':
       lines.push(
@@ -361,9 +449,7 @@ const accountLines = (account: AccountCheck): Section => {
   }
   if (rights.cut) {
     findings += 1;
-    lines.push(
-      `    ${findingPrefix}Das Konto darf in mehr als 10 Kategorien des Wikis schreiben. ‹ct_whoami› nennt nur die ersten 10, darum prüft ‹ecclium doctor› das Recht ‹edit category› nicht ganz.`,
-    );
+    lines.push(`    ${cutText}`);
   }
   for (const { routine, until, holds } of exceptions) {
     const exception = `Die Ausnahme ‹acceptRightsDrift› der Routine ${quote(routine)}`;
@@ -414,6 +500,375 @@ export function accountsSection(accounts: readonly AccountCheck[]): Section {
 /** The finding when the audit file of the reads cannot be used. */
 export const accountsNoAuditText =
   'Konten des Runners: nicht geprüft, weil sich die Audit-Datei oder der Ordner der Zähler im Zustandsordner nicht verwenden lässt; den Grund nennt die Zeile auf stderr. Ohne Audit liest ‹ecclium doctor› nichts aus ChurchTools.';
+
+const keyOf = ({ module, right }: RightRef): string =>
+  `${module}\u0000${right}`;
+
+/**
+ * The section of the account of the server.
+ *
+ * @param check - How the rights of the account came out.
+ * @returns The lines and the number of findings.
+ * @example
+ * ```ts
+ * serverRightsSection(await checkServerRights(options));
+ * ```
+ */
+export function serverRightsSection(check: ServerRightsCheck): Section {
+  const lines = [
+    'Konto des Servers, Rechte gelesen mit ‹ct_whoami› mit dem Token des Servers und vermerkt im Audit:',
+  ];
+  switch (check.kind) {
+    case 'unknown':
+      lines.push(`  ${unknownRightsText}`);
+      return { lines, findings: 1 };
+    case 'failed':
+      lines.push(
+        `  ${findingPrefix}Die Rechte liessen sich nicht lesen, Fehler ${quote(check.code)}.${serverFailureHints[check.code] ?? ''}`,
+      );
+      return { lines, findings: 1 };
+    case 'judged':
+      break;
+  }
+  const { beyond, missing, writing } = check.rights;
+  const writes = new Set(writing.map(keyOf));
+  // With the toolset api the server reads whatever the account may read,
+  // so only a right to write is too wide; a server that only reads names
+  // its rights to write on a line of their own.
+  const wide = beyond.filter((ref) =>
+    writes.has(keyOf(ref)) ? !check.readOnly : !check.escapeHatch,
+  );
+  const written = check.readOnly ? writing : [];
+  let findings = 0;
+  if (wide.length === 0 && written.length === 0) {
+    lines.push('  Rechte: keine, die seine Tools nicht brauchen.');
+  }
+  if (wide.length > 0) {
+    findings += 1;
+    lines.push(
+      `  ${findingPrefix}Rechte, die seine Tools nicht brauchen: ${rightsText(wide)}.`,
+    );
+  }
+  if (written.length > 0) {
+    findings += 1;
+    lines.push(
+      `  ${findingPrefix}Rechte zum Schreiben, obwohl der Server mit ‹ECCLIUM_READ_ONLY› nur liest: ${rightsText(written)}. Entziehen Sie sie dem Konto, der Server braucht sie nicht.`,
+    );
+  }
+  if (check.escapeHatch) {
+    lines.push(
+      '  Mit dem Toolset ‹api› liest der Server, was das Konto lesen darf. Ein Recht zum Lesen zählt darum nie als zu weit.',
+    );
+  }
+  if (missing.length > 0) {
+    findings += 1;
+    lines.push(
+      `  ${findingPrefix}Rechte, die seine Tools brauchen und die ‹ct_whoami› nicht zeigt: ${rightsText(missing)}. Ein Tool liefert dann womöglich weniger oder nichts, und ein Schreibvorgang scheitert am Recht. Schalten Sie Toolsets ab, die der Server nicht braucht. Rechte aus einer Gruppe zeigt ‹ct_whoami› womöglich nicht.`,
+    );
+  }
+  if (check.cut) {
+    findings += 1;
+    lines.push(`  ${cutText}`);
+  }
+  return { lines, findings };
+}
+
+/**
+ * The line when the server runs without a folder of state: then no audit
+ * file exists, and doctor reads nothing from ChurchTools.
+ */
+export const serverRightsNoStateText =
+  'Konto des Servers: nicht geprüft, weil ‹ECCLIUM_STATE_DIR› nicht gesetzt ist. Ohne Audit liest ‹ecclium doctor› nichts aus ChurchTools.';
+
+/** The finding when the audit file of the read cannot be used. */
+export const serverRightsNoAuditText =
+  'Konto des Servers: nicht geprüft, weil sich die Audit-Datei oder der Ordner der Zähler im Zustandsordner nicht verwenden lässt; den Grund nennt die Zeile auf stderr. Ohne Audit liest ‹ecclium doctor› nichts aus ChurchTools.';
+
+/**
+ * The line of the clock. Without `--show-values` it says only whether the
+ * clock is off by more than 60 seconds, not by how much.
+ *
+ * @param check - How the clock came out.
+ * @param showValues - Whether to name the offset in seconds.
+ * @returns The line and whether it is a finding.
+ * @example
+ * ```ts
+ * clockSection(clock.check(), false);
+ * ```
+ */
+export function clockSection(check: ClockCheck, showValues: boolean): Section {
+  switch (check.kind) {
+    case 'none':
+      return {
+        lines: [
+          'Uhr: nicht geprüft, weil keine Antwort von ChurchTools vorliegt.',
+        ],
+        findings: 0,
+      };
+    case 'no_date':
+      return {
+        lines: [
+          'Uhr: nicht geprüft, weil ChurchTools keine lesbare Uhrzeit mitschickte.',
+        ],
+        findings: 0,
+      };
+    case 'measured':
+      break;
+  }
+  const seconds = Math.round(Math.abs(check.offsetMs) / 1000);
+  const margin = Math.max(1, Math.ceil(check.uncertaintyMs / 1000));
+  const exact = `Die lokale Uhr ${
+    seconds === 0
+      ? 'stimmt mit der Uhr von ChurchTools überein'
+      : `geht gegenüber ChurchTools etwa ${plural(seconds, 'Sekunde', 'Sekunden')} ${check.offsetMs > 0 ? 'vor' : 'nach'}`
+  }, auf etwa ${plural(margin, 'Sekunde', 'Sekunden')} genau.`;
+  if (!clockIsOff(check)) {
+    return {
+      lines: [
+        `Uhr: ${showValues ? exact : 'Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.'}`,
+      ],
+      findings: 0,
+    };
+  }
+  return {
+    lines: [
+      `${findingPrefix}${showValues ? exact : 'Die lokale Uhr weicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.'} Zeitstempel im Audit und in den Logs stimmen dann nicht, und was von der Zeit abhängt, etwa Anmeldungen über OAuth oder die Zeitpläne des Runners, kann scheitern oder zur falschen Zeit laufen. Lassen Sie die Uhr über NTP stellen; in einem Container gilt die Uhr des Hosts.`,
+    ],
+    findings: 1,
+  };
+}
+
+/**
+ * The line of the age of the image. The day of the context of the build
+ * is no secret and shows also without `--show-values`.
+ *
+ * @param check - How the age of the image came out.
+ * @returns The line and whether it is a finding.
+ * @example
+ * ```ts
+ * imageAgeSection(checkImageAge(Date.now()));
+ * ```
+ */
+export function imageAgeSection(check: ImageAgeCheck): Section {
+  switch (check.kind) {
+    case 'outside':
+      return {
+        lines: [
+          'Alter des Images: nicht geprüft, weil ‹ecclium doctor› nicht im offiziellen Image läuft.',
+        ],
+        findings: 0,
+      };
+    case 'unreadable':
+      return {
+        lines: [
+          'Alter des Images: nicht geprüft, weil die Datei mit dem Tag des Images fehlt, nicht dem Benutzer root gehört, von anderen beschrieben werden darf oder keinen Tag enthält.',
+        ],
+        findings: 0,
+      };
+    case 'future':
+      return {
+        lines: [
+          `Alter des Images: nicht geprüft, weil der Tag des Images, der ${dayText(check.day)}, nach dem heutigen liegt. Prüfen Sie die Uhr.`,
+        ],
+        findings: 0,
+      };
+    case 'dated':
+      break;
+  }
+  const age = `${plural(check.days, 'Tag', 'Tage')}, Kontext vom ${dayText(check.day)}`;
+  if (check.days <= maxImageAgeDays) {
+    return { lines: [`Alter des Images: ${age}.`], findings: 0 };
+  }
+  return {
+    lines: [
+      `${findingPrefix}Das Image ist älter als ${String(maxImageAgeDays)} Tage: ${age}. Seine Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung.`,
+    ],
+    findings: 1,
+  };
+}
+
+const tokensVariable = '‹ECCLIUM_HTTP_TOKENS_FILE›';
+const useNotRead =
+  'letzter Gebrauch nicht geprüft, weil er sich im Ordner der Zähler im Zustandsordner nicht lesen liess';
+
+// The days of a name, only with --show-values.
+const tokenDetails = (
+  judged: Extract<TokenJudgement, { kind: 'judged' }>,
+): string => {
+  const holds = `gilt bis und mit ${dayText(judged.expiresAt)}`;
+  if (judged.daysLeft < 0) return holds;
+  if (judged.lastUse === undefined)
+    return `${holds}, letzter Gebrauch unbekannt`;
+  if (judged.lastUse === null) {
+    return `${holds}, nie benutzt, erstellt am ${dayText(judged.createdAt)}`;
+  }
+  return `${holds}, zuletzt benutzt am ${dayText(judged.lastUse)}`;
+};
+
+// The lines of one name: its findings, or that it has none.
+const tokenLines = (
+  judged: TokenJudgement,
+  label: string,
+  showValues: boolean,
+): Section => {
+  if (judged.kind === 'ahead') {
+    return {
+      lines: [
+        `  ${label}: nicht geprüft, weil es erst ab einem späteren Tag gilt. Prüfen Sie die Uhr.`,
+      ],
+      findings: 0,
+    };
+  }
+  const details = showValues ? ` (${tokenDetails(judged)})` : '';
+  const lines: string[] = [];
+  if (judged.daysLeft < 0) {
+    lines.push(
+      `  ${findingPrefix}${label} gilt nicht mehr${details}. Ein Client mit diesem Token kann sich nicht mehr anmelden. Ersetzen Sie es mit ‹ecclium token rotate› oder entfernen Sie es mit ‹ecclium token revoke›.`,
+    );
+  } else if (judged.daysLeft <= expiringWithinDays) {
+    lines.push(
+      `  ${findingPrefix}${label} läuft in höchstens ${String(expiringWithinDays)} Tagen ab${details}. Danach kann sich ein Client mit diesem Token nicht mehr anmelden. Ersetzen Sie es rechtzeitig mit ‹ecclium token rotate›; sieben Tage lang gelten dann beide Tokens.`,
+    );
+  }
+  if (judged.daysUnused !== undefined && judged.daysUnused > unusedAfterDays) {
+    lines.push(
+      `  ${findingPrefix}${label} ist seit über ${String(unusedAfterDays)} Tagen nicht benutzt${details}. Ein Token, das kein Client braucht, kann nur noch in falsche Hände geraten. Entfernen Sie es mit ‹ecclium token revoke›, wenn kein Client es mehr braucht.`,
+    );
+  }
+  const findings = lines.length;
+  const unread = judged.daysLeft >= 0 && judged.lastUse === undefined;
+  if (findings === 0) {
+    lines.push(
+      unread
+        ? `  ${label}: kein Befund zum Ablauf${details}; ${useNotRead}.`
+        : `  ${label}: kein Befund${details}.`,
+    );
+  } else if (unread) {
+    lines.push(`  ${label}: ${useNotRead}.`);
+  }
+  return { lines, findings };
+};
+
+/**
+ * The lines of the bearer tokens of the server over HTTP. Without
+ * `--show-values` a name shows only as its number in the order of
+ * `ecclium token list`, and no day shows: a name can name a person.
+ *
+ * @param check - How the bearer tokens came out.
+ * @param options - Whether to show names and days, and whether OAuth
+ *   signs clients in as well.
+ * @param options.showValues - Whether names and days show.
+ * @param options.oauth - Whether `ECCLIUM_OAUTH_ISSUER` is set.
+ * @returns The lines and how many findings they hold.
+ * @example
+ * ```ts
+ * httpTokensSection(await checkHttpTokens({ config, now }), { showValues: false, oauth: false });
+ * ```
+ */
+export function httpTokensSection(
+  check: HttpTokensCheck,
+  options: { readonly showValues: boolean; readonly oauth: boolean },
+): Section {
+  switch (check.kind) {
+    case 'unset':
+      return {
+        lines: [
+          `Bearer-Tokens: keine, weil ${tokensVariable} nicht gesetzt ist. Clients melden sich nur über OAuth an.`,
+        ],
+        findings: 0,
+      };
+    case 'refused':
+      return {
+        lines: [
+          `${findingPrefix}Bearer-Tokens: ${tokensFileText(check.code, check.field, check.line)} So startet der Server über HTTP nicht.`,
+        ],
+        findings: 1,
+      };
+    case 'read':
+      break;
+  }
+  if (check.names.length === 0) {
+    return options.oauth
+      ? {
+          lines: [
+            `Bearer-Tokens: Die Datei aus ${tokensVariable} hält kein Token. Clients melden sich über OAuth an.`,
+          ],
+          findings: 0,
+        }
+      : {
+          lines: [
+            `${findingPrefix}Die Datei aus ${tokensVariable} hält kein Token, und ohne OAuth kann sich so kein Client anmelden. Legen Sie mit ‹ecclium token create› ein Token an.`,
+          ],
+          findings: 1,
+        };
+  }
+  const lines = [
+    options.showValues
+      ? `Bearer-Tokens aus der Datei von ${tokensVariable}, je Name:`
+      : `Bearer-Tokens aus der Datei von ${tokensVariable}, je Name, gezählt in der Reihenfolge von ‹ecclium token list›. Die Namen und Tage zeigt ‹--show-values›.`,
+  ];
+  let findings = 0;
+  check.names.forEach((judged, index) => {
+    const label = options.showValues
+      ? `Token ‹${judged.name}›`
+      : `Token ${String(index + 1)}`;
+    const section = tokenLines(judged, label, options.showValues);
+    lines.push(...section.lines);
+    findings += section.findings;
+  });
+  return { lines, findings };
+}
+
+/**
+ * The line of the sign-in service of the server over HTTP. Its issuer
+ * names a host of the parish, so it shows only with `--show-values`.
+ *
+ * @param check - How the sign-in service came out.
+ * @param showValues - Whether the issuer shows.
+ * @returns The line and whether it is a finding.
+ * @example
+ * ```ts
+ * signInSection(await checkSignIn({ config, now }), false);
+ * ```
+ */
+export function signInSection(
+  check: SignInCheck,
+  showValues: boolean,
+): Section {
+  switch (check.kind) {
+    case 'unset':
+      return {
+        lines: [
+          'Anmeldedienst: keiner, weil ‹ECCLIUM_OAUTH_ISSUER› nicht gesetzt ist. Clients melden sich nur mit Bearer-Tokens an.',
+        ],
+        findings: 0,
+      };
+    case 'ready': {
+      const service = showValues
+        ? `Der Anmeldedienst ‹${check.issuer}›`
+        : 'Der Anmeldedienst aus ‹ECCLIUM_OAUTH_ISSUER›';
+      const held =
+        check.keys === 1
+          ? 'einen Schlüssel, mit dem der Server ein JWT prüfen kann'
+          : `${formatNumber(check.keys)} Schlüssel, mit denen der Server ein JWT prüfen kann`;
+      return {
+        lines: [
+          `Anmeldedienst: Metadaten und Schlüssel sind lesbar. ${service} nennt ${held}.`,
+        ],
+        findings: 0,
+      };
+    }
+    case 'failed': {
+      const service = showValues ? ` ‹${check.issuer}›` : '';
+      return {
+        lines: [
+          `${findingPrefix}Anmeldedienst${service}: ${check.text} So startet der Server über HTTP nicht.`,
+        ],
+        findings: 1,
+      };
+    }
+  }
+}
 
 /** The line when the routines do not load and no account is judged. */
 export const accountsSkippedText =

@@ -1,56 +1,50 @@
 /**
- * `ecclium doctor`, first version (ADR 0035, ADR 0032): checks what the
- * runner relies on and writes a report to stdout that fits into a public
- * issue as it is. It loads the configuration of the kind `runner` and
- * then checks, in this order: the outbound path through the proxy and
- * past it, the providers of the models with the keys of the models the
- * routines use, the policy as `ecclium config check` shows it, the
- * routines, and the rights of each account of the runner.
+ * `ecclium doctor` (ADR 0080, ADR 0035, ADR 0032): checks what a server
+ * or the runner relies on and writes a report to stdout that fits into a
+ * public issue as it is. Like the other commands it has three kinds: the
+ * server over stdio without an option, the server over HTTP with
+ * `--http`, and the runner with `--runner`. The checks of a server live in
+ * `server.ts`; this module holds the entry and the checks of the runner.
+ *
+ * The runner: it loads the configuration of the kind `runner` and then
+ * checks, in this order: the outbound path through the proxy and past it,
+ * the providers of the models with the keys of the models the routines
+ * use, the policy as `ecclium config check` shows it, the routines, the
+ * rights of each account of the runner, and the clock from the answers of
+ * those reads.
  *
  * It only reads. It asks ChurchTools with `ct_whoami` for each account,
  * which leaves a line in the audit, never a model, and the proxy only for
  * tunnels it closes after the TLS handshake.
  *
- * Exit codes: 0 without a finding on the outbound path, the providers,
- * the routines and the accounts; 65 with at least one, also with
- * `ECCLIUM_EGRESS=off` and for every check that did not come about or not
- * whole. The findings of the policy show but do not count, because they
- * are often meant, such as an empty interactive part for a runner alone.
- * 78 when the configuration of the runner is invalid; then nothing else is
- * checked or asked. 64 and 70 as for every command.
+ * Exit codes: 0 without a finding that counts; 65 with at least one, also
+ * with `ECCLIUM_EGRESS=off` and for every check that failed or did not
+ * come about whole. A check that does not apply, such as the age of the
+ * image outside the official image, says so and does not count. The
+ * findings of the policy show but do not count, because they are often
+ * meant, such as an empty interactive part for a runner alone. 78 when
+ * the configuration is invalid; then nothing else is checked or asked. 64
+ * and 70 as for every command.
  *
  * @packageDocumentation
  */
 import {
-  type ConfigResult,
-  type ConfigSources,
   type EccliumConfig,
   loadConfig,
   readProviderKey,
 } from '@ecclium/mcp-churchtools-core';
 import { systemClock } from '@ecclium/mcp-churchtools-core/composition';
-import type {
-  HttpTransport,
-  HttpTransportOptions,
-} from '@ecclium/mcp-churchtools-core/http';
 import { isIsoDate } from '@ecclium/mcp-churchtools-plugin-api';
-import type { RoutineFileSystem } from '@ecclium/mcp-churchtools-workflows';
 
 import { type ExitCode, exitCodes } from '../exit-codes.js';
 import { warningText } from '../messages/index.js';
 import {
-  type Output,
   policyLines,
   providerLines,
   renderConfigReport,
 } from '../output/index.js';
 import { withReading } from '../policy/names.js';
-import type { WriteSyncFn } from '../send.js';
-import {
-  type RunnerStartOptions,
-  runnerStartWarnings,
-  startRunner,
-} from '../runner/start.js';
+import { runnerStartWarnings, startRunner } from '../runner/start.js';
 import {
   modelKeyText,
   refusedText,
@@ -58,55 +52,30 @@ import {
   runnerStartTexts,
 } from '../runner/texts.js';
 import { checkAccounts } from './accounts.js';
-import { checkEgress, type EgressProbes, egressProbes } from './egress.js';
+import { watchClock } from './clock.js';
+import { checkEgress, egressProbes } from './egress.js';
+import { checkImageAge } from './image.js';
+import type { DoctorOptions } from './options.js';
+import { runServerDoctor } from './server.js';
 import {
   accountsNoAuditText,
   accountsSection,
   accountsSkippedText,
-  configInvalidText,
-  configValidText,
+  clockSection,
+  configInvalidTexts,
+  configValidTexts,
+  countFindings,
   egressSection,
   findingPrefix,
-  headingText,
+  headingTexts,
+  imageAgeSection,
   noProvidersText,
-  notCheckedText,
   providerUseText,
   resultText,
   routinesCountText,
   secretFileCheckRelaxedText,
-  warningsHeadingText,
+  warningsHeadingTexts,
 } from './texts.js';
-
-/** What `ecclium doctor` needs, with replacements for tests. */
-export interface DoctorOptions {
-  readonly environment: Readonly<Record<string, string | undefined>>;
-  readonly execArgv: readonly string[];
-  /** Whether to name the host and port of each target. */
-  readonly showValues: boolean;
-  readonly output: Output;
-  /** Replaces the loader of the configuration. */
-  readonly load?: ((sources: ConfigSources) => ConfigResult) | undefined;
-  /** Replaces the file functions of the loader of the routines. */
-  readonly routineFiles?: RoutineFileSystem | undefined;
-  /** Replaces the catalog of the runner. */
-  readonly createCatalog?: RunnerStartOptions['createCatalog'] | undefined;
-  /** Replaces the reading of the file of a key of a model. */
-  readonly readModelKey?: typeof readProviderKey | undefined;
-  /** Replaces the checks of the outbound path. */
-  readonly probes?: EgressProbes | undefined;
-  /** Replaces the factory of the transport, such as with the double. */
-  readonly createTransport?:
-    ((options: HttpTransportOptions) => HttpTransport) | undefined;
-  /** Replaces `writeSync` of the stderr writer of the logs. */
-  readonly writeSync?: WriteSyncFn | undefined;
-  /** Replaces the time, for the day of the exceptions of the policy. */
-  readonly now?: (() => number) | undefined;
-}
-
-// How many lines of the policy are findings: they start like every
-// finding, after the indent.
-const policyFindingsOf = (lines: readonly string[]): number =>
-  lines.filter((line) => line.trimStart().startsWith(findingPrefix)).length;
 
 // The section of the providers: the summary of `config check`, which
 // routines use each, and the key of every model a routine that starts
@@ -136,26 +105,14 @@ const providersSection = (
   return { lines, findings };
 };
 
-/**
- * Runs `ecclium doctor`.
- *
- * @param options - Environment, options of Node.js, whether to show
- *   values, output, and replacements for tests.
- * @returns 0 without a finding that counts, 65 with one, 78 for an
- *   invalid configuration of the runner.
- * @throws {TypeError} Only for an internal error, which the command line
- *   turns into 70.
- * @example
- * ```ts
- * const code = await runDoctor({ environment, execArgv, showValues: false, output });
- * ```
- */
-export async function runDoctor(options: DoctorOptions): Promise<ExitCode> {
+// The check of the runner.
+async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
   const { output, showValues } = options;
+  const target = 'runner';
   const write = (lines: readonly string[]): void => {
     for (const line of lines) output.stdout(line);
   };
-  write([headingText]);
+  write([headingTexts[target]]);
   const loaded = (options.load ?? loadConfig)({
     environment: options.environment,
     transport: 'runner',
@@ -171,17 +128,17 @@ export async function runDoctor(options: DoctorOptions): Promise<ExitCode> {
         withoutEnding: true,
       }),
     );
-    write([configInvalidText]);
+    write([configInvalidTexts[target]]);
     return exitCodes.invalidConfig;
   }
   const { config } = loaded;
-  write([configValidText]);
+  write([configValidTexts[target]]);
   const warnings = loaded.report.warnings.filter((code) =>
     runnerStartWarnings.includes(code),
   );
   if (warnings.length > 0) {
     write([
-      warningsHeadingText,
+      warningsHeadingTexts[target],
       ...warnings.map((code) => `  - ${warningText(code)}`),
     ]);
   }
@@ -227,7 +184,25 @@ export async function runDoctor(options: DoctorOptions): Promise<ExitCode> {
 
   const policy = policyLines(config.policy);
   write(policy);
-  const policyFindings = policyFindingsOf(policy);
+  const policyFindings = countFindings(policy);
+  const result = (): string =>
+    resultText({ target, findings, policyFindings, policyCounted: false });
+  // The clock from the answers of the reads of the accounts (ADR 0080).
+  const now = options.now ?? (() => systemClock.now());
+  const clock = watchClock(now, options.createTransport);
+  // The clock, the age of the image and the result, at the end of each
+  // report.
+  const ending = (): readonly string[] => {
+    const lines: string[] = [];
+    for (const section of [
+      clockSection(clock.check(), showValues),
+      imageAgeSection(checkImageAge(now(), options.imageFiles)),
+    ]) {
+      lines.push(...section.lines);
+      findings += section.findings;
+    }
+    return [...lines, result()];
+  };
 
   if (!started.ok) {
     const { problem } = started;
@@ -251,11 +226,7 @@ export async function runDoctor(options: DoctorOptions): Promise<ExitCode> {
       case 'routine_unknown':
         break;
     }
-    write([
-      accountsSkippedText,
-      resultText(findings, policyFindings),
-      notCheckedText,
-    ]);
+    write([accountsSkippedText, ...ending()]);
     return exitCodes.dataError;
   }
 
@@ -266,8 +237,7 @@ export async function runDoctor(options: DoctorOptions): Promise<ExitCode> {
     write([`  ${findingPrefix}${refusedText(item)}`]);
   }
 
-  const now = options.now?.() ?? systemClock.now();
-  const day = new Date(now).toISOString().slice(0, 10);
+  const day = new Date(now()).toISOString().slice(0, 10);
   if (!isIsoDate(day) || config.stateDir === undefined) {
     throw new TypeError('The runner has no day or no folder of state.');
   }
@@ -284,7 +254,7 @@ export async function runDoctor(options: DoctorOptions): Promise<ExitCode> {
         refused,
         reading,
         day,
-        createTransport: options.createTransport,
+        createTransport: clock.createTransport,
       }),
     }),
   );
@@ -292,17 +262,34 @@ export async function runDoctor(options: DoctorOptions): Promise<ExitCode> {
     // The audit file or the folder of the counters could not be used; the
     // text is on stderr.
     findings += 1;
-    write([
-      `${findingPrefix}${accountsNoAuditText}`,
-      resultText(findings, policyFindings),
-      notCheckedText,
-    ]);
+    write([`${findingPrefix}${accountsNoAuditText}`, ...ending()]);
     return exitCodes.dataError;
   }
   const accounts = accountsSection(read.value);
   write(accounts.lines);
   findings += accounts.findings;
 
-  write([resultText(findings, policyFindings), notCheckedText]);
+  write(ending());
   return findings === 0 ? exitCodes.ok : exitCodes.dataError;
+}
+
+/**
+ * Runs `ecclium doctor` of the kind the options name.
+ *
+ * @param options - Environment, options of Node.js, the kind, whether to
+ *   show values, output, and replacements for tests.
+ * @returns 0 without a finding that counts, 65 with one, 78 for an
+ *   invalid configuration.
+ * @throws {TypeError} Only for an internal error, which the command line
+ *   turns into 70.
+ * @example
+ * ```ts
+ * const code = await runDoctor({ environment, execArgv, target: 'stdio', showValues: false, output });
+ * ```
+ */
+export function runDoctor(options: DoctorOptions): Promise<ExitCode> {
+  const { target } = options;
+  return target === 'runner'
+    ? runRunnerDoctor(options)
+    : runServerDoctor({ ...options, target });
 }

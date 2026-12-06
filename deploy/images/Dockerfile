@@ -8,17 +8,19 @@
 #
 # scripts/image/build.mts prepares the context in dist/image/: both
 # tarballs of dist/pack/, a package.json and a package-lock.json that it
-# generates, with zod as pnpm-lock.yaml names it. Nothing is published.
+# generates, with zod as pnpm-lock.yaml names it, and ecclium-image-date
+# with the day of the context. Nothing is published.
 
 # The build stage installs the tarballs with npm, as an operator would,
 # without running any script of a package.
 FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS build
 WORKDIR /out/app
-COPY package.json package-lock.json *.tgz ./
+COPY package.json package-lock.json ecclium-image-date *.tgz ./
 # The files belong to root and only root may write them; the process runs
 # as 65532 and can only read them. ecclium-image marks the official image:
 # only where this file of root stands may ECCLIUM_SECRET_FILE_CHECK relax
-# the check of the secret files (ADR 0038).
+# the check of the secret files (ADR 0038). From ecclium-image-date,
+# ecclium doctor tells the age of the image (ADR 0080).
 RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund --no-update-notifier \
  && rm ./*.tgz \
  && printf 'Official image of Ecclium MCP for ChurchTools (ADR 0038).\n' > ecclium-image \

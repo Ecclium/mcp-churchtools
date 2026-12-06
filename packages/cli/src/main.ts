@@ -45,7 +45,7 @@ import {
   type UsageProblem,
   usageProblemTexts,
 } from './output/index.js';
-import type { DoctorOptions } from './doctor/doctor.js';
+import type { DoctorOptions, DoctorTarget } from './doctor/options.js';
 import type { HealthOptions } from './health/health.js';
 import type { AdoptOptions } from './marker/adopt.js';
 import type { PolicyInitOptions } from './policy/init.js';
@@ -98,7 +98,7 @@ export interface RunOptions {
   /** Replacements for `doctor`, such as the checks and the double. */
   readonly doctor?: Omit<
     DoctorOptions,
-    'environment' | 'execArgv' | 'output' | 'showValues'
+    'environment' | 'execArgv' | 'output' | 'showValues' | 'target'
   >;
   /** Replacements for `token`, such as the clock and the file functions. */
   readonly token?: Pick<
@@ -141,8 +141,9 @@ const commands: readonly Command[] = Object.freeze(
     },
     // The list of targets for the template of Squid (ADR 0035).
     { words: ['init', 'egress'], options: [] },
-    // The checks of the runner, its outbound path and its accounts.
-    { words: ['doctor'], options: ['show-values'] },
+    // The checks of the server over stdio, with --http of the server over
+    // HTTP, with --runner of the runner and its outbound path (ADR 0080).
+    { words: ['doctor'], options: ['show-values', 'http', 'runner'] },
     // With --runner the configuration of the runner, for a write of a run
     // (ADR 0036).
     { words: ['undo'], options: ['overwrite', 'runner'], argument: true },
@@ -195,6 +196,7 @@ const options = Object.freeze({
   overwrite: Object.freeze({ type: 'boolean' }),
   confirm: Object.freeze({ type: 'string' }),
   runner: Object.freeze({ type: 'boolean' }),
+  http: Object.freeze({ type: 'boolean' }),
   due: Object.freeze({ type: 'boolean' }),
   preview: Object.freeze({ type: 'boolean' }),
   write: Object.freeze({ type: 'boolean' }),
@@ -253,7 +255,11 @@ type Call =
   | { readonly kind: 'serve' }
   | { readonly kind: 'health'; readonly target: HealthOptions['kind'] }
   | { readonly kind: 'egress' }
-  | { readonly kind: 'doctor'; readonly showValues: boolean }
+  | {
+      readonly kind: 'doctor';
+      readonly showValues: boolean;
+      readonly target: DoctorTarget;
+    }
   | {
       readonly kind: 'token';
       readonly action: TokenOptions['action'];
@@ -437,7 +443,20 @@ const readCall = (args: readonly string[]): Call => {
     case 'init egress':
       return { kind: 'egress' };
     case 'doctor':
-      return { kind: 'doctor', showValues: values['show-values'] === true };
+      // One kind of check, never two, as undo takes one write or one run.
+      if (values.http === true && values.runner === true) {
+        return { kind: 'wrong', problem: 'option' };
+      }
+      return {
+        kind: 'doctor',
+        showValues: values['show-values'] === true,
+        target:
+          values.runner === true
+            ? 'runner'
+            : values.http === true
+              ? 'http'
+              : 'stdio',
+      };
     case 'token create':
     case 'token rotate':
     case 'token revoke':
@@ -681,13 +700,14 @@ export function run(
         // Loaded only for this command: it builds the checks of the
         // outbound path and a pipeline per account.
         const out = output;
-        const showValues = call.showValues;
+        const { showValues, target } = call;
         return import('./doctor/doctor.js')
           .then(({ runDoctor }) =>
             runDoctor({
               ...runOptions.doctor,
               environment: taken,
               execArgv,
+              target,
               showValues,
               output: out,
             }),

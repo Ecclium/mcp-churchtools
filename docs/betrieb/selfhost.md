@@ -63,7 +63,7 @@ pnpm run product:pack
 pnpm run image:build -- --context-only
 ```
 
-`dist/image/` enthält danach die beiden Tarballs, `package.json`, `package-lock.json`, eine Kopie des Dockerfiles und `SHA256SUMS`. Der letzte Befehl nennt die Prüfsumme von `SHA256SUMS` selbst. Notieren Sie sie.
+`dist/image/` enthält danach die beiden Tarballs, `package.json`, `package-lock.json`, eine Kopie des Dockerfiles, die Datei `ecclium-image-date` mit dem Tag des Kontexts und `SHA256SUMS`. Der letzte Befehl nennt die Prüfsumme von `SHA256SUMS` selbst. Notieren Sie sie.
 
 Kopieren Sie `dist/image/` auf den Linux-Rechner als `image/` in den Ordner der Installation (Schritt 2) und vergleichen Sie dort:
 
@@ -186,6 +186,15 @@ docker compose ps
 
 Squid startet zuerst, der Runner erst, wenn Squid gesund ist. Nach kurzer Zeit zeigt `docker compose ps` Server, Runner und Squid als `healthy`; Caddy hat keinen Healthcheck und zeigt nur `running`. Ein Runner, der nicht gesund wird, nennt den Grund in `docker compose logs runner`; endet er mit 69, erreicht er ChurchTools nicht durch Squid, meist weil die Liste aus Schritt 6 fehlt.
 
+Dann prüfen Sie Server und Runner mit `doctor` ([Prüfen mit `ecclium doctor`](doctor.md)):
+
+```sh
+docker compose run --rm -T cli doctor --http
+docker compose run --rm -T runner-cli doctor --runner
+```
+
+Beide enden ohne Befund mit 0. `cli doctor --http` liest die Rechte des Kontos des Servers, vergleicht die Uhr mit ChurchTools und prüft die Bearer-Tokens, den Anmeldedienst und das Alter des Images. `runner-cli doctor --runner` prüft dazu den Weg durch Squid, die Anbieter, die Routinen und die Konten des Runners.
+
 Ohne das Profil `tls` startet Caddy nicht, und der Server ist nur unter `http://127.0.0.1:8765/mcp` auf diesem Rechner erreichbar, etwa für Claude Code auf demselben Rechner ([Claude Code](http.md#claude-code)). Ein anderer Reverse-Proxy als Caddy ist im Bundle nicht vorgesehen: Der Server glaubt `X-Forwarded-For` nur von der Adresse von Caddy, und hinter einem anderen Proxy zählen die Fehlversuche aller Clients zusammen.
 
 ## 8. Reverse-Proxy und TLS
@@ -217,10 +226,10 @@ docker compose run --rm -T cli audit verify
 docker compose run --rm -T runner-cli audit show --run <Lauf>
 docker compose run --rm -T runner-cli queue list --runner
 docker compose run --rm -T runner-cli run-once <Kennung>
-docker compose run --rm -T runner-cli doctor
+docker compose run --rm -T runner-cli doctor --runner
 ```
 
-Welche Befehle mit der Umgebung des Runners laufen, nennt [Befehle für Betreiber](runner.md#befehle-für-betreiber). Einen Kill-Switch legen Sie als Datei in `config/stop/` an, ohne root und ohne Neustart ([Anhalten](runner.md#anhalten)). `doctor` prüft in `runner-cli` auch den Weg durch Squid ([Doctor](doctor.md)).
+Welche Befehle mit der Umgebung des Runners laufen, nennt [Befehle für Betreiber](runner.md#befehle-für-betreiber). Einen Kill-Switch legen Sie als Datei in `config/stop/` an, ohne root und ohne Neustart ([Anhalten](runner.md#anhalten)). `doctor --runner` prüft in `runner-cli` auch den Weg durch Squid ([Prüfen mit `ecclium doctor`](doctor.md)).
 
 ## Aktualisieren
 
@@ -230,6 +239,8 @@ Bauen Sie den Kontext der Images neu (Schritt 1), ersetzen Sie `image/` durch di
 docker compose build
 docker compose --profile tls up --detach
 ```
+
+Ein neues Bauen aus demselben Kontext macht die Images nicht jünger, weil ihre Basis-Images per Digest fest sind. Ist der Kontext älter als 90 Tage, meldet `ecclium doctor` das Alter des Images als Befund; dann braucht es eine neuere Fassung von Ecclium.
 
 Kommt mit einer neuen Version eine neue `docker-compose.example.yml`, ein neues `Caddyfile.example` oder eine neue Vorlage für Squid, ersetzen Sie Ihre Kopie und vergleichen Ihre Einstellungen mit den neuen Beispielen. Der Runner beendet einen begonnenen Schreibvorgang, bevor er anhält, und hat dafür bis zu fünf Minuten.
 
@@ -260,3 +271,4 @@ Kann Ihr Rechner Dateien nicht dem Benutzer 65532 übergeben, etwa ein Ordner au
 6. Fehlversuche mit gefälschtem `X-Forwarded-For` zählen für die Adresse des Clients und enden mit 429, ein anderer Client bekommt weiter 401.
 7. Ein Lauf von Hand liest das Wiki, fragt das Modell und legt einen Entwurf ab, beides nur durch Squid.
 8. Das Audit des Servers übersteht `docker compose up --force-recreate`, und `audit verify` prüft danach eine Zeile mehr.
+9. `cli doctor --http` und `runner-cli doctor --runner` enden ohne Befund mit 0. Der Server liest die Rechte seines Kontos mit einer Zeile mehr im Audit, beide messen die Uhr am Stellvertreter von ChurchTools, das Token zeigt seinen letzten Gebrauch, und beide nennen das Alter des Images mit dem Tag aus `ecclium-image-date`. Dafür steht der Stellvertreter von ChurchTools auch im Netz `frontend`, wo der Server ChurchTools sonst im Internet erreicht.

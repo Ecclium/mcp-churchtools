@@ -33,9 +33,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { exitCodes } from '../exit-codes.js';
 import { run } from '../main.js';
 import { warningText } from '../messages/index.js';
+import { internalErrorText } from '../output/index.js';
 import { createRunnerCatalog } from '../runner/start.js';
 import { runDoctor } from './doctor.js';
 import type { EgressProbes } from './egress.js';
+import type { ImageFileSystem } from './image.js';
 import { secretFileCheckRelaxedText } from './texts.js';
 
 // `ecclium doctor` over real temporary folders, the loader of the runner,
@@ -48,6 +50,25 @@ const wikiRoutine = 'wochen-bericht';
 const draftRoutine = 'termin-entwurf';
 const json = { headers: { 'content-type': 'application/json' } };
 const day = Date.parse('2026-11-13T10:00:00Z');
+
+// The official image the test plays, built on the given day; no test
+// depends on the file system of the host.
+const imageOf = (built: string): ImageFileSystem => ({
+  lstatSync: () => ({ isFile: () => true, uid: 0, mode: 0o100444 }),
+  readFileSync: () => `${built}\n`,
+});
+const outsideImage: ImageFileSystem = {
+  lstatSync: () => {
+    throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+  },
+  readFileSync: () => {
+    throw new Error('not read outside the image');
+  },
+};
+// An answer of ChurchTools with its time, that of the clock of the test.
+const answer = {
+  headers: { ...json.headers, date: new Date(day).toUTCString() },
+};
 
 const template = [
   '### Termine {{period}}',
@@ -311,7 +332,7 @@ const setup = (options: SetupOptions = {}) => {
                 email: 'max.mustermann@example.org',
               },
             }),
-            responseOptions: json,
+            responseOptions: answer,
           };
         })
         .persist();
@@ -326,7 +347,7 @@ const setup = (options: SetupOptions = {}) => {
           return {
             statusCode: 200,
             data: JSON.stringify({ data: rights[alias] }),
-            responseOptions: json,
+            responseOptions: answer,
           };
         })
         .persist();
@@ -376,6 +397,7 @@ const setup = (options: SetupOptions = {}) => {
       readonly showValues?: boolean;
       readonly probes?: EgressProbes;
       readonly load?: typeof loadConfig;
+      readonly imageFiles?: ImageFileSystem;
     } = {},
   ) => {
     const stdout: string[] = [];
@@ -385,6 +407,7 @@ const setup = (options: SetupOptions = {}) => {
     const code = await runDoctor({
       environment,
       execArgv: [],
+      target: 'runner',
       showValues: call.showValues ?? false,
       output: {
         stdout: (line) => stdout.push(line) > 0,
@@ -398,6 +421,7 @@ const setup = (options: SetupOptions = {}) => {
         return length;
       },
       now: () => day,
+      imageFiles: call.imageFiles ?? imageOf('2026-11-03'),
     });
     assertNoCanary(
       [stdout, stderr, logs],
@@ -513,12 +537,11 @@ describe('ecclium doctor', () => {
         'Befund: Der interaktive Teil hat keine Einträge.',
       ) as string,
     ]);
-    expect(stdout.at(-2)).toBe(
-      'Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
-    );
-    expect(stdout.at(-1)).toBe(
-      'Nicht geprüft in dieser Fassung: die Uhrzeit, der Ablauf der Tokens, das Alter des Images und die Rechte des Kontos des Servers. Sie kommen mit einer späteren Fassung von ‹ecclium doctor›.',
-    );
+    expect(stdout.slice(-3)).toEqual([
+      'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
+      'Alter des Images: 10 Tage, Kontext vom 03.11.2026.',
+      'Ergebnis: kein Befund zum Runner. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    ]);
     // ct_whoami with each account, each with its line in the audit, in the
     // mode operator, and no other request.
     expect(requests).toEqual([
@@ -568,7 +591,7 @@ describe('ecclium doctor', () => {
       `    Die Ausnahme ‹acceptRightsDrift› der Routine ‹${wikiRoutine}› gilt bis 19.11.2026: Ihre Läufe schreiben trotz zu weiter Rechte.`,
     );
     expect(stdout).toContain(
-      'Ergebnis: 1 Befund zu Weg, Anbietern, Routinen und Konten. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+      'Ergebnis: 1 Befund zum Runner. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     );
     // IDs of categories never show.
     expect(stdout.join('\n')).not.toMatch(/\b8\b/u);
@@ -810,9 +833,32 @@ describe('ecclium doctor', () => {
     expect(stdout).toContain(
       'Konten des Runners: nicht geprüft, weil die Routinen nicht laden.',
     );
+    expect(stdout).toContain(
+      'Uhr: nicht geprüft, weil keine Antwort von ChurchTools vorliegt.',
+    );
+    expect(stdout).toContain(
+      'Alter des Images: 10 Tage, Kontext vom 03.11.2026.',
+    );
     expect(
       findings(stdout).filter((line) => line.startsWith('Befund: ')),
     ).toHaveLength(1);
+  });
+
+  it('counts an image older than 90 days as a finding, and checks no age outside the image', async () => {
+    const { doctor } = setup();
+    const old = await doctor({ imageFiles: imageOf('2026-08-14') });
+    expect(old.code).toBe(exitCodes.dataError);
+    expect(findings(old.stdout)).toContain(
+      'Befund: Das Image ist älter als 90 Tage: 91 Tage, Kontext vom 14.08.2026. Seine Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung.',
+    );
+    expect(old.stdout.at(-1)).toBe(
+      'Ergebnis: 1 Befund zum Runner. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    );
+    const outside = await doctor({ imageFiles: outsideImage });
+    expect(outside.code).toBe(exitCodes.ok);
+    expect(outside.stdout.at(-2)).toBe(
+      'Alter des Images: nicht geprüft, weil ‹ecclium doctor› nicht im offiziellen Image läuft.',
+    );
   });
 
   it('checks no account when the audit file cannot be opened', async () => {
@@ -842,17 +888,17 @@ describe('ecclium doctor', () => {
     expect(calls).toEqual([]);
     expect(requests).toEqual([]);
     expect(stdout.at(-1)).toBe(
-      'Mit dieser Konfiguration startet der Runner nicht, darum prüft ‹ecclium doctor› nichts weiter und fragt nichts an. Beheben Sie die Probleme und rufen Sie ‹ecclium doctor› erneut auf.',
+      'Mit dieser Konfiguration startet der Runner nicht, darum prüft ‹ecclium doctor --runner› nichts weiter und fragt nichts an. Beheben Sie die Probleme und rufen Sie ‹ecclium doctor --runner› erneut auf.',
     );
   });
 
-  it('runs from the command line, with --show-values and no other option', async () => {
+  it('runs from the command line with --runner and --show-values, never with --http as well', async () => {
     const { environment, probesOf, createTransport } = setup();
     const { probes } = probesOf();
     const stdout: string[] = [];
     const decoder = new TextDecoder();
     const code = await run(
-      ['doctor', '--show-values'],
+      ['doctor', '--runner', '--show-values'],
       { ...environment },
       [],
       {
@@ -864,17 +910,54 @@ describe('ecclium doctor', () => {
           }
           return length;
         },
-        doctor: { probes, load: loadConfig, createTransport, now: () => day },
+        doctor: {
+          probes,
+          load: loadConfig,
+          createTransport,
+          now: () => day,
+          imageFiles: outsideImage,
+        },
       },
     );
     expect(code).toBe(exitCodes.ok);
     expect(stdout.join('')).toContain(exampleHost);
     expect(
-      run(['doctor', '--runner'], { ...environment }, [], {
+      run(['doctor', '--http', '--runner'], { ...environment }, [], {
+        writeSync: (_fd, _buffer, _offset, length) => length,
+      }),
+    ).toBe(exitCodes.usage);
+    expect(
+      run(['doctor', '--server'], { ...environment }, [], {
         writeSync: (_fd, _buffer, _offset, length) => length,
       }),
     ).toBe(exitCodes.usage);
   });
+
+  it.each([[[]], [['--http']], [['--runner']]])(
+    'turns a failure of the kind %j into the internal error',
+    async (kind) => {
+      const { environment } = setup();
+      const stderr: string[] = [];
+      const decoder = new TextDecoder();
+      const code = await run(['doctor', ...kind], { ...environment }, [], {
+        writeSync: (fd, buffer, offset, length) => {
+          if (fd === 2) {
+            stderr.push(
+              decoder.decode(buffer.subarray(offset, offset + length)),
+            );
+          }
+          return length;
+        },
+        doctor: {
+          load: () => {
+            throw new TypeError('A loader that fails.');
+          },
+        },
+      });
+      expect(code).toBe(exitCodes.internal);
+      expect(stderr.join('')).toBe(`${internalErrorText}\n`);
+    },
+  );
 });
 
 const warningsHeading = 'Beim Start meldet der Runner:';

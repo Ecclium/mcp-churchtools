@@ -6,9 +6,11 @@ import type { ClientAnswer } from '../../scripts/selfhost/client.mts';
 import {
   auditLinesOf,
   bindingsOf,
+  type DoctorSeen,
   judgeAudit,
   judgeBuiltImage,
   judgeContext,
+  judgeDoctor,
   judgeForgedFlood,
   judgePorts,
   judgeProxyAnswers,
@@ -442,5 +444,194 @@ describe('the runner', () => {
     ],
   ])('reports %s', (_case, change, message) => {
     expect(judgeRunner({ ...good, ...change }).join(' ')).toContain(message);
+  });
+});
+
+describe('ecclium doctor', () => {
+  const server = [
+    'Prüfung des Servers über HTTP',
+    'Konto des Servers, Rechte gelesen mit ‹ct_whoami› mit dem Token des Servers und vermerkt im Audit:',
+    '  Rechte: keine, die seine Tools nicht brauchen.',
+    'Bearer-Tokens aus der Datei von ‹ECCLIUM_HTTP_TOKENS_FILE›, je Name:',
+    '  Token ‹selfhost-check›: kein Befund (gilt bis und mit 04.06.2027, zuletzt benutzt am 06.12.2026).',
+    'Anmeldedienst: keiner, weil ‹ECCLIUM_OAUTH_ISSUER› nicht gesetzt ist. Clients melden sich nur mit Bearer-Tokens an.',
+    'Uhr: Die lokale Uhr stimmt mit der Uhr von ChurchTools überein, auf etwa 1 Sekunde genau.',
+    'Alter des Images: 0 Tage, Kontext vom 06.12.2026.',
+    'Ergebnis: kein Befund zum Server.',
+  ];
+  const runner = [
+    'Prüfung des Runners',
+    'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
+    'Alter des Images: 1 Tag, Kontext vom 06.12.2026.',
+    'Ergebnis: kein Befund zum Runner. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+  ];
+  const good: DoctorSeen = {
+    server: { status: 0, stdout: `${server.join('\n')}\n` },
+    runner: { status: 0, stdout: `${runner.join('\n')}\n` },
+    imageDay: '2026-12-06',
+    tokenName: 'selfhost-check',
+    auditBefore: 7,
+    auditAfter: 8,
+  };
+  const without = (lines: readonly string[], start: string): string =>
+    lines.filter((line) => !line.startsWith(start)).join('\n');
+  const replaced = (
+    lines: readonly string[],
+    start: string,
+    line: string,
+  ): string =>
+    lines.map((item) => (item.startsWith(start) ? line : item)).join('\n');
+
+  it('accepts both reports without a finding and one more line of audit', () => {
+    expect(judgeDoctor(good)).toEqual([]);
+    // A clock a few seconds off is no finding either.
+    expect(
+      judgeDoctor({
+        ...good,
+        server: {
+          status: 0,
+          stdout: replaced(
+            server,
+            'Uhr:',
+            'Uhr: Die lokale Uhr geht gegenüber ChurchTools etwa 3 Sekunden vor, auf etwa 1 Sekunde genau.',
+          ),
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  it('reports a server that ends with 65 and every line it misses', () => {
+    expect(
+      judgeDoctor({
+        ...good,
+        server: {
+          status: 65,
+          stdout: replaced(
+            server,
+            '  Rechte:',
+            '  Befund: Rechte, die seine Tools nicht brauchen: Wiki ‹view›.',
+          ),
+        },
+      }),
+    ).toEqual([
+      'cli doctor --http endete mit 65 statt 0: Befund: Rechte, die seine Tools nicht brauchen: Wiki ‹view›.',
+      'Der Bericht von cli doctor --http nennt nicht die Rechte des Kontos des Servers ohne Befund.',
+    ]);
+  });
+
+  it.each<[string, Partial<DoctorSeen>, string]>([
+    [
+      'a runner that ends with 65',
+      {
+        runner: {
+          status: 65,
+          stdout: replaced(
+            runner,
+            'Uhr:',
+            'Befund: Die lokale Uhr weicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
+          ),
+        },
+      },
+      'runner-cli doctor --runner endete mit 65 statt 0: Befund: Die lokale Uhr weicht mehr als 60 Sekunden',
+    ],
+    [
+      'a server that was stopped',
+      { server: { status: null, stdout: '' } },
+      'cli doctor --http endete mit null statt 0.',
+    ],
+    [
+      'a runner without its clock',
+      { runner: { status: 0, stdout: without(runner, 'Uhr:') } },
+      'Der Bericht von runner-cli doctor --runner nennt nicht die gemessene Uhr',
+    ],
+    [
+      'a runner without the age of the image',
+      { runner: { status: 0, stdout: without(runner, 'Alter des Images') } },
+      'Der Bericht von runner-cli doctor --runner nennt nicht das Alter des Images',
+    ],
+    [
+      'a server report that does not end with its result',
+      { server: { status: 0, stdout: without(server, 'Ergebnis') } },
+      'cli doctor --http endet mit «Alter des Images: 0 Tage, Kontext vom 06.12.2026.» statt ohne Befund.',
+    ],
+    [
+      'two more lines in the audit',
+      { auditAfter: 9 },
+      'vor doctor 7 und danach 9 Zeilen, erwartet ist eine mehr',
+    ],
+    [
+      'an image without its day',
+      {
+        runner: {
+          status: 0,
+          stdout: replaced(
+            runner,
+            'Alter des Images',
+            'Alter des Images: nicht geprüft, weil die Datei mit dem Tag des Images fehlt, nicht dem Benutzer root gehört, von anderen beschrieben werden darf oder keinen Tag enthält.',
+          ),
+        },
+      },
+      'runner-cli doctor --runner nennt nicht das Alter des Images mit dem Tag 2026-12-06',
+    ],
+    [
+      'an image of another day',
+      { imageDay: '2026-12-05' },
+      'cli doctor --http nennt nicht das Alter des Images mit dem Tag 2026-12-05',
+    ],
+    [
+      'a clock that was not measured',
+      {
+        server: {
+          status: 0,
+          stdout: replaced(
+            server,
+            'Uhr:',
+            'Uhr: nicht geprüft, weil keine Antwort von ChurchTools vorliegt.',
+          ),
+        },
+      },
+      'nennt nicht die gemessene Uhr',
+    ],
+    [
+      'a token without its last use',
+      {
+        server: {
+          status: 0,
+          stdout: replaced(
+            server,
+            '  Token',
+            '  Token ‹selfhost-check›: kein Befund (gilt bis und mit 04.06.2027, nie benutzt, erstellt am 06.12.2026).',
+          ),
+        },
+      },
+      'das Token ‹selfhost-check› ohne Befund und mit seinem letzten Gebrauch',
+    ],
+    [
+      'a report without the sign-in service',
+      { server: { status: 0, stdout: without(server, 'Anmeldedienst') } },
+      'nennt nicht den Anmeldedienst',
+    ],
+    [
+      'a report that does not end with its result',
+      {
+        runner: {
+          status: 0,
+          stdout: without(runner, 'Ergebnis'),
+        },
+      },
+      'runner-cli doctor --runner endet mit «Alter des Images: 1 Tag, Kontext vom 06.12.2026.» statt ohne Befund.',
+    ],
+    [
+      'no line in the audit',
+      { auditAfter: 7 },
+      'vor doctor 7 und danach 7 Zeilen, erwartet ist eine mehr',
+    ],
+    [
+      'an audit that did not verify',
+      { auditBefore: undefined },
+      'vor doctor undefined',
+    ],
+  ])('reports %s', (_case, change, message) => {
+    expect(judgeDoctor({ ...good, ...change }).join(' ')).toContain(message);
   });
 });

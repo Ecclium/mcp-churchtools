@@ -450,3 +450,127 @@ export function judgeRunner(seen: RunnerSeen): string[] {
   }
   return found;
 }
+
+/** The exit code and the report of one call of `ecclium doctor`. */
+export interface DoctorReport {
+  readonly status: number | null;
+  readonly stdout: string;
+}
+
+/** What the check saw of `ecclium doctor` for the server and the runner. */
+export interface DoctorSeen {
+  /** `doctor --http --show-values` in the service cli. */
+  readonly server: DoctorReport;
+  /** `doctor --runner` in the service runner-cli. */
+  readonly runner: DoctorReport;
+  /** The day in the file ecclium-image-date of the context. */
+  readonly imageDay: string;
+  /** The name of the bearer token the check made and used. */
+  readonly tokenName: string;
+  /** The lines of the audit of the server before and after doctor. */
+  readonly auditBefore: number | undefined;
+  readonly auditAfter: number | undefined;
+}
+
+const escaped = (text: string): string =>
+  text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+
+// The lines a report must hold, each as a pattern and what it proves.
+const expectedLines = (
+  seen: DoctorSeen,
+): Readonly<Record<'server' | 'runner', readonly [RegExp, string][]>> => {
+  const [year = '', month = '', day = ''] = seen.imageDay.split('-');
+  const image: [RegExp, string] = [
+    new RegExp(
+      `^Alter des Images: (?:1 Tag|\\d+ Tage), Kontext vom ${day}\\.${month}\\.${year}\\.$`,
+      'u',
+    ),
+    `das Alter des Images mit dem Tag ${seen.imageDay} des Kontexts`,
+  ];
+  return {
+    server: [
+      [
+        /^ {2}Rechte: keine, die seine Tools nicht brauchen\.$/u,
+        'die Rechte des Kontos des Servers ohne Befund',
+      ],
+      [
+        /^Uhr: Die lokale Uhr (?:stimmt|geht) /u,
+        'die gemessene Uhr gegenüber ChurchTools',
+      ],
+      [
+        new RegExp(
+          `^ {2}Token ‹${escaped(seen.tokenName)}›: kein Befund \\(gilt bis und mit \\d{2}\\.\\d{2}\\.\\d{4}, zuletzt benutzt am \\d{2}\\.\\d{2}\\.\\d{4}\\)\\.$`,
+          'u',
+        ),
+        `das Token ‹${seen.tokenName}› ohne Befund und mit seinem letzten Gebrauch`,
+      ],
+      [
+        /^Anmeldedienst: keiner, weil ‹ECCLIUM_OAUTH_ISSUER› nicht gesetzt ist\./u,
+        'den Anmeldedienst, den das Bundle nicht setzt',
+      ],
+      image,
+    ],
+    runner: [
+      [
+        /^Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab\.$/u,
+        'die gemessene Uhr gegenüber ChurchTools',
+      ],
+      image,
+    ],
+  };
+};
+
+const resultLines = {
+  server: /^Ergebnis: kein Befund zum Server\./u,
+  runner: /^Ergebnis: kein Befund zum Runner\./u,
+} as const;
+
+const commands = {
+  server: 'cli doctor --http',
+  runner: 'runner-cli doctor --runner',
+} as const;
+
+/**
+ * Judges `ecclium doctor` in the bundle: for the server over HTTP and for
+ * the runner, each ends with 0 and no finding, and each report holds the
+ * lines that only a check in the real image can prove. The age of the
+ * image is one of them: a missing or untrusted file of the day is «nicht
+ * geprüft» and never moves the exit code. The read of the rights of the
+ * server leaves one line in its audit.
+ *
+ * @param seen - What the check saw.
+ * @returns One line per problem.
+ */
+export function judgeDoctor(seen: DoctorSeen): string[] {
+  const found: string[] = [];
+  const expected = expectedLines(seen);
+  for (const role of ['server', 'runner'] as const) {
+    const report = seen[role];
+    const lines = report.stdout.split('\n').filter((line) => line !== '');
+    if (report.status !== 0) {
+      const findings = lines.filter((line) => line.includes('Befund:'));
+      found.push(
+        `${commands[role]} endete mit ${String(report.status)} statt 0${findings.length > 0 ? `: ${findings.map((line) => line.trim()).join(' | ')}` : '.'}`,
+      );
+    }
+    for (const [pattern, what] of expected[role]) {
+      if (!lines.some((line) => pattern.test(line))) {
+        found.push(`Der Bericht von ${commands[role]} nennt nicht ${what}.`);
+      }
+    }
+    if (!resultLines[role].test(lines.at(-1) ?? '')) {
+      found.push(
+        `Der Bericht von ${commands[role]} endet mit «${lines.at(-1) ?? ''}» statt ohne Befund.`,
+      );
+    }
+  }
+  if (
+    seen.auditBefore === undefined ||
+    seen.auditAfter !== seen.auditBefore + 1
+  ) {
+    found.push(
+      `Das Audit des Servers hat vor doctor ${String(seen.auditBefore)} und danach ${String(seen.auditAfter)} Zeilen, erwartet ist eine mehr.`,
+    );
+  }
+  return found;
+}

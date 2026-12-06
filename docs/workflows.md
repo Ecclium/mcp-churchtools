@@ -95,7 +95,7 @@ Dafür gibt es ein Korpus von 19 Angriffen auf Deutsch und Englisch und einen St
 
 ## Was Sie selbst tun
 
-- **Enge Konten:** Geben Sie jedem Konto des Runners nur die Rechte seiner Routinen ([Mitgelieferte Routinen](../routines/README.md)). Hat ein Konto mehr, schreibt ein Lauf nicht ins Wiki, sondern legt seinen Abschnitt in die Freigabe-Warteschlange. Einen Entwurf als Datei hält das nicht auf. `ecclium doctor` zeigt zu weite und fehlende Rechte ([Prüfen mit `ecclium doctor`](betrieb/doctor.md)).
+- **Enge Konten:** Geben Sie jedem Konto des Runners nur die Rechte seiner Routinen ([Mitgelieferte Routinen](../routines/README.md)). Hat ein Konto mehr, schreibt ein Lauf nicht ins Wiki, sondern legt seinen Abschnitt in die Freigabe-Warteschlange. Einen Entwurf als Datei hält das nicht auf. `ecclium doctor --runner` zeigt zu weite und fehlende Rechte ([Prüfen mit `ecclium doctor`](betrieb/doctor.md)).
 - **Leserkreis:** Ein Bericht nennt Personen mit ihrem Namen. Wählen Sie für ihn eine Kategorie des Wikis, die nur die Personen sehen, die diese Daten in ChurchTools ohnehin sehen.
 - **Erst die Vorschau:** `ecclium run-once <Routine> --preview` zeigt den Abschnitt, ohne zu schreiben. Schalten Sie das Schreiben für eine Routine erst danach ein ([Runner einrichten](betrieb/runner-einrichten.md)).
 - **Grenze im Netz:** Betreiben Sie den Runner hinter dem Proxy, nicht mit `ECCLIUM_EGRESS=off` ([Grenze im Netz mit Squid](betrieb/egress.md)).
