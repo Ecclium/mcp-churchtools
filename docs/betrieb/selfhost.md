@@ -13,7 +13,7 @@ Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Herstel
 
 ## Was Sie brauchen
 
-- Einen Linux-Rechner mit Docker Engine und dem Plugin Docker Compose v2, mit lokalem Dateisystem, ohne Netzlaufwerk.
+- Einen Linux-Rechner mit Docker Engine und dem Plugin Docker Compose v2, mit lokalem Dateisystem, ohne Netzlaufwerk. Für `init` braucht es Compose ab Version 2.35: Ältere Versionen starten `init` nicht, solange `server.env` und `runner.env` fehlen.
 - Einen Rechner mit dem Repository, Node.js, pnpm und Docker, um die Images zu bauen, wie unter [Container-Images](container.md#bauen). Das darf derselbe sein.
 - In ChurchTools zwei Dienstkonten, eines für den Server und eines für den Runner, mit Token ([Dienstkonto](dienstkonto.md)). Runner und Server teilen kein Token.
 - Für eine Routine mit Modell einen Anbieter und einen Schlüssel dafür ([Anbieter](../providers.md)).
