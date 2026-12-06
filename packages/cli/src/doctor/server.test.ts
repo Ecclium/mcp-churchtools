@@ -484,6 +484,41 @@ describe('ecclium doctor for a server', () => {
     ).toEqual([]);
   });
 
+  it('counts the empty interactive part only when the server writes', async () => {
+    const counted =
+      '  Der Befund zum leeren interaktiven Teil zählt für den Exit-Code, weil der Server schreibt. Liest er nur, mit ‹ECCLIUM_READ_ONLY›, zählt er nicht.';
+    const empty =
+      '  Befund: Der interaktive Teil hat keine Einträge. Bestätigte Schreibvorgänge dürfen dann auf jedes Ziel, das das Dienstkonto schreiben darf, ausser bei Gruppen und Diensten. Empfohlen sind Einträge für die Ziele, auf die Ecclium schreiben soll.';
+    const writing = { readOnly: false, toolsets: ['wiki'] } as const;
+    const open = setup({
+      writing: { categories: [] },
+      rights: rightsOf(writing, [1, 2]),
+    });
+    const written = await open.doctor();
+    expect(written.code).toBe(exitCodes.dataError);
+    expect(findings(written.stdout)).toEqual([empty.trimStart()]);
+    expect(written.stdout[written.stdout.indexOf(empty) + 1]).toBe(counted);
+    expect(written.stdout.at(-1)).toBe('Ergebnis: 1 Befund zum Server.');
+    // With a target, nothing of the policy counts.
+    const limited = setup({
+      writing: { categories: [1, 2] },
+      rights: rightsOf(writing, [1, 2]),
+    });
+    const fine = await limited.doctor();
+    expect(fine.code).toBe(exitCodes.ok);
+    expect(fine.stdout).not.toContain(counted);
+    expect(fine.stdout.at(-1)).toBe('Ergebnis: kein Befund zum Server.');
+    // A server that only reads never writes: the line stays and does not
+    // count.
+    const read = await setup().doctor();
+    expect(read.code).toBe(exitCodes.ok);
+    expect(read.stdout).toContain(empty);
+    expect(read.stdout).not.toContain(counted);
+    expect(read.stdout.at(-1)).toBe(
+      'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    );
+  });
+
   it('reports a clock off by more than 60 seconds against the header Date of ChurchTools', async () => {
     const consequences =
       ' Zeitstempel im Audit und in den Logs stimmen dann nicht, und was von der Zeit abhängt, etwa Anmeldungen über OAuth oder die Zeitpläne des Runners, kann scheitern oder zur falschen Zeit laufen. Lassen Sie die Uhr über NTP stellen; in einem Container gilt die Uhr des Hosts.';

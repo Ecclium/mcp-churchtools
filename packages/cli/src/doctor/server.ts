@@ -5,7 +5,10 @@
  * relies on. The report fits into a public issue as it is.
  *
  * The findings of the policy show as `ecclium config check` shows them
- * and do not count for the exit code, because they are often meant.
+ * and do not count for the exit code, because they are often meant. One
+ * does: an empty interactive part of a server that writes, which lets a
+ * confirmed write reach every target the account may write to (ADR 0032).
+ * A server that only reads never writes, so there it does not count.
  *
  * It reads the rights of the account of the server with `ct_whoami`, which
  * leaves a line in the audit, and times the answers for the clock. Without
@@ -34,6 +37,7 @@ import {
   headingTexts,
   httpNotCheckedText,
   imageAgeSection,
+  interactiveCountedText,
   resultText,
   runnerHintText,
   secretFileCheckRelaxedText,
@@ -119,7 +123,14 @@ export async function runServerDoctor(
 
   const policy = policyLines(config.policy);
   write(policy);
-  const policyFindings = countFindings(policy);
+  let policyFindings = countFindings(policy);
+  const openWrites =
+    !config.readOnly && config.policy.interactive.targets.length === 0;
+  if (openWrites) {
+    findings += 1;
+    policyFindings -= 1;
+    write([interactiveCountedText]);
+  }
 
   // The clock from the answers of the reads below (ADR 0080).
   const now = options.now ?? (() => systemClock.now());
@@ -163,7 +174,12 @@ export async function runServerDoctor(
   }
 
   write([
-    resultText({ target, findings, policyFindings, policyCounted: false }),
+    resultText({
+      target,
+      findings,
+      policyFindings,
+      policyCounted: openWrites,
+    }),
     ...(target === 'http' ? [httpNotCheckedText] : []),
   ]);
   return findings === 0 ? exitCodes.ok : exitCodes.dataError;
