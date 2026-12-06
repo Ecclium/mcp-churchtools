@@ -58,7 +58,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install actionlint, shellcheck and zizmor
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.2
           cache: false
@@ -90,7 +90,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install gitleaks
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.2
           cache: false
@@ -176,7 +176,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Node.js, pnpm and the tools
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.2
           cache: false
@@ -210,7 +210,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Node.js, pnpm and the tools
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.2
           cache: false
@@ -242,7 +242,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Node.js, pnpm and the tools
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.2
           cache: false
@@ -277,7 +277,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Node.js, pnpm and the tools
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.2
           cache: false
@@ -311,7 +311,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Node.js, pnpm and the tools
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.2
           cache: false
@@ -347,7 +347,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Node.js and pnpm
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.2
           cache: false
@@ -390,7 +390,7 @@ jobs:
       - name: Install Node.js, pnpm, gitleaks and Grype
         # gitleaks scans the tarballs while they are packed, Grype the
         # images once they passed the smoke test.
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.2
           cache: false
@@ -430,7 +430,7 @@ jobs:
       - name: Install Node.js, pnpm, gitleaks and Grype
         # gitleaks scans the tarballs while they are packed, Grype the
         # images once they passed the smoke test.
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.2
           cache: false
@@ -502,7 +502,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install Node.js
-        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.2
           cache: false
