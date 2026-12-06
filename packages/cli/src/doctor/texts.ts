@@ -160,10 +160,7 @@ export interface ResultCount {
  */
 export function resultText(count: ResultCount): string {
   const { target, findings, policyFindings, policyCounted } = count;
-  const about =
-    target === 'runner'
-      ? 'zu Weg, Anbietern, Routinen und Konten'
-      : 'zum Server';
+  const about = target === 'runner' ? 'zum Runner' : 'zum Server';
   const counted =
     findings === 0
       ? `Ergebnis: kein Befund ${about}.`
@@ -642,8 +639,8 @@ export function clockSection(check: ClockCheck, showValues: boolean): Section {
 }
 
 /**
- * The line of the age of the image. The day of the build is no secret and
- * shows also without `--show-values`.
+ * The line of the age of the image. The day of the context of the build
+ * is no secret and shows also without `--show-values`.
  *
  * @param check - How the age of the image came out.
  * @returns The line and whether it is a finding.
@@ -664,7 +661,7 @@ export function imageAgeSection(check: ImageAgeCheck): Section {
     case 'unreadable':
       return {
         lines: [
-          'Alter des Images: nicht geprüft, weil die Datei mit dem Tag des Images fehlt, nicht dem Benutzer root gehört oder keinen Tag enthält.',
+          'Alter des Images: nicht geprüft, weil die Datei mit dem Tag des Images fehlt, nicht dem Benutzer root gehört, von anderen beschrieben werden darf oder keinen Tag enthält.',
         ],
         findings: 0,
       };
@@ -678,7 +675,7 @@ export function imageAgeSection(check: ImageAgeCheck): Section {
     case 'dated':
       break;
   }
-  const age = `${plural(check.days, 'Tag', 'Tage')}, gebaut am ${dayText(check.day)}`;
+  const age = `${plural(check.days, 'Tag', 'Tage')}, Kontext vom ${dayText(check.day)}`;
   if (check.days <= maxImageAgeDays) {
     return { lines: [`Alter des Images: ${age}.`], findings: 0 };
   }

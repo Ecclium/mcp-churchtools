@@ -456,14 +456,14 @@ describe('ecclium doctor', () => {
     '  Token ‹selfhost-check›: kein Befund (gilt bis und mit 04.06.2027, zuletzt benutzt am 06.12.2026).',
     'Anmeldedienst: keiner, weil ‹ECCLIUM_OAUTH_ISSUER› nicht gesetzt ist. Clients melden sich nur mit Bearer-Tokens an.',
     'Uhr: Die lokale Uhr stimmt mit der Uhr von ChurchTools überein, auf etwa 1 Sekunde genau.',
-    'Alter des Images: 0 Tage, gebaut am 06.12.2026.',
+    'Alter des Images: 0 Tage, Kontext vom 06.12.2026.',
     'Ergebnis: kein Befund zum Server.',
   ];
   const runner = [
     'Prüfung des Runners',
     'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
-    'Alter des Images: 1 Tag, gebaut am 06.12.2026.',
-    'Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    'Alter des Images: 1 Tag, Kontext vom 06.12.2026.',
+    'Ergebnis: kein Befund zum Runner. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
   ];
   const good: DoctorSeen = {
     server: { status: 0, stdout: `${server.join('\n')}\n` },
@@ -509,7 +509,7 @@ describe('ecclium doctor', () => {
           stdout: replaced(
             runner,
             'Alter des Images',
-            'Alter des Images: nicht geprüft, weil die Datei mit dem Tag des Images fehlt, nicht dem Benutzer root gehört oder keinen Tag enthält.',
+            'Alter des Images: nicht geprüft, weil die Datei mit dem Tag des Images fehlt, nicht dem Benutzer root gehört, von anderen beschrieben werden darf oder keinen Tag enthält.',
           ),
         },
       },
@@ -561,7 +561,7 @@ describe('ecclium doctor', () => {
           stdout: without(runner, 'Ergebnis'),
         },
       },
-      'runner-cli doctor --runner endet mit «Alter des Images: 1 Tag, gebaut am 06.12.2026.» statt ohne Befund.',
+      'runner-cli doctor --runner endet mit «Alter des Images: 1 Tag, Kontext vom 06.12.2026.» statt ohne Befund.',
     ],
     [
       'no line in the audit',

@@ -482,7 +482,7 @@ const expectedLines = (
   const [year = '', month = '', day = ''] = seen.imageDay.split('-');
   const image: [RegExp, string] = [
     new RegExp(
-      `^Alter des Images: (?:1 Tag|\\d+ Tage), gebaut am ${day}\\.${month}\\.${year}\\.$`,
+      `^Alter des Images: (?:1 Tag|\\d+ Tage), Kontext vom ${day}\\.${month}\\.${year}\\.$`,
       'u',
     ),
     `das Alter des Images mit dem Tag ${seen.imageDay} des Kontexts`,
@@ -522,7 +522,7 @@ const expectedLines = (
 
 const resultLines = {
   server: /^Ergebnis: kein Befund zum Server\./u,
-  runner: /^Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten\./u,
+  runner: /^Ergebnis: kein Befund zum Runner\./u,
 } as const;
 
 const commands = {

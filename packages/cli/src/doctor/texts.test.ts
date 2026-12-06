@@ -184,10 +184,10 @@ describe('the texts of ecclium doctor', () => {
     );
     const count = { findings: 0, policyFindings: 0, policyCounted: false };
     expect(resultText({ ...count, target: 'runner', findings: 1 })).toBe(
-      'Ergebnis: 1 Befund zu Weg, Anbietern, Routinen und Konten.',
+      'Ergebnis: 1 Befund zum Runner.',
     );
     expect(resultText({ ...count, target: 'runner' })).toBe(
-      'Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten.',
+      'Ergebnis: kein Befund zum Runner.',
     );
     expect(resultText({ ...count, target: 'http', findings: 2 })).toBe(
       'Ergebnis: 2 Befunde zum Server.',

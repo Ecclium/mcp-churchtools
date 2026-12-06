@@ -426,7 +426,7 @@ describe('ecclium doctor for a server', () => {
     expect(stdio.code).toBe(exitCodes.ok);
     expect(stdio.stdout.slice(-3)).toEqual([
       'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
-      'Alter des Images: 10 Tage, gebaut am 26.11.2026.',
+      'Alter des Images: 10 Tage, Kontext vom 26.11.2026.',
       'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     ]);
     const http = await doctor({ target: 'http' });
@@ -434,7 +434,7 @@ describe('ecclium doctor for a server', () => {
       '  Token 1: kein Befund.',
       'Anmeldedienst: keiner, weil ‹ECCLIUM_OAUTH_ISSUER› nicht gesetzt ist. Clients melden sich nur mit Bearer-Tokens an.',
       'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
-      'Alter des Images: 10 Tage, gebaut am 26.11.2026.',
+      'Alter des Images: 10 Tage, Kontext vom 26.11.2026.',
       'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     ]);
   });
@@ -444,7 +444,7 @@ describe('ecclium doctor for a server', () => {
     const old = await doctor({ imageFiles: imageOf('2026-09-06') });
     expect(old.code).toBe(exitCodes.dataError);
     expect(findings(old.stdout)).toContain(
-      'Befund: Das Image ist älter als 90 Tage: 91 Tage, gebaut am 06.09.2026. Seine Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung.',
+      'Befund: Das Image ist älter als 90 Tage: 91 Tage, Kontext vom 06.09.2026. Seine Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung.',
     );
     expect(old.stdout).toContain(
       'Ergebnis: 1 Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',

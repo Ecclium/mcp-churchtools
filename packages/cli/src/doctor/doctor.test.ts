@@ -538,8 +538,8 @@ describe('ecclium doctor', () => {
     ]);
     expect(stdout.slice(-3)).toEqual([
       'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
-      'Alter des Images: 10 Tage, gebaut am 03.11.2026.',
-      'Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+      'Alter des Images: 10 Tage, Kontext vom 03.11.2026.',
+      'Ergebnis: kein Befund zum Runner. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     ]);
     // ct_whoami with each account, each with its line in the audit, in the
     // mode operator, and no other request.
@@ -590,7 +590,7 @@ describe('ecclium doctor', () => {
       `    Die Ausnahme ‹acceptRightsDrift› der Routine ‹${wikiRoutine}› gilt bis 19.11.2026: Ihre Läufe schreiben trotz zu weiter Rechte.`,
     );
     expect(stdout).toContain(
-      'Ergebnis: 1 Befund zu Weg, Anbietern, Routinen und Konten. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+      'Ergebnis: 1 Befund zum Runner. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     );
     // IDs of categories never show.
     expect(stdout.join('\n')).not.toMatch(/\b8\b/u);
@@ -836,7 +836,7 @@ describe('ecclium doctor', () => {
       'Uhr: nicht geprüft, weil keine Antwort von ChurchTools vorliegt.',
     );
     expect(stdout).toContain(
-      'Alter des Images: 10 Tage, gebaut am 03.11.2026.',
+      'Alter des Images: 10 Tage, Kontext vom 03.11.2026.',
     );
     expect(
       findings(stdout).filter((line) => line.startsWith('Befund: ')),
@@ -848,10 +848,10 @@ describe('ecclium doctor', () => {
     const old = await doctor({ imageFiles: imageOf('2026-08-14') });
     expect(old.code).toBe(exitCodes.dataError);
     expect(findings(old.stdout)).toContain(
-      'Befund: Das Image ist älter als 90 Tage: 91 Tage, gebaut am 14.08.2026. Seine Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung.',
+      'Befund: Das Image ist älter als 90 Tage: 91 Tage, Kontext vom 14.08.2026. Seine Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung.',
     );
     expect(old.stdout.at(-1)).toBe(
-      'Ergebnis: 1 Befund zu Weg, Anbietern, Routinen und Konten. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+      'Ergebnis: 1 Befund zum Runner. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     );
     const outside = await doctor({ imageFiles: outsideImage });
     expect(outside.code).toBe(exitCodes.ok);

@@ -57,7 +57,7 @@ Ohne Option und mit `--http`:
 ## Was `doctor` für alle drei Arten prüft
 
 - **Uhr:** `doctor` vergleicht die lokale Uhr mit der Uhr von ChurchTools, aus dem Header `Date` der Antworten auf die Lesevorgänge oben. Er fragt dafür nichts eigenes an. Der Header zählt ganze Sekunden, und die Antwort kann irgendwann zwischen Senden und Empfangen entstanden sein. Ein Befund braucht darum mehr als 60 Sekunden über dieser Unsicherheit; ein langsames Netz macht keinen. Geht die Uhr falsch, stimmen Zeitstempel in Audit und Logs nicht, und Anmeldungen über OAuth oder die Zeitpläne des Runners können scheitern. Ohne Antwort von ChurchTools ist die Uhr nicht geprüft.
-- **Alter des Images:** nur im offiziellen Image ([Container-Images](container.md)). Der Bau schreibt den Tag seines Kontexts in die Datei `/app/ecclium-image-date`. Ist das Image älter als 90 Tage, ist es ein Befund: Die Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung. Ausserhalb des Images, ohne lesbare Datei von root oder mit einem Tag nach dem heutigen ist das Alter nicht geprüft.
+- **Alter des Images:** nur im offiziellen Image ([Container-Images](container.md)). Der Bau schreibt den Tag seines Kontexts in die Datei `/app/ecclium-image-date`. Ist das Image älter als 90 Tage, ist es ein Befund: Die Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung. Ausserhalb des Images, ohne lesbare Datei von root, die sonst niemand schreiben darf, oder mit einem Tag nach dem heutigen ist das Alter nicht geprüft.
 
 ## Bericht
 

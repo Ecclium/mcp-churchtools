@@ -150,11 +150,11 @@ const built = '2026-12-06' as IsoDate;
 describe('imageAgeSection', () => {
   it('names the age, and up to 90 days no finding', () => {
     expect(imageAgeSection({ kind: 'dated', day: built, days: 0 })).toEqual({
-      lines: ['Alter des Images: 0 Tage, gebaut am 06.12.2026.'],
+      lines: ['Alter des Images: 0 Tage, Kontext vom 06.12.2026.'],
       findings: 0,
     });
     expect(imageAgeSection({ kind: 'dated', day: built, days: 1 })).toEqual({
-      lines: ['Alter des Images: 1 Tag, gebaut am 06.12.2026.'],
+      lines: ['Alter des Images: 1 Tag, Kontext vom 06.12.2026.'],
       findings: 0,
     });
     expect(
@@ -164,7 +164,7 @@ describe('imageAgeSection', () => {
         days: maxImageAgeDays,
       }),
     ).toEqual({
-      lines: ['Alter des Images: 90 Tage, gebaut am 06.12.2026.'],
+      lines: ['Alter des Images: 90 Tage, Kontext vom 06.12.2026.'],
       findings: 0,
     });
   });
@@ -172,7 +172,7 @@ describe('imageAgeSection', () => {
   it('makes an image older than 90 days a finding', () => {
     expect(imageAgeSection({ kind: 'dated', day: built, days: 91 })).toEqual({
       lines: [
-        'Befund: Das Image ist älter als 90 Tage: 91 Tage, gebaut am 06.12.2026. Seine Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung.',
+        'Befund: Das Image ist älter als 90 Tage: 91 Tage, Kontext vom 06.12.2026. Seine Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung.',
       ],
       findings: 1,
     });
@@ -187,7 +187,7 @@ describe('imageAgeSection', () => {
     });
     expect(imageAgeSection({ kind: 'unreadable' })).toEqual({
       lines: [
-        'Alter des Images: nicht geprüft, weil die Datei mit dem Tag des Images fehlt, nicht dem Benutzer root gehört oder keinen Tag enthält.',
+        'Alter des Images: nicht geprüft, weil die Datei mit dem Tag des Images fehlt, nicht dem Benutzer root gehört, von anderen beschrieben werden darf oder keinen Tag enthält.',
       ],
       findings: 0,
     });
