@@ -18,7 +18,7 @@ import { jobsOf, runCommand } from '../support/workflows.mts';
 
 // The advisory security review of pull requests (ADR 0077). These tests
 // read security-review.yml as text and pin its shape: it runs only for pull
-// requests from branches of this repository, the job that holds the API key
+// requests from branches of this repository, the job that holds the key
 // reads only and gives the model no shell, no edits and no web, the action
 // keeps its safe defaults and gets the job token, the workflow reads no
 // text of the pull request into an expression, and the job that writes the
@@ -83,7 +83,7 @@ const expressions = [
   'github.token',
   'github.workflow',
   'needs.review.outputs.result',
-  'secrets.ANTHROPIC_API_KEY',
+  'secrets.CLAUDE_CODE_OAUTH_TOKEN',
   'steps.review.outputs.structured_output',
   'vars.SECURITY_REVIEW_MODEL',
 ];
@@ -126,7 +126,7 @@ const readBlock = JSON.stringify({
 });
 
 const secretLine =
-  '          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}';
+  '          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}';
 
 /**
  * Every way the workflow could review other pull requests, read text of the
@@ -232,7 +232,7 @@ export function securityReviewViolations(workflow: string): string[] {
   // of the options are indented further.
   if (
     keysAt(action, 10).sort().join(',') !==
-    'anthropic_api_key,claude_args,github_token,prompt,settings'
+    'claude_args,claude_code_oauth_token,github_token,prompt,settings'
   ) {
     found.push('The action gets other inputs.');
   }
@@ -437,7 +437,11 @@ describe('security-review.yml', () => {
         ),
       afterLine(
         '          MODEL: ${{ vars.SECURITY_REVIEW_MODEL }}',
-        '          KEY: ${{ secrets.ANTHROPIC_API_KEY }}',
+        '          KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
+      ),
+      afterLine(
+        secretLine,
+        '          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}',
       ),
       (text) =>
         text.replace(

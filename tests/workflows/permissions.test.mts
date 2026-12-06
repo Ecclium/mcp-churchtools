@@ -5,10 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { jobsOf } from '../support/workflows.mts';
 
 // Rights and secrets of every job in every workflow (ADR 0021, ADR 0050,
-// ADR 0077). Each workflow starts without permissions, and each job only
-// reads, except the jobs named below with exactly the rights they need. Only
-// the job review of security-review.yml reads a secret, in one input of one
-// step. No workflow runs on pull_request_target or workflow_run, which run
+// ADR 0077, ADR 0079). Each workflow starts without permissions, and each
+// job only reads, except the jobs named below with exactly the rights they
+// need. Only the jobs review of security-review.yml and code-review.yml read
+// a secret, each in one input of one step. No workflow runs on
+// pull_request_target or workflow_run, which run
 // with the secrets of this repository for code a fork can control. These
 // tests read the workflows as text; they see only the spellings they know,
 // and the review sees the rest.
@@ -28,17 +29,25 @@ const wider: Readonly<Record<string, string>> = {
   // Scorecard service, on main only.
   'scorecard.yml scorecard':
     'contents: read, id-token: write, security-events: write',
-  // Holds the API key and lets the action read the pull request.
+  // Hold the key and let the action and the model read the pull request.
+  'code-review.yml review': 'contents: read, pull-requests: read',
   'security-review.yml review': 'contents: read, pull-requests: read',
-  // Writes the one comment of the review and holds no key.
+  // Write the one comment of a review and hold no key.
+  'code-review.yml comment': 'pull-requests: write',
   'security-review.yml comment': 'pull-requests: write',
 };
 
-/** The one line in all workflows that may read a secret. */
-const secretLine = {
-  where: 'security-review.yml review',
-  line: '          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}',
-};
+/** The lines in all workflows that may read a secret, each once. */
+const keyLines = [
+  {
+    where: 'code-review.yml review',
+    line: '          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
+  },
+  {
+    where: 'security-review.yml review',
+    line: '          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
+  },
+];
 
 /**
  * The rights a job asks for, sorted and joined, `inline: …` for a value on
@@ -131,21 +140,27 @@ export function permissionViolations(
     secrets.push(...secretLines(name, workflow));
   }
   for (const { where, line } of secrets) {
-    if (where !== secretLine.where || line !== secretLine.line) {
+    if (!keyLines.some((key) => key.where === where && key.line === line)) {
       found.push(`${where}: reads a secret`);
     }
   }
-  if (secrets.length !== 1) {
-    found.push(`${String(secrets.length)} lines read a secret, not one`);
+  for (const key of keyLines) {
+    const count = secrets.filter(
+      ({ where, line }) => where === key.where && line === key.line,
+    ).length;
+    if (count !== 1) {
+      found.push(`${key.where}: ${String(count)} lines read the key, not one`);
+    }
   }
   return found;
 }
 
 describe('rights and secrets of the workflows', () => {
-  it('lets each job only read, except the named ones, and keeps the one secret in its line', () => {
+  it('lets each job only read, except the named ones, and keeps the secret in its lines', () => {
     const files = workflowFiles();
     expect(files.map(([name]) => name)).toEqual([
       'ci.yml',
+      'code-review.yml',
       'pr-meta.yml',
       'scorecard.yml',
       'security-review.yml',
@@ -255,14 +270,14 @@ describe('rights and secrets of the workflows', () => {
         (text) =>
           text.replace(
             /^ {10}RESULT: /m,
-            '          KEY: ${{ secrets.ANTHROPIC_API_KEY }}\n          RESULT: ',
+            '          KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n          RESULT: ',
           ),
       ],
       [
         'security-review.yml',
         (text) =>
           text.replace(
-            '${{ secrets.ANTHROPIC_API_KEY }}',
+            '${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
             '${{ toJSON(secrets) }}',
           ),
       ],
@@ -270,6 +285,53 @@ describe('rights and secrets of the workflows', () => {
         'security-review.yml',
         (text) => text.replace(/^on:\n/m, 'on:\n  pull_request_target:\n'),
       ],
+      [
+        'code-review.yml',
+        (text) =>
+          text.replace(
+            /^ {6}pull-requests: read.*$/m,
+            '      pull-requests: write',
+          ),
+      ],
+      [
+        'code-review.yml',
+        (text) =>
+          text.replace(
+            /^ {6}pull-requests: write.*$/m,
+            '      pull-requests: write\n      contents: write',
+          ),
+      ],
+      [
+        'code-review.yml',
+        (text) =>
+          text.replace(
+            /^ {10}RESULT: /m,
+            '          KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n          RESULT: ',
+          ),
+      ],
+      [
+        'code-review.yml',
+        (text) =>
+          text.replace(
+            /^ {10}claude_code_oauth_token: .*\n/m,
+            '          claude_code_oauth_token: ${{ secrets.OTHER_KEY }}\n',
+          ),
+      ],
+      [
+        'code-review.yml',
+        (text) => text.replace(/^ {10}claude_code_oauth_token: .*\n/m, ''),
+      ],
+      ...['code-review.yml', 'security-review.yml'].map(
+        (file) =>
+          [
+            file,
+            (text: string) =>
+              text.replace(
+                /^( {10}claude_code_oauth_token: .*\n)/m,
+                '$1          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}\n',
+              ),
+          ] as const,
+      ),
       [
         'ci.yml',
         (text) => text.replace(/^on:\n/m, '"on":\n  pull_request_target:\n'),
