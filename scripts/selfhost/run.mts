@@ -64,6 +64,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -642,11 +643,20 @@ const runInit = (answers: string): SpawnSyncReturns<string> =>
   );
 
 // ChurchTools is on the internet for an operator; here its stand-in has
-// to listen before init reads the accounts.
+// to listen before init reads the accounts. Its log comes from Docker:
+// Compose before 2.39.3 refuses `logs` while server.env is missing.
 const startChurchTools = async (): Promise<void> => {
   must(compose(['up', '--detach', 'churchtools']), 'Der Start von ChurchTools');
+  const id = docker([
+    'ps',
+    '--quiet',
+    '--filter',
+    `label=com.docker.compose.project=${project}`,
+    '--filter',
+    'label=com.docker.compose.service=churchtools',
+  ]).stdout.trim();
   for (let waited = 0; waited < 60; waited += 1) {
-    if (compose(['logs', 'churchtools']).stdout.includes(readyLine)) return;
+    if (docker(['logs', id]).stdout.includes(readyLine)) return;
     await sleep(1000);
   }
   throw new Error('Der Stellvertreter von ChurchTools wurde nicht bereit.');
@@ -1096,6 +1106,12 @@ const proveDoctor = (): Promise<boolean> =>
 
 const cleanup = (): void => {
   if (paths.override !== '') {
+    // Compose before 2.39.3 refuses `down` while an env_file is missing,
+    // as after a run that stopped before init wrote them.
+    for (const file of ['server.env', 'runner.env']) {
+      const path = join(paths.bundle, file);
+      if (!existsSync(path)) writeFileSync(path, '');
+    }
     compose(
       ['down', '--volumes', '--remove-orphans', '--timeout', '30'],
       ['tls', 'cli', 'setup'],
