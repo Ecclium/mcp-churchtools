@@ -40,6 +40,11 @@ export const exitCodes = Object.freeze({
   /** An internal error, with a fixed text and no details. */
   internal: 70,
   /**
+   * A file the command would create exists already: for `ecclium init`,
+   * a file of the bundle (ADR 0080), which it never overwrites.
+   */
+  cantCreate: 73,
+  /**
    * A file could not be read or written whole: for `ecclium undo`, the
    * line in the audit file or the snapshot of the undo (ADR 0031); for
    * `ecclium run-once`, a draft or a notice of a run or the metrics file.

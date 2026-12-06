@@ -19,6 +19,16 @@ import {
 import { makeCanary } from '@ecclium/mcp-churchtools-testkit';
 import { afterAll, describe, expect, it } from 'vitest';
 
+import {
+  type BundleValues,
+  runnerEnvText,
+  serverEnvText,
+} from '../packages/cli/src/init/files.ts';
+import {
+  containerMounts,
+  runnerVariables,
+  serverVariables,
+} from '../packages/cli/src/init/init.ts';
 import { readPolicyFile } from '../packages/core/src/policy/file.ts';
 import {
   healthPath,
@@ -717,6 +727,54 @@ describe('the variables of the bundle', () => {
     );
     expect(server.get('ECCLIUM_HTTP_METRICS_ALLOWED_HOSTS')).toBe(
       `server:${server.get('ECCLIUM_HTTP_METRICS_PORT') ?? ''}`,
+    );
+  });
+});
+
+describe('the files of ecclium init', () => {
+  const values: BundleValues = {
+    churchtoolsUrl: 'https://example.church.tools',
+    timeZone: 'Europe/Zurich',
+    toolsets: '',
+    oauthIssuer: undefined,
+    oauthResource: undefined,
+    inquiriesTo: 'Sekretariat der Gemeinde',
+    provider: {
+      vendor: 'example',
+      model: 'model-1',
+      hostingCountry: 'CH',
+      endpoint: 'https://api.example.org/v1/chat/completions',
+      structuredOutput: false,
+      transferBasis: undefined,
+    },
+  };
+
+  it('set the variables of the examples of server.env and runner.env', () => {
+    expect(assignmentsOf(serverEnvText(values))).toEqual([...serverSettings]);
+    expect(assignmentsOf(runnerEnvText(values))).toEqual([...runnerSettings]);
+    for (const text of [runnerEnvText(values), bundle('runner.env.example')]) {
+      expect(text).toContain('\n# ECCLIUM_EGRESS_ALLOW_LAN=');
+    }
+  });
+
+  it('check the answers with the variables the Compose file gives server and runner', () => {
+    // The final check of init loads the configurations as server and runner
+    // will; it must see what the Compose file sets in their containers.
+    const server = Object.fromEntries(
+      [...environmentOf('server')].map(([name, value]) => [
+        name,
+        interpolated(value),
+      ]),
+    );
+    expect(
+      serverVariables(
+        containerMounts,
+        composeSettings.get('MCP_HOST') ?? '',
+        composeSettings.get('HTTP_PORT') ?? '',
+      ),
+    ).toEqual(server);
+    expect(runnerVariables(containerMounts)).toEqual(
+      Object.fromEntries(environmentOf('runner')),
     );
   });
 });

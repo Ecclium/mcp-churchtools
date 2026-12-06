@@ -8,7 +8,8 @@
  * and `reject` (ADR 0029, ADR 0031), `ecclium run-once` with `--due`, a
  * routine or a routine and `--preview`, and the daemon `ecclium runner`
  * (ADR 0033, ADR 0034), `ecclium init egress` and `ecclium doctor`
- * (ADR 0035), `ecclium token create`, `rotate`, `revoke` and `list`
+ * (ADR 0035), `ecclium init`, which sets up the bundle of the self-hosting
+ * (ADR 0080), `ecclium token create`, `rotate`, `revoke` and `list`
  * for the bearer tokens of the server over HTTP and `ecclium serve-http`,
  * the server over HTTP itself (ADR 0073, ADR 0074), and `ecclium health
  * http` and `ecclium health runner` for the healthcheck of the images
@@ -47,6 +48,7 @@ import {
 } from './output/index.js';
 import type { DoctorOptions, DoctorTarget } from './doctor/options.js';
 import type { HealthOptions } from './health/health.js';
+import type { InitOptions } from './init/init.js';
 import type { AdoptOptions } from './marker/adopt.js';
 import type { PolicyInitOptions } from './policy/init.js';
 import { policyInitCallProblem } from './policy/call.js';
@@ -115,6 +117,11 @@ export interface RunOptions {
   >;
   /** Replacements for `health`, such as the check and the files. */
   readonly health?: Pick<HealthOptions, 'probe' | 'files' | 'now'>;
+  /** Replacements for `init`, such as stdin, the folder and the double. */
+  readonly init?: Omit<
+    InitOptions,
+    'environment' | 'execArgv' | 'output' | 'publicName' | 'httpPort'
+  >;
 }
 
 /**
@@ -141,6 +148,9 @@ const commands: readonly Command[] = Object.freeze(
     },
     // The list of targets for the template of Squid (ADR 0035).
     { words: ['init', 'egress'], options: [] },
+    // The bundle of the self-hosting, with the name and port from .env
+    // (ADR 0080).
+    { words: ['init'], options: ['public-name', 'http-port'] },
     // The checks of the server over stdio, with --http of the server over
     // HTTP, with --runner of the runner and its outbound path (ADR 0080).
     { words: ['doctor'], options: ['show-values', 'http', 'runner'] },
@@ -201,6 +211,8 @@ const options = Object.freeze({
   preview: Object.freeze({ type: 'boolean' }),
   write: Object.freeze({ type: 'boolean' }),
   days: Object.freeze({ type: 'string' }),
+  'public-name': Object.freeze({ type: 'string' }),
+  'http-port': Object.freeze({ type: 'string' }),
 } as const);
 
 // The only option that may stand more than once.
@@ -255,6 +267,12 @@ type Call =
   | { readonly kind: 'serve' }
   | { readonly kind: 'health'; readonly target: HealthOptions['kind'] }
   | { readonly kind: 'egress' }
+  | {
+      readonly kind: 'setup';
+      /** As given; the command checks it before any text could name it. */
+      readonly publicName: string | undefined;
+      readonly httpPort: string | undefined;
+    }
   | {
       readonly kind: 'doctor';
       readonly showValues: boolean;
@@ -442,6 +460,12 @@ const readCall = (args: readonly string[]): Call => {
       return { kind: 'health', target: 'runner' };
     case 'init egress':
       return { kind: 'egress' };
+    case 'init':
+      return {
+        kind: 'setup',
+        publicName: values['public-name'],
+        httpPort: values['http-port'],
+      };
     case 'doctor':
       // One kind of check, never two, as undo takes one write or one run.
       if (values.http === true && values.runner === true) {
@@ -490,8 +514,8 @@ const readCall = (args: readonly string[]): Call => {
  *   of the configuration reads for the options of TLS.
  * @param runOptions - Replacements for tests.
  * @returns The exit code, or for `policy init`, `undo`, `queue`,
- *   `run-once`, `runner`, `init egress`, `doctor`, `token`, `serve-http`
- *   and `health`, a promise of it.
+ *   `run-once`, `runner`, `init egress`, `init`, `doctor`, `token`,
+ *   `serve-http` and `health`, a promise of it.
  * @example
  * ```ts
  * process.exitCode = await run(process.argv.slice(2), environment, process.execArgv);
@@ -689,6 +713,26 @@ export function run(
               ...(runOptions.load === undefined
                 ? {}
                 : { load: runOptions.load }),
+            }),
+          )
+          .catch(() => {
+            out.stderr(internalErrorText);
+            return exitCodes.internal;
+          });
+      }
+      case 'setup': {
+        // Loaded only for this command: it asks on stdin and writes the
+        // files of the bundle.
+        const out = output;
+        return import('./init/init.js')
+          .then(({ runInit }) =>
+            runInit({
+              ...runOptions.init,
+              environment: taken,
+              execArgv,
+              output: out,
+              publicName: call.publicName,
+              httpPort: call.httpPort,
             }),
           )
           .catch(() => {
