@@ -12,7 +12,8 @@
  * does not count.
  *
  * It reads the rights of the account of the server with `ct_whoami`, which
- * leaves a line in the audit, and times the answers for the clock. Without
+ * leaves a line in the audit, and times the answers for the clock. Over
+ * HTTP it also reads the file of the bearer tokens, as the server does. Without
  * a folder of state there is no audit file, so it then reads nothing from
  * ChurchTools and says so.
  *
@@ -27,6 +28,7 @@ import { policyLines, renderConfigReport } from '../output/index.js';
 import { withReading } from '../policy/names.js';
 import { watchClock } from './clock.js';
 import type { DoctorOptions } from './doctor.js';
+import { checkHttpTokens } from './http-tokens.js';
 import { checkImageAge } from './image.js';
 import { checkServerRights, offersWrites } from './server-rights.js';
 import {
@@ -37,6 +39,7 @@ import {
   findingPrefix,
   headingTexts,
   httpNotCheckedText,
+  httpTokensSection,
   imageAgeSection,
   interactiveCountedText,
   resultText,
@@ -166,6 +169,20 @@ export async function runServerDoctor(
       write([`${findingPrefix}${serverRightsNoAuditText}`]);
     }
   }
+  // The bearer tokens, only over HTTP (ADR 0074).
+  if (target === 'http') {
+    const tokens = httpTokensSection(
+      await checkHttpTokens({
+        config,
+        now,
+        store: options.lastUseStore,
+      }),
+      { showValues: options.showValues, oauth: config.oauth !== undefined },
+    );
+    write(tokens.lines);
+    findings += tokens.findings;
+  }
+
   for (const section of [
     clockSection(clock.check(), options.showValues),
     imageAgeSection(checkImageAge(now(), options.imageFiles)),

@@ -11,11 +11,24 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { type EccliumConfig, loadConfig } from '@ecclium/mcp-churchtools-core';
+import {
+  type BearerTokenEntry,
+  createBearerToken,
+  type EccliumConfig,
+  hashBearerToken,
+  loadConfig,
+  serializeBearerTokens,
+} from '@ecclium/mcp-churchtools-core';
 import type {
   HttpTransport,
   HttpTransportOptions,
 } from '@ecclium/mcp-churchtools-core/http';
+import { createFileQuotaStore } from '@ecclium/mcp-churchtools-core/composition';
+import {
+  bearerLastUseKey,
+  type IsoDate,
+  type TenantId,
+} from '@ecclium/mcp-churchtools-plugin-api';
 import {
   assertNoCanary,
   createChurchToolsDouble,
@@ -117,7 +130,24 @@ interface SetupOptions {
    * the targets of its interactive part.
    */
   readonly writing?: { readonly categories: readonly number[] };
+  /**
+   * The entries of the file of the bearer tokens; by default one that
+   * holds long and came into being ten days ago.
+   */
+  readonly tokens?: readonly BearerTokenEntry[];
 }
+
+/** One entry of the file of the bearer tokens. */
+const tokenEntry = (
+  overrides: Partial<BearerTokenEntry> = {},
+): BearerTokenEntry => ({
+  name: 'claude-code-office',
+  sha256: hashBearerToken(createBearerToken()),
+  scopes: ['read'],
+  createdAt: '2026-11-26',
+  expiresAt: '2027-05-25',
+  ...overrides,
+});
 
 const setup = (options: SetupOptions = {}) => {
   const pathCanary = makeCanary('token');
@@ -132,7 +162,10 @@ const setup = (options: SetupOptions = {}) => {
     join(configDir, 'ct-token'),
     `${token.value}\n`,
   );
-  const tokensFile = join(configDir, 'http-tokens.yaml');
+  const tokensFile = privateFile(
+    join(configDir, 'http-tokens.yaml'),
+    serializeBearerTokens(options.tokens ?? [tokenEntry()]),
+  );
   const environment: Record<string, string | undefined> = {
     ECCLIUM_CHURCHTOOLS_URL: doubleOrigin,
     ECCLIUM_CHURCHTOOLS_TOKEN_FILE: tokenFile,
@@ -297,6 +330,10 @@ const findings = (lines: readonly string[]): readonly string[] =>
     .map((line) => line.trimStart())
     .filter((line) => line.startsWith('Befund: '));
 
+// The findings of the bearer tokens.
+const tokenFindings = (lines: readonly string[]): readonly string[] =>
+  findings(lines).filter((line) => line.includes('Token'));
+
 describe('ecclium doctor for a server', () => {
   it('checks the server over stdio without an option', async () => {
     const { doctor } = setup({
@@ -334,7 +371,7 @@ describe('ecclium doctor for a server', () => {
     const http = await doctor({ target: 'http' });
     expect(http.stdout.slice(-2)).toEqual([
       'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
-      'Nicht geprüft in dieser Fassung: die Bearer-Tokens und der Anmeldedienst.',
+      'Nicht geprüft in dieser Fassung: der Anmeldedienst.',
     ]);
   });
 
@@ -639,6 +676,64 @@ describe('ecclium doctor for a server', () => {
     expect(stdout[1]).toBe(
       'Die Konfiguration des Servers über HTTP ist gültig.',
     );
+    expect(stdout).toContain('  Token 1: kein Befund.');
+  });
+
+  it('checks the bearer tokens over HTTP only, and hides their names without --show-values', async () => {
+    // A name of the form of a name of a token, random, so that it would
+    // show wherever it leaked.
+    const secretName = `t${makeCanary('token').cores[0]?.toLowerCase().slice(0, 20) ?? ''}`;
+    const { doctor, stateDir } = setup({
+      tokens: [
+        tokenEntry({ name: secretName, expiresAt: '2026-12-20' }),
+        tokenEntry({ name: 'zz-unused', createdAt: '2026-06-01' }),
+      ],
+    });
+    const { code, stdout, logs } = await doctor({ target: 'http' });
+    expect(code).toBe(exitCodes.dataError);
+    expect(tokenFindings(stdout)).toEqual([
+      'Befund: Token 1 läuft in höchstens 30 Tagen ab. Danach kann sich ein Client mit diesem Token nicht mehr anmelden. Ersetzen Sie es rechtzeitig mit ‹ecclium token rotate›; sieben Tage lang gelten dann beide Tokens.',
+      'Befund: Token 2 ist seit über 90 Tagen nicht benutzt. Ein Token, das kein Client braucht, kann nur noch in falsche Hände geraten. Entfernen Sie es mit ‹ecclium token revoke›, wenn kein Client es mehr braucht.',
+    ]);
+    expect([...stdout, ...logs].join('\n')).not.toContain(secretName);
+    expect(stdout.at(-2)).toBe(
+      'Ergebnis: 2 Befunde zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    );
+    // With --show-values the names and days, and the last use the server
+    // noted in the folder of state.
+    const store = createFileQuotaStore({
+      stateDir,
+      clock: { now: () => day },
+      pid: process.pid,
+      host: 'example-host',
+    });
+    await store.noteLastUse(
+      'default' as TenantId,
+      bearerLastUseKey('zz-unused'),
+      '2026-12-01' as IsoDate,
+    );
+    const shown = await doctor({ target: 'http', showValues: true });
+    expect(shown.code).toBe(exitCodes.dataError);
+    expect(shown.stdout).toContain(
+      '  Token ‹zz-unused›: kein Befund (gilt bis und mit 25.05.2027, zuletzt benutzt am 01.12.2026).',
+    );
+    expect(tokenFindings(shown.stdout)).toEqual([
+      `Befund: Token ‹${secretName}› läuft in höchstens 30 Tagen ab (gilt bis und mit 20.12.2026, nie benutzt, erstellt am 26.11.2026). Danach kann sich ein Client mit diesem Token nicht mehr anmelden. Ersetzen Sie es rechtzeitig mit ‹ecclium token rotate›; sieben Tage lang gelten dann beide Tokens.`,
+    ]);
+    // Over stdio the server reads no bearer token.
+    const stdio = await doctor();
+    expect(stdio.code).toBe(exitCodes.ok);
+    expect(stdio.stdout.join('\n')).not.toContain('Bearer-Tokens');
+  });
+
+  it('counts a file of the bearer tokens the server refuses', async () => {
+    const { doctor, environment } = setup();
+    chmodSync(environment['ECCLIUM_HTTP_TOKENS_FILE'] ?? '', 0o666);
+    const { code, stdout } = await doctor({ target: 'http' });
+    expect(code).toBe(exitCodes.dataError);
+    expect(tokenFindings(stdout)).toEqual([
+      'Befund: Bearer-Tokens: Gruppe oder andere Benutzer dürfen die Datei aus ‹ECCLIUM_HTTP_TOKENS_FILE› ändern. Wer sie schreiben darf, bestimmt, wer den Server benutzen darf. Geben Sie ihr die Rechte 600. So startet der Server über HTTP nicht.',
+    ]);
   });
 
   it('checks nothing with an invalid configuration and points to --runner in the environment of the runner', async () => {

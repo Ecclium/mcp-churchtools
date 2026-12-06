@@ -22,11 +22,18 @@ import type {
 } from '@ecclium/mcp-churchtools-plugin-api';
 
 import { formatNumber } from '../messages/index.js';
+import { tokensFileText } from '../token/texts.js';
 import type { AccountCheck } from './accounts.js';
 import { type ClockCheck, clockIsOff } from './clock.js';
 import type { DoctorTarget } from './doctor.js';
 import type { CheckedTarget, EgressCheck } from './egress.js';
 import { outsideTarget } from './egress.js';
+import {
+  expiringWithinDays,
+  type HttpTokensCheck,
+  type TokenJudgement,
+  unusedAfterDays,
+} from './http-tokens.js';
 import { type ImageAgeCheck, maxImageAgeDays } from './image.js';
 import type { ServerRightsCheck } from './server-rights.js';
 
@@ -123,7 +130,7 @@ export const interactiveCountedText =
 
 /** What this version does not check yet over HTTP. */
 export const httpNotCheckedText =
-  'Nicht geprüft in dieser Fassung: die Bearer-Tokens und der Anmeldedienst.';
+  'Nicht geprüft in dieser Fassung: der Anmeldedienst.';
 
 const plural = (count: number, one: string, many: string): string =>
   count === 1 ? `1 ${one}` : `${formatNumber(count)} ${many}`;
@@ -684,6 +691,138 @@ export function imageAgeSection(check: ImageAgeCheck): Section {
     ],
     findings: 1,
   };
+}
+
+const tokensVariable = '‹ECCLIUM_HTTP_TOKENS_FILE›';
+const useNotRead =
+  'letzter Gebrauch nicht geprüft, weil er sich im Ordner der Zähler im Zustandsordner nicht lesen liess';
+
+// The days of a name, only with --show-values.
+const tokenDetails = (
+  judged: Extract<TokenJudgement, { kind: 'judged' }>,
+): string => {
+  const holds = `gilt bis und mit ${dayText(judged.expiresAt)}`;
+  if (judged.daysLeft < 0) return holds;
+  if (judged.lastUse === undefined)
+    return `${holds}, letzter Gebrauch unbekannt`;
+  if (judged.lastUse === null) {
+    return `${holds}, nie benutzt, erstellt am ${dayText(judged.createdAt)}`;
+  }
+  return `${holds}, zuletzt benutzt am ${dayText(judged.lastUse)}`;
+};
+
+// The lines of one name: its findings, or that it has none.
+const tokenLines = (
+  judged: TokenJudgement,
+  label: string,
+  showValues: boolean,
+): Section => {
+  if (judged.kind === 'ahead') {
+    return {
+      lines: [
+        `  ${label}: nicht geprüft, weil es erst ab einem späteren Tag gilt. Prüfen Sie die Uhr.`,
+      ],
+      findings: 0,
+    };
+  }
+  const details = showValues ? ` (${tokenDetails(judged)})` : '';
+  const lines: string[] = [];
+  if (judged.daysLeft < 0) {
+    lines.push(
+      `  ${findingPrefix}${label} gilt nicht mehr${details}. Ein Client mit diesem Token kann sich nicht mehr anmelden. Ersetzen Sie es mit ‹ecclium token rotate› oder entfernen Sie es mit ‹ecclium token revoke›.`,
+    );
+  } else if (judged.daysLeft <= expiringWithinDays) {
+    lines.push(
+      `  ${findingPrefix}${label} läuft in höchstens ${String(expiringWithinDays)} Tagen ab${details}. Danach kann sich ein Client mit diesem Token nicht mehr anmelden. Ersetzen Sie es rechtzeitig mit ‹ecclium token rotate›; sieben Tage lang gelten dann beide Tokens.`,
+    );
+  }
+  if (judged.daysUnused !== undefined && judged.daysUnused > unusedAfterDays) {
+    lines.push(
+      `  ${findingPrefix}${label} ist seit über ${String(unusedAfterDays)} Tagen nicht benutzt${details}. Ein Token, das kein Client braucht, kann nur noch in falsche Hände geraten. Entfernen Sie es mit ‹ecclium token revoke›, wenn kein Client es mehr braucht.`,
+    );
+  }
+  const findings = lines.length;
+  const unread = judged.daysLeft >= 0 && judged.lastUse === undefined;
+  if (findings === 0) {
+    lines.push(
+      unread
+        ? `  ${label}: kein Befund zum Ablauf${details}; ${useNotRead}.`
+        : `  ${label}: kein Befund${details}.`,
+    );
+  } else if (unread) {
+    lines.push(`  ${label}: ${useNotRead}.`);
+  }
+  return { lines, findings };
+};
+
+/**
+ * The lines of the bearer tokens of the server over HTTP. Without
+ * `--show-values` a name shows only as its number in the order of
+ * `ecclium token list`, and no day shows: a name can name a person.
+ *
+ * @param check - How the bearer tokens came out.
+ * @param options - Whether to show names and days, and whether OAuth
+ *   signs clients in as well.
+ * @param options.showValues - Whether names and days show.
+ * @param options.oauth - Whether `ECCLIUM_OAUTH_ISSUER` is set.
+ * @returns The lines and how many findings they hold.
+ * @example
+ * ```ts
+ * httpTokensSection(await checkHttpTokens({ config, now }), { showValues: false, oauth: false });
+ * ```
+ */
+export function httpTokensSection(
+  check: HttpTokensCheck,
+  options: { readonly showValues: boolean; readonly oauth: boolean },
+): Section {
+  switch (check.kind) {
+    case 'unset':
+      return {
+        lines: [
+          `Bearer-Tokens: keine, weil ${tokensVariable} nicht gesetzt ist. Clients melden sich nur über OAuth an.`,
+        ],
+        findings: 0,
+      };
+    case 'refused':
+      return {
+        lines: [
+          `${findingPrefix}Bearer-Tokens: ${tokensFileText(check.code, check.field, check.line)} So startet der Server über HTTP nicht.`,
+        ],
+        findings: 1,
+      };
+    case 'read':
+      break;
+  }
+  if (check.names.length === 0) {
+    return options.oauth
+      ? {
+          lines: [
+            `Bearer-Tokens: Die Datei aus ${tokensVariable} hält kein Token. Clients melden sich über OAuth an.`,
+          ],
+          findings: 0,
+        }
+      : {
+          lines: [
+            `${findingPrefix}Die Datei aus ${tokensVariable} hält kein Token, und ohne OAuth kann sich so kein Client anmelden. Legen Sie mit ‹ecclium token create› ein Token an.`,
+          ],
+          findings: 1,
+        };
+  }
+  const lines = [
+    options.showValues
+      ? `Bearer-Tokens aus der Datei von ${tokensVariable}, je Name:`
+      : `Bearer-Tokens aus der Datei von ${tokensVariable}, je Name, gezählt in der Reihenfolge von ‹ecclium token list›. Die Namen und Tage zeigt ‹--show-values›.`,
+  ];
+  let findings = 0;
+  check.names.forEach((judged, index) => {
+    const label = options.showValues
+      ? `Token ‹${judged.name}›`
+      : `Token ${String(index + 1)}`;
+    const section = tokenLines(judged, label, options.showValues);
+    lines.push(...section.lines);
+    findings += section.findings;
+  });
+  return { lines, findings };
 }
 
 /** The line when the routines do not load and no account is judged. */

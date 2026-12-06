@@ -40,7 +40,10 @@ import type {
   HttpTransport,
   HttpTransportOptions,
 } from '@ecclium/mcp-churchtools-core/http';
-import { isIsoDate } from '@ecclium/mcp-churchtools-plugin-api';
+import {
+  isIsoDate,
+  type QuotaStore,
+} from '@ecclium/mcp-churchtools-plugin-api';
 import type { RoutineFileSystem } from '@ecclium/mcp-churchtools-workflows';
 
 import { type ExitCode, exitCodes } from '../exit-codes.js';
@@ -129,6 +132,8 @@ export interface DoctorOptions {
   readonly now?: (() => number) | undefined;
   /** Replaces the file functions of the check of the age of the image. */
   readonly imageFiles?: ImageFileSystem | undefined;
+  /** Replaces the store of the last uses of the bearer tokens. */
+  readonly lastUseStore?: QuotaStore | undefined;
 }
 
 // The section of the providers: the summary of `config check`, which
