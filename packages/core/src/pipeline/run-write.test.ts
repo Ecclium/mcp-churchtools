@@ -621,6 +621,17 @@ describe('the rights of the account of the server', () => {
     expect(Object.isFrozen(found.writing)).toBe(true);
   });
 
+  it('never names a right to write as missing for a server that does not write', () => {
+    // The targets of the policy name categories, but no tool offered
+    // writes, so the account needs no right to edit any of them.
+    expect(
+      serverRightsOf(offeredRead, known, withTargets, {
+        churchwiki: { view: true },
+        churchservice: { view: true },
+      }),
+    ).toEqual({ beyond: [], missing: [], writing: [] });
+  });
+
   it('takes the categories of the targets for a server that writes', () => {
     expect(
       serverRightsOf(offeredWrite, known, withTargets, {
