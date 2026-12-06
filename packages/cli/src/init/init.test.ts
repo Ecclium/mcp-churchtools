@@ -454,6 +454,19 @@ describe('ecclium init', () => {
     );
   });
 
+  it('takes a wrong address of the sign-in service as a wrong answer', async () => {
+    const { init, answers, written } = setup();
+    for (const oauthIssuer of [
+      'http://auth.example.net/realms/gemeinde',
+      'https://auth.example.net/realms/$gemeinde',
+    ]) {
+      const result = await init([`${answers({ oauthIssuer }).join('\n')}\n`]);
+      expect(result.code, oauthIssuer).toBe(exitCodes.dataError);
+      expect(result.stderr.at(-1)).toBe(stopTexts.noTerminal);
+      expect(written()).toEqual([]);
+    }
+  });
+
   it('writes nothing when the configuration of the runner would not start', async () => {
     const { init, answers, written } = setup();
     const result = await init([`${answers().join('\n')}\n`], {
