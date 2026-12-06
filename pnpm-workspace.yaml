@@ -76,6 +76,8 @@ overrides:
   # Only minimatch 11 has the fix. ESLint, @eslint/config-array and
   # typescript-estree ask for ^10 and only call minimatch() and
   # Minimatch#match, which 11 keeps. Remove this once ESLint and
-  # typescript-eslint ask for minimatch 11.
-  # 01.11.2026: security fix for GHSA-g3hv-75wg-m249 (moderate) in minimatch
-  minimatch@10: 11.0.3
+  # typescript-eslint ask for minimatch 11. 11.0.3 came on 01.11.2026 for
+  # GHSA-g3hv-75wg-m249 (moderate). 11.0.10 also fixes GHSA-c859-jr93-m5j4
+  # and GHSA-hqmv-qgp3-jx75 (moderate).
+  # 06.12.2026: security fix for GHSA-cf2h-pxjq-68xw (high) in minimatch
+  minimatch@10: 11.0.10
