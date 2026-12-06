@@ -280,10 +280,25 @@ const isIdentifier = (node: unknown, names: ReadonlySet<string>): boolean =>
   names.has(node['name']);
 
 /**
+ * Whether a node is `__require()`: since rolldown 1.4 the bundle makes its
+ * `require` on first use and calls it as `__require()("node:fs")`. The call
+ * without an argument only gives the function, the outer call loads.
+ *
+ * @param node - Any node.
+ * @returns Whether it is the call of `__require` without an argument.
+ */
+const isLazyRequire = (node: unknown): boolean =>
+  isNode(node) &&
+  node['type'] === 'CallExpression' &&
+  isIdentifier(node['callee'], new Set(['__require'])) &&
+  (node['arguments'] as readonly unknown[]).length === 0;
+
+/**
  * Whether a call loads or resolves a module by its first argument:
- * `require(…)` and the `__require(…)` of the bundle, a function that
- * `createRequire(…)` returns called at once, `require.resolve(…)`,
- * `module.require(…)` and `import.meta.resolve(…)`.
+ * `require(…)` and the `__require(…)` of the bundle, the `__require()(…)`
+ * of newer bundles, a function that `createRequire(…)` returns called at
+ * once, `require.resolve(…)`, `module.require(…)` and
+ * `import.meta.resolve(…)`.
  *
  * @param callee - The callee of a call.
  * @returns Whether the call loads a module named by its first argument.
@@ -292,7 +307,10 @@ const loadsByCall = (callee: unknown): boolean => {
   if (!isNode(callee)) return false;
   if (isIdentifier(callee, requireNames)) return true;
   if (callee['type'] === 'CallExpression') {
-    return isIdentifier(callee['callee'], new Set(['createRequire']));
+    return (
+      isIdentifier(callee['callee'], new Set(['createRequire'])) ||
+      isLazyRequire(callee)
+    );
   }
   if (callee['type'] !== 'MemberExpression') return false;
   const { object, property } = callee;
@@ -308,7 +326,8 @@ const loadsByCall = (callee: unknown): boolean => {
 /**
  * Finds every module a piece of JavaScript loads: static imports and
  * exports, `import()`, calls of `require` and of the `__require` that the
- * bundle makes for CommonJS code, and the other calls `loadsByCall` names.
+ * bundle makes for CommonJS code, also as `__require()(…)`, and the other
+ * calls `loadsByCall` names.
  * It is no sandbox: built-in modules such as `node:child_process` stay
  * allowed, and a call through a renamed function is not seen.
  *
@@ -345,6 +364,14 @@ export function importSpecifiers(code: string, file: string): Specifiers {
           const source = literal(first);
           if (source === undefined) computed += 1;
           else all.push(source);
+        }
+        if (isLazyRequire(node['callee'])) {
+          // The inner `__require()` only gives the function. Seen on its own
+          // it counts as a computed load, so only the arguments go on.
+          for (const argument of node['arguments'] as readonly unknown[]) {
+            if (isNode(argument)) visit(argument);
+          }
+          return;
         }
         break;
       }
