@@ -87,7 +87,7 @@ export function cutEntries(
   }
   const copy: Record<string, unknown> = {
     ...data,
-    [list]: Object.freeze(entries.slice(0, maxEntries)),
+    [list]: Object.freeze(entries.slice(0, maxEntries - 1)),
   };
   if (hasMore(root)) copy['more'] = true;
   return { data: Object.freeze(copy), entries: maxEntries, more: true };
