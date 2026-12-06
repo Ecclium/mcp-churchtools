@@ -75,6 +75,34 @@ const withRights = (names: readonly ToolsetName[]): readonly ToolsetName[] =>
 const isWikiEdit = ({ module, right }: RightRef): boolean =>
   module === 'churchwiki' && right === 'edit category';
 
+// The tools the server offers that require rights of their own.
+const offeredOf = (config: EccliumConfig) =>
+  createStdioCatalog({
+    readOnly: config.readOnly,
+    toolsets: withRights(config.toolsets),
+    writeConfirmation: config.writeConfirmation,
+  }).list();
+
+/**
+ * Whether the server offers a tool that writes to ChurchTools. The tool
+ * that confirms an echo writes nothing itself and requires no right, so
+ * it does not count; nor does `ECCLIUM_READ_ONLY=false` with toolsets
+ * that have no tool to write.
+ *
+ * @param config - The configuration of the server.
+ * @returns Whether a write can reach ChurchTools.
+ * @example
+ * ```ts
+ * if (offersWrites(config)) countEmptyInteractivePart();
+ * ```
+ */
+export function offersWrites(config: EccliumConfig): boolean {
+  return offeredOf(config).some(
+    (tool) =>
+      tool.meta.capability === 'write' && tool.meta.requiredRights.length > 0,
+  );
+}
+
 /**
  * Reads and judges the rights of the account of the server.
  *
@@ -92,11 +120,7 @@ export async function checkServerRights(
   options: ServerRightsOptions,
 ): Promise<ServerRightsCheck> {
   const { config, reading } = options;
-  const offered = createStdioCatalog({
-    readOnly: config.readOnly,
-    toolsets: withRights(config.toolsets),
-    writeConfirmation: config.writeConfirmation,
-  }).list();
+  const offered = offeredOf(config);
   // Every tool that writes, to tell a right to write from one to read.
   const known = createStdioCatalog({
     readOnly: false,

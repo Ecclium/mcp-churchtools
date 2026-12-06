@@ -114,11 +114,12 @@ export const secretFileCheckRelaxedText =
   'Eigentümer und Rechte der Dateien mit Geheimnissen prüft Ecclium nicht, weil ‹ECCLIUM_SECRET_FILE_CHECK› auf ‹relaxed› steht. Legen Sie die Dateien dem Benutzer des Images mit den Rechten 400 oder 600 ab, sobald Ihre Plattform es erlaubt, und entfernen Sie die Variable.';
 
 /**
- * Under the findings of the policy of a server that writes: the empty
- * interactive part counts, unlike the other findings of the policy.
+ * Under the findings of the policy of a server that offers tools to
+ * write: the empty interactive part counts, unlike the other findings of
+ * the policy.
  */
 export const interactiveCountedText =
-  '  Der Befund zum leeren interaktiven Teil zählt für den Exit-Code, weil der Server schreibt. Liest er nur, mit ‹ECCLIUM_READ_ONLY›, zählt er nicht.';
+  '  Der Befund zum leeren interaktiven Teil zählt für den Exit-Code, weil der Server Tools zum Schreiben anbietet. Ohne solche Tools, etwa mit ‹ECCLIUM_READ_ONLY›, zählt er nicht.';
 
 /** What this version does not check yet over HTTP. */
 export const httpNotCheckedText =

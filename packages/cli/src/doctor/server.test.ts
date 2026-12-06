@@ -484,9 +484,9 @@ describe('ecclium doctor for a server', () => {
     ).toEqual([]);
   });
 
-  it('counts the empty interactive part only when the server writes', async () => {
+  it('counts the empty interactive part only when the server offers tools to write', async () => {
     const counted =
-      '  Der Befund zum leeren interaktiven Teil zählt für den Exit-Code, weil der Server schreibt. Liest er nur, mit ‹ECCLIUM_READ_ONLY›, zählt er nicht.';
+      '  Der Befund zum leeren interaktiven Teil zählt für den Exit-Code, weil der Server Tools zum Schreiben anbietet. Ohne solche Tools, etwa mit ‹ECCLIUM_READ_ONLY›, zählt er nicht.';
     const empty =
       '  Befund: Der interaktive Teil hat keine Einträge. Bestätigte Schreibvorgänge dürfen dann auf jedes Ziel, das das Dienstkonto schreiben darf, ausser bei Gruppen und Diensten. Empfohlen sind Einträge für die Ziele, auf die Ecclium schreiben soll.';
     const writing = { readOnly: false, toolsets: ['wiki'] } as const;
@@ -508,6 +508,17 @@ describe('ecclium doctor for a server', () => {
     expect(fine.code).toBe(exitCodes.ok);
     expect(fine.stdout).not.toContain(counted);
     expect(fine.stdout.at(-1)).toBe('Ergebnis: kein Befund zum Server.');
+    // Writes allowed, but no toolset with a tool to write: nothing can
+    // reach ChurchTools, so the line stays and does not count.
+    const persons = { readOnly: false, toolsets: ['persons'] } as const;
+    const none = await setup({
+      writing: { categories: [] },
+      extra: { ECCLIUM_TOOLSETS: 'persons' },
+      rights: rightsOf(persons),
+    }).doctor();
+    expect(none.code).toBe(exitCodes.ok);
+    expect(none.stdout).toContain(empty);
+    expect(none.stdout).not.toContain(counted);
     // A server that only reads never writes: the line stays and does not
     // count.
     const read = await setup().doctor();

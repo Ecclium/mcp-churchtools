@@ -6,9 +6,10 @@
  *
  * The findings of the policy show as `ecclium config check` shows them
  * and do not count for the exit code, because they are often meant. One
- * does: an empty interactive part of a server that writes, which lets a
- * confirmed write reach every target the account may write to (ADR 0032).
- * A server that only reads never writes, so there it does not count.
+ * does: an empty interactive part of a server that offers tools to write,
+ * which lets a confirmed write reach every target the account may write
+ * to (ADR 0032). A server without such a tool never writes, so there it
+ * does not count.
  *
  * It reads the rights of the account of the server with `ct_whoami`, which
  * leaves a line in the audit, and times the answers for the clock. Without
@@ -27,7 +28,7 @@ import { withReading } from '../policy/names.js';
 import { watchClock } from './clock.js';
 import type { DoctorOptions } from './doctor.js';
 import { checkImageAge } from './image.js';
-import { checkServerRights } from './server-rights.js';
+import { checkServerRights, offersWrites } from './server-rights.js';
 import {
   clockSection,
   configInvalidTexts,
@@ -125,7 +126,7 @@ export async function runServerDoctor(
   write(policy);
   let policyFindings = countFindings(policy);
   const openWrites =
-    !config.readOnly && config.policy.interactive.targets.length === 0;
+    config.policy.interactive.targets.length === 0 && offersWrites(config);
   if (openWrites) {
     findings += 1;
     policyFindings -= 1;
