@@ -70,6 +70,14 @@ describe('hiddenStep', () => {
       used: chunk.length,
       ended: 'line',
     });
+    // Arrow keys in application mode.
+    expect(hiddenStep('', `a${escape}OAb${escape}OD\r`).text).toBe('ab');
+  });
+
+  it('keeps a control sequence the terminal split for the next chunk', () => {
+    expect(hiddenStep('ab', `c${escape}[1;`)).toEqual({ text: 'abc', used: 1 });
+    expect(hiddenStep('abc', `${escape}[1;5Cd\r`).text).toBe('abcd');
+    expect(hiddenStep('', `a${escape}O`)).toEqual({ text: 'a', used: 1 });
   });
 });
 
@@ -146,8 +154,8 @@ describe('createPrompter', () => {
     });
     expect(prompter.terminal).toBe(true);
     const answer = prompter.read(true);
-    input.send('to');
-    input.send('ken\rnext\n');
+    input.send(`to${escape}[`);
+    input.send('Aken\rnext\n');
     expect(await answer).toEqual({ kind: 'line', text: 'token' });
     expect(input.rawModes).toEqual([true, false]);
     expect(newLines).toBe(1);

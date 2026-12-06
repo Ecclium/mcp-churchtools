@@ -63,16 +63,19 @@ const erase = String.fromCharCode(127);
 const backspace = String.fromCharCode(8);
 const escape = String.fromCharCode(27);
 
-// The end of a control sequence such as an arrow key: ESC [ then
-// parameters, ended by a character from @ to ~.
-const finalOf = (chunk: string, from: number): number => {
-  let at = from;
-  while (at < chunk.length) {
-    const code = chunk.charCodeAt(at);
-    at += 1;
-    if (code >= 0x40 && code <= 0x7e) break;
+// Where a control sequence such as an arrow key ends: ESC [ and
+// parameters, ended by a character from @ to ~, or ESC O and one
+// character, as arrow keys in application mode send. Undefined while the
+// chunk ends inside it. `from` is the index of the [ or the O.
+const sequenceEndOf = (chunk: string, from: number): number | undefined => {
+  if (chunk.charAt(from) === 'O') {
+    return from + 2 <= chunk.length ? from + 2 : undefined;
   }
-  return at;
+  for (let at = from + 1; at < chunk.length; at += 1) {
+    const code = chunk.charCodeAt(at);
+    if (code >= 0x40 && code <= 0x7e) return at + 1;
+  }
+  return undefined;
 };
 
 /**
@@ -97,6 +100,8 @@ export function hiddenStep(text: string, chunk: string): HiddenStep {
     at += 1;
     if (character === enter || character === newline) {
       // A paste ends with CR LF on some terminals: the LF goes too.
+      // shortcut: an LF that comes in the next chunk stays as an empty
+      // answer to the next question; hold it back if a terminal splits so.
       if (character === enter && chunk.charAt(at) === newline) at += 1;
       return { text: typed, used: at, ended: 'line' };
     }
@@ -110,7 +115,16 @@ export function hiddenStep(text: string, chunk: string): HiddenStep {
       continue;
     }
     if (character === escape) {
-      at = chunk.charAt(at) === '[' ? finalOf(chunk, at + 1) : at + 1;
+      const next = chunk.charAt(at);
+      if (next !== '[' && next !== 'O') {
+        // Alt with a key: both go.
+        at += 1;
+        continue;
+      }
+      const end = sequenceEndOf(chunk, at);
+      // Split over two chunks: the rest of the sequence comes with the next.
+      if (end === undefined) return { text: typed, used: at - 1 };
+      at = end;
       continue;
     }
     if (character.charCodeAt(0) < 0x20) continue;
