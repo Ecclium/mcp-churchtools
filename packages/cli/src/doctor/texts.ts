@@ -27,6 +27,7 @@ import { type ClockCheck, clockIsOff } from './clock.js';
 import type { DoctorTarget } from './doctor.js';
 import type { CheckedTarget, EgressCheck } from './egress.js';
 import { outsideTarget } from './egress.js';
+import { type ImageAgeCheck, maxImageAgeDays } from './image.js';
 import type { ServerRightsCheck } from './server-rights.js';
 
 /** Lines of a section and how many of them are findings. */
@@ -112,13 +113,9 @@ export const warningsHeadingTexts: Readonly<Record<DoctorTarget, string>> =
 export const secretFileCheckRelaxedText =
   'Eigentümer und Rechte der Dateien mit Geheimnissen prüft Ecclium nicht, weil ‹ECCLIUM_SECRET_FILE_CHECK› auf ‹relaxed› steht. Legen Sie die Dateien dem Benutzer des Images mit den Rechten 400 oder 600 ab, sobald Ihre Plattform es erlaubt, und entfernen Sie die Variable.';
 
-/** What this version does not check yet, for each kind of the check. */
-export const notCheckedTexts: Readonly<Record<DoctorTarget, string>> =
-  Object.freeze({
-    stdio: 'Nicht geprüft in dieser Fassung: das Alter des Images.',
-    http: 'Nicht geprüft in dieser Fassung: das Alter des Images, die Bearer-Tokens und der Anmeldedienst.',
-    runner: 'Nicht geprüft in dieser Fassung: das Alter des Images.',
-  });
+/** What this version does not check yet over HTTP. */
+export const httpNotCheckedText =
+  'Nicht geprüft in dieser Fassung: die Bearer-Tokens und der Anmeldedienst.';
 
 const plural = (count: number, one: string, many: string): string =>
   count === 1 ? `1 ${one}` : `${formatNumber(count)} ${many}`;
@@ -627,6 +624,55 @@ export function clockSection(check: ClockCheck, showValues: boolean): Section {
   return {
     lines: [
       `${findingPrefix}${showValues ? exact : 'Die lokale Uhr weicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.'} Zeitstempel im Audit und in den Logs stimmen dann nicht, und was von der Zeit abhängt, etwa Anmeldungen über OAuth oder die Zeitpläne des Runners, kann scheitern oder zur falschen Zeit laufen. Lassen Sie die Uhr über NTP stellen; in einem Container gilt die Uhr des Hosts.`,
+    ],
+    findings: 1,
+  };
+}
+
+/**
+ * The line of the age of the image. The day of the build is no secret and
+ * shows also without `--show-values`.
+ *
+ * @param check - How the age of the image came out.
+ * @returns The line and whether it is a finding.
+ * @example
+ * ```ts
+ * imageAgeSection(checkImageAge(Date.now()));
+ * ```
+ */
+export function imageAgeSection(check: ImageAgeCheck): Section {
+  switch (check.kind) {
+    case 'outside':
+      return {
+        lines: [
+          'Alter des Images: nicht geprüft, weil ‹ecclium doctor› nicht im offiziellen Image läuft.',
+        ],
+        findings: 0,
+      };
+    case 'unreadable':
+      return {
+        lines: [
+          'Alter des Images: nicht geprüft, weil die Datei mit dem Tag des Images fehlt, nicht dem Benutzer root gehört oder keinen Tag enthält.',
+        ],
+        findings: 0,
+      };
+    case 'future':
+      return {
+        lines: [
+          `Alter des Images: nicht geprüft, weil der Tag des Images, der ${dayText(check.day)}, nach dem heutigen liegt. Prüfen Sie die Uhr.`,
+        ],
+        findings: 0,
+      };
+    case 'dated':
+      break;
+  }
+  const age = `${plural(check.days, 'Tag', 'Tage')}, gebaut am ${dayText(check.day)}`;
+  if (check.days <= maxImageAgeDays) {
+    return { lines: [`Alter des Images: ${age}.`], findings: 0 };
+  }
+  return {
+    lines: [
+      `${findingPrefix}Das Image ist älter als ${String(maxImageAgeDays)} Tage: ${age}. Seine Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung.`,
     ],
     findings: 1,
   };

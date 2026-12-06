@@ -67,6 +67,7 @@ import {
 import { checkAccounts } from './accounts.js';
 import { watchClock } from './clock.js';
 import { checkEgress, type EgressProbes, egressProbes } from './egress.js';
+import { checkImageAge, type ImageFileSystem } from './image.js';
 import { runServerDoctor } from './server.js';
 import {
   accountsNoAuditText,
@@ -79,8 +80,8 @@ import {
   egressSection,
   findingPrefix,
   headingTexts,
+  imageAgeSection,
   noProvidersText,
-  notCheckedTexts,
   providerUseText,
   resultText,
   routinesCountText,
@@ -121,8 +122,13 @@ export interface DoctorOptions {
     ((options: HttpTransportOptions) => HttpTransport) | undefined;
   /** Replaces `writeSync` of the stderr writer of the logs. */
   readonly writeSync?: WriteSyncFn | undefined;
-  /** Replaces the time, for the day of the exceptions of the policy. */
+  /**
+   * Replaces the time, for the day of the exceptions of the policy, the
+   * clock and the age of the image.
+   */
   readonly now?: (() => number) | undefined;
+  /** Replaces the file functions of the check of the age of the image. */
+  readonly imageFiles?: ImageFileSystem | undefined;
 }
 
 // The section of the providers: the summary of `config check`, which
@@ -238,10 +244,18 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
   // The clock from the answers of the reads of the accounts (ADR 0080).
   const now = options.now ?? (() => systemClock.now());
   const clock = watchClock(now, options.createTransport);
-  const time = (): readonly string[] => {
-    const section = clockSection(clock.check(), showValues);
-    findings += section.findings;
-    return section.lines;
+  // The clock, the age of the image and the result, at the end of each
+  // report.
+  const ending = (): readonly string[] => {
+    const lines: string[] = [];
+    for (const section of [
+      clockSection(clock.check(), showValues),
+      imageAgeSection(checkImageAge(now(), options.imageFiles)),
+    ]) {
+      lines.push(...section.lines);
+      findings += section.findings;
+    }
+    return [...lines, result()];
   };
 
   if (!started.ok) {
@@ -266,7 +280,7 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
       case 'routine_unknown':
         break;
     }
-    write([accountsSkippedText, ...time(), result(), notCheckedTexts[target]]);
+    write([accountsSkippedText, ...ending()]);
     return exitCodes.dataError;
   }
 
@@ -302,19 +316,14 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
     // The audit file or the folder of the counters could not be used; the
     // text is on stderr.
     findings += 1;
-    write([
-      `${findingPrefix}${accountsNoAuditText}`,
-      ...time(),
-      result(),
-      notCheckedTexts[target],
-    ]);
+    write([`${findingPrefix}${accountsNoAuditText}`, ...ending()]);
     return exitCodes.dataError;
   }
   const accounts = accountsSection(read.value);
   write(accounts.lines);
   findings += accounts.findings;
 
-  write([...time(), result(), notCheckedTexts[target]]);
+  write(ending());
   return findings === 0 ? exitCodes.ok : exitCodes.dataError;
 }
 

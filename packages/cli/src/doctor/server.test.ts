@@ -30,6 +30,7 @@ import { run } from '../main.js';
 import { warningText } from '../messages/index.js';
 import { createStdioCatalog } from '../stdio/catalog.js';
 import { type DoctorTarget, runDoctor } from './doctor.js';
+import type { ImageFileSystem } from './image.js';
 import { secretFileCheckRelaxedText } from './texts.js';
 
 // `ecclium doctor` and `ecclium doctor --http` over real temporary
@@ -39,6 +40,21 @@ import { secretFileCheckRelaxedText } from './texts.js';
 // data are made up.
 
 const day = Date.parse('2026-12-06T10:00:00Z');
+
+// The official image the test plays, built on the given day; no test
+// depends on the file system of the host.
+const imageOf = (built: string): ImageFileSystem => ({
+  lstatSync: () => ({ isFile: () => true, uid: 0, mode: 0o100444 }),
+  readFileSync: () => `${built}\n`,
+});
+const outsideImage: ImageFileSystem = {
+  lstatSync: () => {
+    throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+  },
+  readFileSync: () => {
+    throw new Error('not read outside the image');
+  },
+};
 const json = { headers: { 'content-type': 'application/json' } };
 
 const cleanup: string[] = [];
@@ -232,6 +248,7 @@ const setup = (options: SetupOptions = {}) => {
       readonly target?: Exclude<DoctorTarget, 'runner'>;
       readonly showValues?: boolean;
       readonly load?: typeof loadConfig;
+      readonly imageFiles?: ImageFileSystem;
     } = {},
   ) => {
     const stdout: string[] = [];
@@ -254,6 +271,7 @@ const setup = (options: SetupOptions = {}) => {
         return length;
       },
       now: () => day,
+      imageFiles: call.imageFiles ?? imageOf('2026-11-26'),
     });
     assertNoCanary(
       [stdout, stderr, logs],
@@ -301,6 +319,39 @@ describe('ecclium doctor for a server', () => {
     ]);
     expect(stdout).toContain(
       'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    );
+  });
+
+  it('ends with the clock, the age of the image and the result', async () => {
+    const { doctor } = setup();
+    const stdio = await doctor();
+    expect(stdio.code).toBe(exitCodes.ok);
+    expect(stdio.stdout.slice(-3)).toEqual([
+      'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
+      'Alter des Images: 10 Tage, gebaut am 26.11.2026.',
+      'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    ]);
+    const http = await doctor({ target: 'http' });
+    expect(http.stdout.slice(-2)).toEqual([
+      'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+      'Nicht geprüft in dieser Fassung: die Bearer-Tokens und der Anmeldedienst.',
+    ]);
+  });
+
+  it('counts an image older than 90 days as a finding, and checks no age outside the image', async () => {
+    const { doctor } = setup();
+    const old = await doctor({ imageFiles: imageOf('2026-09-06') });
+    expect(old.code).toBe(exitCodes.dataError);
+    expect(findings(old.stdout)).toContain(
+      'Befund: Das Image ist älter als 90 Tage: 91 Tage, gebaut am 06.09.2026. Seine Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung.',
+    );
+    expect(old.stdout).toContain(
+      'Ergebnis: 1 Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    );
+    const outside = await doctor({ imageFiles: outsideImage });
+    expect(outside.code).toBe(exitCodes.ok);
+    expect(outside.stdout).toContain(
+      'Alter des Images: nicht geprüft, weil ‹ecclium doctor› nicht im offiziellen Image läuft.',
     );
   });
 
@@ -604,6 +655,7 @@ describe('ecclium doctor for a server', () => {
           return length;
         },
         doctor: {
+          imageFiles: outsideImage,
           load: loadConfig,
           createTransport,
           writeSync: (_fd, _buffer, _offset, length) => length,

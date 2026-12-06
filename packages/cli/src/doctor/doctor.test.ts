@@ -36,6 +36,7 @@ import { warningText } from '../messages/index.js';
 import { createRunnerCatalog } from '../runner/start.js';
 import { runDoctor } from './doctor.js';
 import type { EgressProbes } from './egress.js';
+import type { ImageFileSystem } from './image.js';
 import { secretFileCheckRelaxedText } from './texts.js';
 
 // `ecclium doctor` over real temporary folders, the loader of the runner,
@@ -48,6 +49,21 @@ const wikiRoutine = 'wochen-bericht';
 const draftRoutine = 'termin-entwurf';
 const json = { headers: { 'content-type': 'application/json' } };
 const day = Date.parse('2026-11-13T10:00:00Z');
+
+// The official image the test plays, built on the given day; no test
+// depends on the file system of the host.
+const imageOf = (built: string): ImageFileSystem => ({
+  lstatSync: () => ({ isFile: () => true, uid: 0, mode: 0o100444 }),
+  readFileSync: () => `${built}\n`,
+});
+const outsideImage: ImageFileSystem = {
+  lstatSync: () => {
+    throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+  },
+  readFileSync: () => {
+    throw new Error('not read outside the image');
+  },
+};
 // An answer of ChurchTools with its time, that of the clock of the test.
 const answer = {
   headers: { ...json.headers, date: new Date(day).toUTCString() },
@@ -380,6 +396,7 @@ const setup = (options: SetupOptions = {}) => {
       readonly showValues?: boolean;
       readonly probes?: EgressProbes;
       readonly load?: typeof loadConfig;
+      readonly imageFiles?: ImageFileSystem;
     } = {},
   ) => {
     const stdout: string[] = [];
@@ -403,6 +420,7 @@ const setup = (options: SetupOptions = {}) => {
         return length;
       },
       now: () => day,
+      imageFiles: call.imageFiles ?? imageOf('2026-11-03'),
     });
     assertNoCanary(
       [stdout, stderr, logs],
@@ -518,15 +536,11 @@ describe('ecclium doctor', () => {
         'Befund: Der interaktive Teil hat keine Einträge.',
       ) as string,
     ]);
-    expect(stdout.at(-2)).toBe(
-      'Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
-    );
-    expect(stdout.at(-3)).toBe(
+    expect(stdout.slice(-3)).toEqual([
       'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
-    );
-    expect(stdout.at(-1)).toBe(
-      'Nicht geprüft in dieser Fassung: das Alter des Images.',
-    );
+      'Alter des Images: 10 Tage, gebaut am 03.11.2026.',
+      'Ergebnis: kein Befund zu Weg, Anbietern, Routinen und Konten. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    ]);
     // ct_whoami with each account, each with its line in the audit, in the
     // mode operator, and no other request.
     expect(requests).toEqual([
@@ -821,9 +835,29 @@ describe('ecclium doctor', () => {
     expect(stdout).toContain(
       'Uhr: nicht geprüft, weil keine Antwort von ChurchTools vorliegt.',
     );
+    expect(stdout).toContain(
+      'Alter des Images: 10 Tage, gebaut am 03.11.2026.',
+    );
     expect(
       findings(stdout).filter((line) => line.startsWith('Befund: ')),
     ).toHaveLength(1);
+  });
+
+  it('counts an image older than 90 days as a finding, and checks no age outside the image', async () => {
+    const { doctor } = setup();
+    const old = await doctor({ imageFiles: imageOf('2026-08-14') });
+    expect(old.code).toBe(exitCodes.dataError);
+    expect(findings(old.stdout)).toContain(
+      'Befund: Das Image ist älter als 90 Tage: 91 Tage, gebaut am 14.08.2026. Seine Basis-Images von Node.js und Debian sind per Digest fest, darum macht ein neues Bauen aus demselben Kontext nichts jünger. Aktualisieren Sie Ecclium auf eine neuere Fassung.',
+    );
+    expect(old.stdout.at(-1)).toBe(
+      'Ergebnis: 1 Befund zu Weg, Anbietern, Routinen und Konten. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
+    );
+    const outside = await doctor({ imageFiles: outsideImage });
+    expect(outside.code).toBe(exitCodes.ok);
+    expect(outside.stdout.at(-2)).toBe(
+      'Alter des Images: nicht geprüft, weil ‹ecclium doctor› nicht im offiziellen Image läuft.',
+    );
   });
 
   it('checks no account when the audit file cannot be opened', async () => {
@@ -875,7 +909,13 @@ describe('ecclium doctor', () => {
           }
           return length;
         },
-        doctor: { probes, load: loadConfig, createTransport, now: () => day },
+        doctor: {
+          probes,
+          load: loadConfig,
+          createTransport,
+          now: () => day,
+          imageFiles: outsideImage,
+        },
       },
     );
     expect(code).toBe(exitCodes.ok);

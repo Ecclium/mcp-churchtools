@@ -23,6 +23,7 @@ import { policyLines, renderConfigReport } from '../output/index.js';
 import { withReading } from '../policy/names.js';
 import { watchClock } from './clock.js';
 import type { DoctorOptions } from './doctor.js';
+import { checkImageAge } from './image.js';
 import { checkServerRights } from './server-rights.js';
 import {
   clockSection,
@@ -31,7 +32,8 @@ import {
   countFindings,
   findingPrefix,
   headingTexts,
-  notCheckedTexts,
+  httpNotCheckedText,
+  imageAgeSection,
   resultText,
   runnerHintText,
   secretFileCheckRelaxedText,
@@ -120,10 +122,8 @@ export async function runServerDoctor(
   const policyFindings = countFindings(policy);
 
   // The clock from the answers of the reads below (ADR 0080).
-  const clock = watchClock(
-    options.now ?? (() => systemClock.now()),
-    options.createTransport,
-  );
+  const now = options.now ?? (() => systemClock.now());
+  const clock = watchClock(now, options.createTransport);
   const { stateDir } = config;
   if (stateDir === undefined) {
     // Over stdio the folder of state is optional; without it the server
@@ -154,13 +154,17 @@ export async function runServerDoctor(
       write([`${findingPrefix}${serverRightsNoAuditText}`]);
     }
   }
-  const time = clockSection(clock.check(), options.showValues);
-  write(time.lines);
-  findings += time.findings;
+  for (const section of [
+    clockSection(clock.check(), options.showValues),
+    imageAgeSection(checkImageAge(now(), options.imageFiles)),
+  ]) {
+    write(section.lines);
+    findings += section.findings;
+  }
 
   write([
     resultText({ target, findings, policyFindings, policyCounted: false }),
-    notCheckedTexts[target],
+    ...(target === 'http' ? [httpNotCheckedText] : []),
   ]);
   return findings === 0 ? exitCodes.ok : exitCodes.dataError;
 }

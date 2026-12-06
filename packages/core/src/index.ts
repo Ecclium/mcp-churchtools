@@ -86,6 +86,7 @@ export {
   runnerTokenPrefix,
   type RunnerHealthConfig,
   searchToolsVariableName,
+  isOfficialImage,
   type SecretFileCheck,
   secretFileChecks,
   type SettingKey,
