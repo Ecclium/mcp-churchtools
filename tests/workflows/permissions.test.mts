@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import { jobsOf } from '../support/workflows.mts';
 
-// Rights and secrets of every job in every workflow (ADR 0021, ADR 0050,
-// ADR 0077, ADR 0079). Each workflow starts without permissions, and each
+// Rights and secrets of every job in every workflow (ADR 0021, ADR 0040,
+// ADR 0050, ADR 0077, ADR 0079). Each workflow starts without permissions, and each
 // job only reads, except the jobs named below with exactly the rights they
 // need. Only the jobs review of security-review.yml and code-review.yml read
 // a secret, each in one input of one step. No workflow runs on
@@ -35,6 +35,9 @@ const wider: Readonly<Record<string, string>> = {
   // Write the one comment of a review and hold no key.
   'code-review.yml comment': 'pull-requests: write',
   'security-review.yml comment': 'pull-requests: write',
+  // Signs the checksums of the tarballs and stores the attestation at
+  // GitHub, started by hand and without code of the repository (ADR 0040).
+  'release.yml attest': 'attestations: write, contents: read, id-token: write',
 };
 
 /** The lines in all workflows that may read a secret, each once. */
@@ -162,6 +165,7 @@ describe('rights and secrets of the workflows', () => {
       'ci.yml',
       'code-review.yml',
       'pr-meta.yml',
+      'release.yml',
       'scorecard.yml',
       'security-review.yml',
     ]);
@@ -332,6 +336,22 @@ describe('rights and secrets of the workflows', () => {
               ),
           ] as const,
       ),
+      [
+        'release.yml',
+        (text) =>
+          text.replace(
+            /^( +)id-token: write.*$/m,
+            '$1id-token: write\n$1packages: write',
+          ),
+      ],
+      [
+        'release.yml',
+        (text) =>
+          text.replace(
+            /^ {6}contents: read$/m,
+            '      contents: read\n      id-token: write',
+          ),
+      ],
       [
         'ci.yml',
         (text) => text.replace(/^on:\n/m, '"on":\n  pull_request_target:\n'),
