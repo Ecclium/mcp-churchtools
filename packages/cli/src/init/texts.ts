@@ -13,7 +13,7 @@ const quote = (text: string): string => `‹${text}›`;
 /** The lines before the first question. */
 export const introLines: readonly string[] = Object.freeze([
   'ecclium init richtet das Bundle in diesem Ordner ein: server.env, runner.env, config/, egress/targets.conf und die Geheimnisse in secrets/.',
-  'Es fragt nacheinander; eine leere Antwort nimmt den Wert in Klammern. Tokens und Schlüssel tippen Sie unsichtbar. Es schreibt erst, wenn alle Antworten passen, und bricht mit Ctrl-C ab, ohne etwas zu hinterlassen.',
+  'Es fragt nacheinander; eine leere Antwort nimmt den Wert in Klammern. Tokens und Schlüssel tippen Sie unsichtbar. Es schreibt erst, wenn alle Antworten passen, und bricht mit Ctrl-C ab, ohne eine Datei des Bundles zu schreiben.',
 ]);
 
 /** The questions, in their order. */
@@ -82,15 +82,16 @@ export const stopTexts = Object.freeze({
   stateFolderFailed:
     'ecclium init kann den Ordner init-state für sein Audit nicht anlegen oder nicht verwenden.',
   noTerminal:
-    'Ohne Terminal fragt ecclium init nicht ein zweites Mal. Es hat nichts geschrieben.',
+    'Ohne Terminal fragt ecclium init nicht ein zweites Mal. Es hat keine Datei des Bundles geschrieben.',
   ended:
-    'Die Eingabe endete vor der letzten Frage. ecclium init hat nichts geschrieben.',
-  cancelled: 'Abgebrochen. ecclium init hat nichts geschrieben.',
+    'Die Eingabe endete vor der letzten Frage. ecclium init hat keine Datei des Bundles geschrieben.',
+  cancelled:
+    'Abgebrochen. ecclium init hat keine Datei des Bundles geschrieben.',
   unreachable:
-    'ecclium init erreicht ChurchTools nicht. Prüfen Sie die Adresse und das Netz des Rechners. Es hat nichts geschrieben.',
+    'ecclium init erreicht ChurchTools nicht. Prüfen Sie die Adresse und das Netz des Rechners. Es hat keine Datei des Bundles geschrieben.',
   environment:
-    'Die Umgebung von ecclium init selbst passt nicht, etwa eine Option von TLS in NODE_OPTIONS. Es hat nichts geschrieben.',
-  gate: 'Die Konfiguration aus diesen Antworten liesse Server oder Runner nicht starten. ecclium init hat nichts geschrieben.',
+    'Die Umgebung von ecclium init selbst passt nicht, etwa eine Option von TLS in NODE_OPTIONS. Es hat keine Datei des Bundles geschrieben.',
+  gate: 'Die Konfiguration aus diesen Antworten liesse Server oder Runner nicht starten. ecclium init hat keine Datei des Bundles geschrieben.',
   writeFailed:
     'ecclium init konnte die Dateien nicht schreiben und hat entfernt, was es schon geschrieben hatte.',
   writeLeft:

@@ -119,7 +119,7 @@ Mit `--user` läuft es als Ihr Benutzer, und die Dateien gehören Ihnen, bis `fi
 6. dem Sprachmodell der Routinen: Endpunkt, Name, Kurzname des Anbieters, Land des Rechenzentrums, ausserhalb der Schweiz und des EWR die Grundlage der Übermittlung, ob es sich an ein JSON-Schema hält, und dem Schlüssel des Anbieters ([Anbieter](../providers.md));
 7. der Adresse des Anmeldediensts, leer ohne den [OAuth-Modus](http.md#oauth-modus).
 
-Tokens und den Schlüssel tippen Sie unsichtbar. `init` zeigt sie nie und schreibt sie nur in `secrets/`. Eine Antwort, die nicht passt, fragt es noch einmal ab. Ctrl-C bricht ab, ohne etwas zu hinterlassen.
+Tokens und den Schlüssel tippen Sie unsichtbar. `init` zeigt sie nie und schreibt sie nur in `secrets/`. Eine Antwort, die nicht passt, fragt es noch einmal ab. Ctrl-C bricht ab, ohne eine Datei des Bundles zu schreiben; nur `init-state/` mit dem Audit seiner Lesevorgänge bleibt.
 
 Mit jedem Token liest `init` die Rechte seines Kontos mit `ct_whoami`, beide Lesevorgänge in einem Lauf im Audit unter `init-state/`. Beim Server nennt es wie `ecclium doctor` Rechte, die seine Tools nicht brauchen, und Rechte, die ihnen fehlen ([Prüfen mit `ecclium doctor`](doctor.md)). Beim Runner nennt es die Rechte; welche seine Routinen brauchen, prüft `doctor --runner` in Schritt 7. Gehören beide Tokens zum selben Konto, warnt es. Ein Befund hält `init` nicht an. Erreicht es ChurchTools nicht, endet es mit 69.
 
