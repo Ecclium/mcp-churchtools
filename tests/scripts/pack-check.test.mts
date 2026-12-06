@@ -320,6 +320,27 @@ describe('imports of the bundle', () => {
     expect(found.computed).toBe(1);
   });
 
+  it('reads the require that newer bundles make on first use', () => {
+    const found = importSpecifiers(
+      [
+        'function __require() {',
+        '  const require = __createRequire(import.meta.url);',
+        '  __require = () => require;',
+        '  return require;',
+        '}',
+        'const a = __require()("node:assert");',
+        'const b = __require()(`undici`);',
+        'const c = __require()(name);',
+        'const d = __require();',
+        'const e = __require()(__require()("node:path").join("x"));',
+      ].join('\n'),
+      'x.js',
+    );
+    expect(found.all).toEqual(['node:assert', 'undici', 'node:path']);
+    // The computed name of c, the bare call of d and the outer call of e.
+    expect(found.computed).toBe(3);
+  });
+
   const bundle = (entries: Record<string, string>): Map<string, string> =>
     new Map(Object.entries(entries));
 
@@ -341,6 +362,8 @@ describe('imports of the bundle', () => {
     ['a module outside dist', 'import "../src/x.js";'],
     ['a chunk in a subfolder', 'import "./sub/x.js";'],
     ['another package by require', '__require("hono");'],
+    ['another package by the lazy require', '__require()("hono");'],
+    ['a computed lazy require', '__require()(name);'],
     ['a computed import', 'await import(name);'],
     ['a computed require', 'require(name);'],
     ['a built-in name without its prefix', 'import "sqlite";'],
