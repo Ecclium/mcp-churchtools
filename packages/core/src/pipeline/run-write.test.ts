@@ -16,6 +16,7 @@ import {
   maxRunPageListPages,
   resolveRunPage,
   runNeedsOf,
+  serverRightsOf,
 } from './run-write.js';
 
 // The client as resolveRunPage takes it; the raw client stays out of the
@@ -551,6 +552,127 @@ describe('the needs of the account of a run', () => {
           day,
         ),
       ).toBeUndefined();
+    });
+  });
+});
+
+// The check of ecclium doctor judges the account of the server by the
+// tools the server offers and the targets of the interactive part
+// (ADR 0080).
+describe('the rights of the account of the server', () => {
+  const wikiView: RightRef = { module: 'churchwiki', right: 'view' };
+  const wikiEdit: RightRef = { module: 'churchwiki', right: 'edit category' };
+  const eventsView: RightRef = { module: 'churchservice', right: 'view' };
+  const personLevel: RightRef = {
+    module: 'churchdb',
+    right: 'security level person',
+  };
+  const read = (...requiredRights: RightRef[]) => ({
+    meta: { capability: 'read', requiredRights },
+  });
+  const write = (...requiredRights: RightRef[]) => ({
+    meta: { capability: 'write', requiredRights },
+  });
+  const events = read(eventsView);
+  const wikiRead = read(wikiView);
+  const wikiWrite = write(wikiView, wikiEdit);
+  const offeredRead = [events, wikiRead] as unknown as CatalogEntry[];
+  const offeredWrite = [
+    events,
+    wikiRead,
+    wikiWrite,
+  ] as unknown as CatalogEntry[];
+  const known = offeredWrite;
+  const policyOf = (targets: readonly unknown[]) => {
+    const result = checkPolicy({
+      schema: 'policy.v1',
+      interactive: { targets },
+    });
+    if (!result.ok) throw new Error(result.code);
+    return result.policy;
+  };
+  const withTargets = policyOf([
+    {
+      target: { kind: 'wiki_category', id: 12, name: 'Berichte' },
+      tools: ['ct_wiki_page_append_section'],
+      maxPerDay: 5,
+    },
+    {
+      target: { kind: 'wiki_page', categoryId: 13, guid, name: 'Dienstplan' },
+      tools: ['ct_wiki_page_append_section'],
+      maxPerDay: 5,
+    },
+  ]);
+  const withoutTargets = policyOf([]);
+
+  it('names a right to write of a server that does not write, and a security level no tool needs', () => {
+    const found = serverRightsOf(offeredRead, known, withTargets, {
+      churchwiki: { view: true, 'edit category': [12] },
+      churchdb: { 'security level person': [1] },
+      churchservice: { view: true },
+    });
+    expect(found).toEqual({
+      beyond: [wikiEdit, personLevel],
+      missing: [],
+      writing: [wikiEdit],
+    });
+    expect(Object.isFrozen(found)).toBe(true);
+    expect(Object.isFrozen(found.beyond)).toBe(true);
+    expect(Object.isFrozen(found.writing)).toBe(true);
+  });
+
+  it('takes the categories of the targets for a server that writes', () => {
+    expect(
+      serverRightsOf(offeredWrite, known, withTargets, {
+        churchwiki: { view: true, 'edit category': [12, 13] },
+        churchservice: { view: true },
+      }),
+    ).toEqual({ beyond: [], missing: [], writing: [] });
+    const wider = serverRightsOf(offeredWrite, known, withTargets, {
+      churchwiki: { view: true, 'edit category': [12, 13, 14] },
+      churchservice: { view: true },
+    });
+    expect(wider.beyond).toEqual([wikiEdit]);
+    expect(wider.writing).toEqual([wikiEdit]);
+  });
+
+  it('does not judge the list of categories while the interactive part has no target', () => {
+    expect(
+      serverRightsOf(offeredWrite, known, withoutTargets, {
+        churchwiki: { view: true, 'edit category': true },
+        churchservice: { view: true },
+      }),
+    ).toEqual({ beyond: [], missing: [], writing: [] });
+    // A server that does not write still has no use for the right.
+    expect(
+      serverRightsOf(offeredRead, known, withoutTargets, {
+        churchwiki: { view: true, 'edit category': [12] },
+        churchservice: { view: true },
+      }).writing,
+    ).toEqual([wikiEdit]);
+  });
+
+  it('names what the tools offered need and the account lacks', () => {
+    expect(
+      serverRightsOf(offeredWrite, known, withTargets, {
+        churchwiki: { view: true, 'edit category': [12] },
+      }),
+    ).toEqual({ beyond: [], missing: [eventsView, wikiEdit], writing: [] });
+  });
+
+  it('counts a right that a tool to read also needs as no right to write', () => {
+    const shared = [
+      read(wikiView),
+      write(wikiView, wikiEdit),
+    ] as unknown as CatalogEntry[];
+    expect(
+      serverRightsOf([], shared, withTargets, {
+        churchwiki: { view: true, 'edit category': [12] },
+      }),
+    ).toEqual({
+      beyond: [wikiView, wikiEdit],
+      missing: [],
+      writing: [wikiEdit],
     });
   });
 });

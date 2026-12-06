@@ -30,7 +30,7 @@ import type {
   RightRef,
 } from '@ecclium/mcp-churchtools-plugin-api';
 
-import type { UnattendedEntry } from '../policy/schema.js';
+import type { InteractiveTarget, UnattendedEntry } from '../policy/schema.js';
 
 /** The right whose list of categories is compared with the policy. */
 export const wikiEditRight: RightRef = Object.freeze({
@@ -47,11 +47,12 @@ export interface RunAccountNeeds {
 }
 
 /**
- * The categories of the wiki the entries of an account of the policy
- * write to: the category of a target of a category or of a page.
+ * The categories of the wiki entries of the policy write to: the category
+ * of a target of a category or of a page. For an account of the runner the
+ * entries of the unattended part with its alias, for the account of the
+ * server those of the interactive part (ADR 0080).
  *
- * @param entries - The entries of the unattended part with the alias of
- *   the account.
+ * @param entries - The entries whose targets count.
  * @returns The IDs of the categories.
  * @example
  * ```ts
@@ -59,7 +60,7 @@ export interface RunAccountNeeds {
  * ```
  */
 export function editCategoriesOf(
-  entries: readonly UnattendedEntry[],
+  entries: readonly { readonly target: Readonly<InteractiveTarget> }[],
 ): ReadonlySet<number> {
   const categories = new Set<number>();
   for (const { target } of entries) {

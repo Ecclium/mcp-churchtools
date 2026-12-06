@@ -28,7 +28,7 @@ import type {
 
 import type { ChurchToolsClient } from '../churchtools/index.js';
 import type { Policy } from '../policy/schema.js';
-import type { ToolCatalog } from '../registry/index.js';
+import type { CatalogEntry, ToolCatalog } from '../registry/index.js';
 import {
   editCategoriesOf,
   rightsBeyond,
@@ -314,5 +314,101 @@ export function accountRightsOf(
     beyond: rightsBeyond(granted, needs),
     missing: rightsMissing(granted, needs),
     exceptions: Object.freeze(exceptions),
+  });
+}
+
+/** What `ecclium doctor` finds for the rights of the account of the server. */
+export interface ServerRights {
+  /**
+   * Module and name of each granted right no tool the server offers
+   * requires, in the order of the answer of ChurchTools; for the right to
+   * edit categories also a category outside the targets of the interactive
+   * part, as {@link accountRightsOf} judges it for an account of the runner.
+   */
+  readonly beyond: readonly RightRef[];
+  /**
+   * Module and name of each right a tool the server offers requires and
+   * the account lacks, in the order of the tools, each once; for the right
+   * to edit categories also when a category of a target is missing.
+   */
+  readonly missing: readonly RightRef[];
+  /**
+   * Those of {@link ServerRights.beyond} that only tools that write
+   * require: rights to write on an account whose server does not write, or
+   * does not offer the tool, in the same order.
+   */
+  readonly writing: readonly RightRef[];
+}
+
+/** A tool as {@link serverRightsOf} reads it: its capability and rights. */
+export type ServerTool = Pick<CatalogEntry, 'meta'>;
+
+/**
+ * Judges the rights of the account of the server for `ecclium doctor`
+ * (ADR 0080), with the comparison the write guard uses for an account of
+ * the runner: the needs are the rights the tools the server offers require
+ * and the categories of the targets of the interactive part. While that
+ * part has no target, a server that writes may write to every category
+ * the account may (ADR 0032), so the list of the right to edit categories
+ * is then not judged. Only names of modules and rights are compared, as
+ * for the runner: a security level some tool requires counts as needed,
+ * whatever its level.
+ *
+ * @param offered - The tools the server offers, as its catalog lists them.
+ * @param known - Every tool that tells a right to write from a right to
+ *   read: a catalog with the tools that write. A right only its tools that
+ *   write require is a right to write.
+ * @param policy - The checked policy.
+ * @param granted - The rights of the account, as ChurchTools grants them.
+ * @returns The rights that are too wide, those that are missing and those
+ *   among the first that only writes need, frozen.
+ * @example
+ * ```ts
+ * serverRightsOf(catalog.list(), writing.list(), policy, granted);
+ * ```
+ */
+export function serverRightsOf(
+  offered: readonly ServerTool[],
+  known: readonly ServerTool[],
+  policy: Policy,
+  granted: GrantedRights,
+): ServerRights {
+  const keyOf = ({ module, right }: RightRef): string =>
+    `${module}\u0000${right}`;
+  const rights = offered.flatMap((tool) => tool.meta.requiredRights);
+  const targets = policy.interactive.targets;
+  const writesWiki = offered.some(
+    (tool) =>
+      tool.meta.capability === 'write' &&
+      tool.meta.requiredRights.some(
+        (ref) => keyOf(ref) === keyOf(wikiEditRight),
+      ),
+  );
+  // Without a target, every category the account may edit is open to the
+  // writes of the server, so no category of the list is too wide.
+  const open = targets.length === 0 && writesWiki;
+  const needs: RunAccountNeeds = Object.freeze({
+    rights: Object.freeze(rights),
+    editCategories: editCategoriesOf(targets),
+  });
+  const beyond = rightsBeyond(granted, needs).filter(
+    (ref) => !open || keyOf(ref) !== keyOf(wikiEditRight),
+  );
+  const read = new Set(
+    known
+      .filter((tool) => tool.meta.capability !== 'write')
+      .flatMap((tool) => tool.meta.requiredRights.map(keyOf)),
+  );
+  const written = new Set(
+    known
+      .filter((tool) => tool.meta.capability === 'write')
+      .flatMap((tool) => tool.meta.requiredRights.map(keyOf)),
+  );
+  return Object.freeze({
+    beyond: Object.freeze(beyond),
+    missing: rightsMissing(granted, needs),
+    writing: Object.freeze(
+      beyond.filter((ref) => written.has(keyOf(ref)) && !read.has(keyOf(ref))),
+    ),
   });
 }

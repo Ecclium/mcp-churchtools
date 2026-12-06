@@ -335,6 +335,9 @@ export {
   type UndoSubject,
   type RunPageRef,
   type RightsException,
+  type ServerRights,
+  serverRightsOf,
+  type ServerTool,
 } from './pipeline/index.js';
 export {
   checkTransferBasis,
