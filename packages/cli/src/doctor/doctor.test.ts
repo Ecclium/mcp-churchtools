@@ -33,6 +33,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { exitCodes } from '../exit-codes.js';
 import { run } from '../main.js';
 import { warningText } from '../messages/index.js';
+import { internalErrorText } from '../output/index.js';
 import { createRunnerCatalog } from '../runner/start.js';
 import { runDoctor } from './doctor.js';
 import type { EgressProbes } from './egress.js';
@@ -925,7 +926,38 @@ describe('ecclium doctor', () => {
         writeSync: (_fd, _buffer, _offset, length) => length,
       }),
     ).toBe(exitCodes.usage);
+    expect(
+      run(['doctor', '--server'], { ...environment }, [], {
+        writeSync: (_fd, _buffer, _offset, length) => length,
+      }),
+    ).toBe(exitCodes.usage);
   });
+
+  it.each([[[]], [['--http']], [['--runner']]])(
+    'turns a failure of the kind %j into the internal error',
+    async (kind) => {
+      const { environment } = setup();
+      const stderr: string[] = [];
+      const decoder = new TextDecoder();
+      const code = await run(['doctor', ...kind], { ...environment }, [], {
+        writeSync: (fd, buffer, offset, length) => {
+          if (fd === 2) {
+            stderr.push(
+              decoder.decode(buffer.subarray(offset, offset + length)),
+            );
+          }
+          return length;
+        },
+        doctor: {
+          load: () => {
+            throw new TypeError('A loader that fails.');
+          },
+        },
+      });
+      expect(code).toBe(exitCodes.internal);
+      expect(stderr.join('')).toBe(`${internalErrorText}\n`);
+    },
+  );
 });
 
 const warningsHeading = 'Beim Start meldet der Runner:';

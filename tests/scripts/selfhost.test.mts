@@ -484,12 +484,26 @@ describe('ecclium doctor', () => {
 
   it('accepts both reports without a finding and one more line of audit', () => {
     expect(judgeDoctor(good)).toEqual([]);
+    // A clock a few seconds off is no finding either.
+    expect(
+      judgeDoctor({
+        ...good,
+        server: {
+          status: 0,
+          stdout: replaced(
+            server,
+            'Uhr:',
+            'Uhr: Die lokale Uhr geht gegenüber ChurchTools etwa 3 Sekunden vor, auf etwa 1 Sekunde genau.',
+          ),
+        },
+      }),
+    ).toEqual([]);
   });
 
-  it.each<[string, Partial<DoctorSeen>, string]>([
-    [
-      'a server that ends with 65',
-      {
+  it('reports a server that ends with 65 and every line it misses', () => {
+    expect(
+      judgeDoctor({
+        ...good,
         server: {
           status: 65,
           stdout: replaced(
@@ -498,8 +512,52 @@ describe('ecclium doctor', () => {
             '  Befund: Rechte, die seine Tools nicht brauchen: Wiki ‹view›.',
           ),
         },
-      },
+      }),
+    ).toEqual([
       'cli doctor --http endete mit 65 statt 0: Befund: Rechte, die seine Tools nicht brauchen: Wiki ‹view›.',
+      'Der Bericht von cli doctor --http nennt nicht die Rechte des Kontos des Servers ohne Befund.',
+    ]);
+  });
+
+  it.each<[string, Partial<DoctorSeen>, string]>([
+    [
+      'a runner that ends with 65',
+      {
+        runner: {
+          status: 65,
+          stdout: replaced(
+            runner,
+            'Uhr:',
+            'Befund: Die lokale Uhr weicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
+          ),
+        },
+      },
+      'runner-cli doctor --runner endete mit 65 statt 0: Befund: Die lokale Uhr weicht mehr als 60 Sekunden',
+    ],
+    [
+      'a server that was stopped',
+      { server: { status: null, stdout: '' } },
+      'cli doctor --http endete mit null statt 0.',
+    ],
+    [
+      'a runner without its clock',
+      { runner: { status: 0, stdout: without(runner, 'Uhr:') } },
+      'Der Bericht von runner-cli doctor --runner nennt nicht die gemessene Uhr',
+    ],
+    [
+      'a runner without the age of the image',
+      { runner: { status: 0, stdout: without(runner, 'Alter des Images') } },
+      'Der Bericht von runner-cli doctor --runner nennt nicht das Alter des Images',
+    ],
+    [
+      'a server report that does not end with its result',
+      { server: { status: 0, stdout: without(server, 'Ergebnis') } },
+      'cli doctor --http endet mit «Alter des Images: 0 Tage, Kontext vom 06.12.2026.» statt ohne Befund.',
+    ],
+    [
+      'two more lines in the audit',
+      { auditAfter: 9 },
+      'vor doctor 7 und danach 9 Zeilen, erwartet ist eine mehr',
     ],
     [
       'an image without its day',

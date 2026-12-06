@@ -350,9 +350,16 @@ const keysPath = '/realms/gemeinde/protocol/openid-connect/certs';
 
 // A double of the sign-in service for each transport the start builds,
 // and how often each was destroyed.
-const signInService = (options: { readonly down?: boolean } = {}) => {
+const signInService = (
+  options: { readonly down?: boolean; readonly keys?: number } = {},
+) => {
   const ends: number[] = [];
-  const { jwks } = createTestIssuer('ES256');
+  const jwks = {
+    keys: Array.from(
+      { length: options.keys ?? 1 },
+      () => createTestIssuer('ES256').jwks.keys,
+    ).flat(),
+  };
   const create = (given: OAuthHttpTransportOptions): OAuthTransport => {
     const double = createOAuthServiceDouble({
       origin: given.origin,
@@ -688,6 +695,18 @@ describe('ecclium doctor for a server', () => {
     );
   });
 
+  it('reports any other error of the read, with a hint only where one helps', async () => {
+    const { doctor } = setup({ whoamiStatus: 403 });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.dataError);
+    const line = findings(stdout).find((item) =>
+      item.startsWith('Befund: Die Rechte liessen sich nicht lesen'),
+    );
+    expect(line).toMatch(
+      /^Befund: Die Rechte liessen sich nicht lesen, Fehler ‹[a-z_]+›\.$/u,
+    );
+  });
+
   it('reports rights in a form the core does not know', async () => {
     const { doctor } = setup({ rights: { '': { view: true } } });
     const { code, stdout } = await doctor();
@@ -819,6 +838,13 @@ describe('ecclium doctor for a server', () => {
     expect(shown.stdout).toContain(
       `Anmeldedienst: Metadaten und Schlüssel sind lesbar. Der Anmeldedienst ‹${issuerUrl}› nennt einen Schlüssel, mit dem der Server ein JWT prüfen kann.`,
     );
+    const two = await doctor({
+      target: 'http',
+      createOAuthTransport: signInService({ keys: 2 }).create,
+    });
+    expect(two.stdout).toContain(
+      'Anmeldedienst: Metadaten und Schlüssel sind lesbar. Der Anmeldedienst aus ‹ECCLIUM_OAUTH_ISSUER› nennt 2 Schlüssel, mit denen der Server ein JWT prüfen kann.',
+    );
   });
 
   it('counts a sign-in service the start cannot read', async () => {
@@ -829,13 +855,16 @@ describe('ecclium doctor for a server', () => {
       },
     });
     const service = signInService({ down: true });
-    const { code, stdout } = await doctor({
+    const { code, stdout, logs } = await doctor({
       target: 'http',
       createOAuthTransport: service.create,
     });
     expect(code).toBe(exitCodes.dataError);
     expect(findings(stdout)).toContain(
       `Befund: Anmeldedienst: ${oauthMetadataText('unreachable')} So startet der Server über HTTP nicht.`,
+    );
+    expect([...stdout, ...logs].join('\n')).not.toMatch(
+      /example\.net|gemeinde/u,
     );
     expect(service.ends).toEqual([1]);
     // Over stdio the server reads no sign-in service.

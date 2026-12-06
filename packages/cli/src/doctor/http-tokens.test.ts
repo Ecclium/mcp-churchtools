@@ -135,6 +135,56 @@ describe('checkHttpTokens', () => {
     expect(relaxed.kind).toBe('read');
   });
 
+  it('refuses a file with a broken entry by the path of its field, never its values', async () => {
+    const canary = 'kanarienvogel-7';
+    const text = serializeBearerTokens([entry({ name: canary })]).replace(
+      /sha256: \S+/u,
+      'sha256: zz',
+    );
+    files += 1;
+    const path = join(folder, `http-tokens-${String(files)}.yaml`);
+    writeFileSync(path, text, { mode: 0o600 });
+    chmodSync(path, 0o600);
+    const result = await checkHttpTokens({
+      config: {
+        httpTokensFile: path,
+        secretFileCheck: 'strict',
+        stateDir: undefined,
+      },
+      now: () => today,
+    });
+    expect(result).toMatchObject({ kind: 'refused' });
+    expect(result.kind === 'refused' ? result.field : undefined).toBeDefined();
+    for (const showValues of [false, true]) {
+      const section = httpTokensSection(result, { showValues, oauth: false });
+      expect(section.findings).toBe(1);
+      expect(section.lines.join('\n')).not.toContain(canary);
+      expect(section.lines.join('\n')).not.toContain(path);
+    }
+  });
+
+  it('takes the day of UTC, at its last second and at the first of the next', async () => {
+    const entries = [entry({ name: 'alpha', expiresAt: '2026-12-06' })];
+    const at = async (time: string) =>
+      checkHttpTokens({
+        config: {
+          httpTokensFile: fileOf(entries),
+          secretFileCheck: 'strict',
+          stateDir: undefined,
+        },
+        now: () => Date.parse(time),
+        store: createMemoryQuotaStore(),
+      });
+    expect(judged(await at('2026-12-06T23:59:59Z'))).toMatchObject([
+      { kind: 'judged', name: 'alpha', daysLeft: 0, lastUse: null },
+    ]);
+    // A day later the name holds no more: judged by its ended entry,
+    // without a last use.
+    expect(judged(await at('2026-12-07T00:00:00Z'))).toMatchObject([
+      { kind: 'judged', name: 'alpha', daysLeft: -1, lastUse: undefined },
+    ]);
+  });
+
   it('judges each name by the entries that hold today, sorted as token list sorts them', async () => {
     const result = await check(
       [
