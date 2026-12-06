@@ -264,6 +264,15 @@ Ecclium liest jedes Geheimnis aus einer Datei, die dem eigenen Benutzer gehört 
 - **Was es kostet:** Wer im Container oder auf dem Host die Dateien lesen kann, liest die Geheimnisse mit, und wer sie schreiben kann, schiebt ein eigenes Token unter. Binden Sie die Secrets nur lesbar ein, in einen Container, in dem allein Ecclium läuft.
 - **Sichtbar:** Jeder Start von Server und Runner warnt, und `ecclium doctor` meldet einen Befund. Ausserhalb des offiziellen Images endet jeder Start mit 78.
 
+## Einrichten mit `ecclium init`
+
+`ecclium init` richtet das Bundle für das Self-Hosting ein ([Self-Hosting mit Docker Compose](betrieb/selfhost.md#3-einrichten-mit-ecclium-init), [ADR 0080](adr/0080-pruefen-mit-doctor-und-einrichten-mit-init.md)).
+
+- **Was es sieht:** Der Dienst `init` läuft einmal, als Ihr Benutzer und vor `fix-perms`, mit dem ganzen Ordner des Bundles. Er hält beide Tokens für ChurchTools und den Schlüssel des Modells und erreicht das Netz. Starten Sie ihn nur in einem Ordner, der allein dieser Installation dient.
+- **Geheimnisse:** Im Terminal fragt `init` Tokens und Schlüssel ohne Echo ab. Es schreibt sie nur in Dateien mit den Rechten 600 und zeigt keinen davon in seiner Ausgabe. Ein Token für einen Client legt es nicht an.
+- **Konten:** Mit beiden Tokens liest `init` die Rechte des Kontos, mit dem Audit unter `init-state/`. Zu weite Rechte des Servers und dasselbe Token oder dieselbe Person für beide Konten meldet es als Warnung. Die Lesevorgänge des Runners gehen dabei direkt zu ChurchTools, nicht durch Squid.
+- **Nie überschreiben:** Gibt es eine Datei, die `init` schreiben würde, endet es mit 73 und ändert nichts. Der Server, den es einrichtet, liest nur, und die Richtlinie nennt kein Ziel zum Schreiben.
+
 ## Was später kommt
 
 - Phase 7: der Betrieb über HTTP, voreingestellt mit `elicitation-or-queue` und damit ohne Echo. Setzen Sie dort `ECCLIUM_WRITE_CONFIRMATION=echo-allowed` ausdrücklich, gilt das Echo, und jeder Start warnt.
