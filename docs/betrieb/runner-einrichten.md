@@ -226,9 +226,9 @@ Mit `ECCLIUM_EGRESS=off` begrenzt nur die Positivliste im Code, wohin der Runner
 - Nur ein zweiter Container mit Squid verbindet nach aussen, mit der Vorlage aus `deploy/selfhost/egress/` und der Liste der Ziele aus `ecclium-runner init egress` ([Grenze im Netz mit Squid](egress.md)).
 - Was der Container des Runners vorfinden muss, steht unter [Runner der Routinen](runner.md#container): Benutzer, Pfade, Variablen, nur lesbares Dateisystem, Signale und Grenzen.
 
-Die Compose-Datei, die beides zusammenstellt, kommt mit dem Bundle für das Self-Hosting. Bis dahin bauen Sie den Aufbau selbst nach diesen beiden Seiten. Der Job `e2e` in CI startet ihn bei jedem Pull Request mit `scripts/e2e/compose.yaml`. Diese Datei ist für Tests gemacht, nicht für den Betrieb, zeigt aber die Netze und Einbindungen.
+Die Compose-Datei, die beides zusammenstellt, bringt das [Bundle für das Self-Hosting](selfhost.md). Der Job `e2e` in CI startet ihn bei jedem Pull Request mit `scripts/e2e/compose.yaml`. Diese Datei ist für Tests gemacht, nicht für den Betrieb, zeigt aber die Netze und Einbindungen.
 
-Ob der Weg steht, prüft `ecclium-runner doctor` dort, wo der Runner läuft: einen Tunnel zu jedem Ziel der Liste, 403 für einen Namen ausserhalb und keinen direkten Weg zu ChurchTools. Ausserdem liest er die Rechte jedes Kontos des Runners und meldet zu weite und fehlende ([Prüfen mit `ecclium doctor`](doctor.md)). Mit `ECCLIUM_EGRESS=off` prüft er den Weg nicht und meldet das als Befund.
+Ob der Weg steht, prüft `ecclium-runner doctor --runner` dort, wo der Runner läuft: einen Tunnel zu jedem Ziel der Liste, 403 für einen Namen ausserhalb und keinen direkten Weg zu ChurchTools. Ausserdem liest er die Rechte jedes Kontos des Runners, meldet zu weite und fehlende und vergleicht die Uhr mit ChurchTools ([Prüfen mit `ecclium doctor`](doctor.md)). Den Server prüft `ecclium doctor` ohne Option oder mit `--http`. Mit `ECCLIUM_EGRESS=off` prüft er den Weg nicht und meldet das als Befund.
 
 ## 13. Überwachen
 
@@ -244,11 +244,10 @@ Ob der Weg steht, prüft `ecclium-runner doctor` dort, wo der Runner läuft: ein
 - **Rücknahme:** `ecclium-runner undo --run <Lauf>` nimmt zurück, was ein Lauf ins Wiki geschrieben hat, 30 Tage lang und nur, solange `ECCLIUM_SNAPSHOTS` nicht auf `off` steht ([Runner der Routinen](runner.md#rücknahme)).
 - **Neues Token:** Ersetzen Sie die Token-Datei durch Umbenennen. Nach einem Vorfall ändern Sie zuerst das Passwort des Kontos ([Dienstkonto in ChurchTools](dienstkonto.md#nach-einem-vorfall)).
 - **Sicherung:** Sichern Sie `config` und `data`, Entwürfe in `data/output` nur so lange wie nötig. Die Dateien aus `secrets` sichern Sie getrennt wie andere Zugangsdaten, vor allem `runner_mac_key`. `keys` sichern Sie nie.
-- **Nach einer Änderung** an Routinen, Richtlinie, Anbietern oder Rechten: `config check --runner`, dann `doctor`, dann eine Vorschau.
+- **Nach einer Änderung** an Routinen, Richtlinie, Anbietern oder Rechten: `config check --runner`, dann `doctor --runner`, dann eine Vorschau.
 
 ## Grenzen
 
 - Diese Seite beschreibt den Betrieb aus dem Quellcode unter Ihrem Benutzer. Wer unter diesem Benutzer Programme ausführt oder den Rechner verwaltet, kann Token, Schlüssel und Zustand lesen und ändern.
 - Ohne Container und Proxy gibt es keine Grenze im Netz (Schritt 12).
-- Die Uhr des Rechners, den Ablauf der Tokens und die Rechte des Kontos des Servers prüft `ecclium doctor` noch nicht.
 - Ob Ihr Anbieter die Anfragen so annimmt, wie Ecclium sie sendet, zeigt erst die erste Vorschau mit ihm ([Anbieter](../providers.md#chat-schnittstelle)).

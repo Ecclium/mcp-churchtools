@@ -208,7 +208,7 @@ export function lastUseText(lastUse: string | null | undefined): string {
 
 /**
  * The state of a token on a day, for `ecclium token list`. Within 30 days
- * of its last day it says so, as `ecclium doctor` will warn then.
+ * of its last day it says so, as `ecclium doctor --http` warns then.
  *
  * @param daysLeft - Whole days from today to its last day, negative after.
  * @returns A few words.

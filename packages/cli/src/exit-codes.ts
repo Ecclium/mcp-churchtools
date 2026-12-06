@@ -17,8 +17,11 @@ export const exitCodes = Object.freeze({
    * audit files does not agree (ADR 0028); for `ecclium undo`, someone
    * changed the page since the write (ADR 0031); for `ecclium run-once`,
    * a run ended for good on its data or the answer of its model; for
-   * `ecclium doctor`, at least one finding on the outbound path, the
-   * providers, the routines or the accounts of the runner (ADR 0035).
+   * `ecclium doctor`, at least one finding that counts: on the outbound
+   * path, the providers, the routines or the accounts of the runner (ADR
+   * 0035), on the secret files, an empty interactive part of a server that
+   * writes, the account, the tokens or the sign-in service of the server,
+   * or on the clock or the age of the image (ADR 0080).
    */
   dataError: 65,
   /**
@@ -61,7 +64,7 @@ export const exitCodes = Object.freeze({
   /**
    * The configuration is invalid; for `ecclium run-once`, also when a
    * routine does not start; for `ecclium doctor`, the configuration of the
-   * runner, and then it checks nothing else; for `ecclium serve-http`,
+   * kind it checks, and then it checks nothing else; for `ecclium serve-http`,
    * also the file of the tokens, an address and port it cannot bind, and
    * metadata or keys of the sign-in service that do not fit (ADR 0074).
    */
