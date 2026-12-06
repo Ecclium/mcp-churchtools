@@ -22,6 +22,8 @@ import {
 import type {
   HttpTransport,
   HttpTransportOptions,
+  OAuthHttpTransportOptions,
+  OAuthTransport,
 } from '@ecclium/mcp-churchtools-core/http';
 import { createFileQuotaStore } from '@ecclium/mcp-churchtools-core/composition';
 import {
@@ -32,9 +34,10 @@ import {
 import {
   assertNoCanary,
   createChurchToolsDouble,
+  createOAuthServiceDouble,
+  createTestIssuer,
   doubleOrigin,
   makeCanary,
-  type MockedHttpTransport,
 } from '@ecclium/mcp-churchtools-testkit';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -44,6 +47,7 @@ import { warningText } from '../messages/index.js';
 import { createStdioCatalog } from '../stdio/catalog.js';
 import { type DoctorTarget, runDoctor } from './doctor.js';
 import type { ImageFileSystem } from './image.js';
+import { oauthMetadataText } from '../serve-http/texts.js';
 import { secretFileCheckRelaxedText } from './texts.js';
 
 // `ecclium doctor` and `ecclium doctor --http` over real temporary
@@ -71,7 +75,7 @@ const outsideImage: ImageFileSystem = {
 const json = { headers: { 'content-type': 'application/json' } };
 
 const cleanup: string[] = [];
-const open: MockedHttpTransport[] = [];
+const open: { readonly close: () => Promise<void> }[] = [];
 afterEach(async () => {
   await Promise.all(
     open.splice(0).map((double) => double.close().catch(() => undefined)),
@@ -282,6 +286,9 @@ const setup = (options: SetupOptions = {}) => {
       readonly showValues?: boolean;
       readonly load?: typeof loadConfig;
       readonly imageFiles?: ImageFileSystem;
+      readonly createOAuthTransport?: (
+        options: OAuthHttpTransportOptions,
+      ) => OAuthTransport;
     } = {},
   ) => {
     const stdout: string[] = [];
@@ -291,6 +298,7 @@ const setup = (options: SetupOptions = {}) => {
     const code = await runDoctor({
       environment,
       execArgv: [],
+      createOAuthTransport: call.createOAuthTransport,
       target: call.target ?? 'stdio',
       showValues: call.showValues ?? false,
       output: {
@@ -334,6 +342,58 @@ const findings = (lines: readonly string[]): readonly string[] =>
 const tokenFindings = (lines: readonly string[]): readonly string[] =>
   findings(lines).filter((line) => line.includes('Token'));
 
+// The sign-in service, under placeholder names (RFC 2606) other than the
+// example of the texts, so that a test can tell whether a line names it.
+const issuerUrl = 'https://auth.example.net/realms/gemeinde';
+const keysPath = '/realms/gemeinde/protocol/openid-connect/certs';
+
+// A double of the sign-in service for each transport the start builds,
+// and how often each was destroyed.
+const signInService = (options: { readonly down?: boolean } = {}) => {
+  const ends: number[] = [];
+  const { jwks } = createTestIssuer('ES256');
+  const create = (given: OAuthHttpTransportOptions): OAuthTransport => {
+    const double = createOAuthServiceDouble({
+      origin: given.origin,
+      paths: given.paths,
+      logger: given.logger,
+      clock: given.clock,
+    });
+    open.push(double);
+    for (const path of given.paths) {
+      const interceptor = double.intercept({ path, method: 'GET' });
+      if (options.down === true) {
+        interceptor.replyWithError(new Error('down')).persist();
+        continue;
+      }
+      interceptor
+        .reply(() => ({
+          statusCode: 200,
+          data: JSON.stringify(
+            path === keysPath
+              ? jwks
+              : {
+                  issuer: issuerUrl,
+                  jwks_uri: `https://auth.example.net${keysPath}`,
+                },
+          ),
+          responseOptions: json,
+        }))
+        .persist();
+    }
+    const index = ends.push(0) - 1;
+    return Object.freeze({
+      get: (path: string) => double.transport.get(path),
+      close: () => double.transport.close(),
+      destroy: async () => {
+        ends[index] = (ends[index] ?? 0) + 1;
+        await double.transport.destroy();
+      },
+    });
+  };
+  return { create, ends };
+};
+
 describe('ecclium doctor for a server', () => {
   it('checks the server over stdio without an option', async () => {
     const { doctor } = setup({
@@ -369,9 +429,12 @@ describe('ecclium doctor for a server', () => {
       'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     ]);
     const http = await doctor({ target: 'http' });
-    expect(http.stdout.slice(-2)).toEqual([
+    expect(http.stdout.slice(-5)).toEqual([
+      '  Token 1: kein Befund.',
+      'Anmeldedienst: keiner, weil ‹ECCLIUM_OAUTH_ISSUER› nicht gesetzt ist. Clients melden sich nur mit Bearer-Tokens an.',
+      'Uhr: Die lokale Uhr weicht nicht mehr als 60 Sekunden von der Uhr von ChurchTools ab.',
+      'Alter des Images: 10 Tage, gebaut am 26.11.2026.',
       'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
-      'Nicht geprüft in dieser Fassung: der Anmeldedienst.',
     ]);
   });
 
@@ -696,7 +759,7 @@ describe('ecclium doctor for a server', () => {
       'Befund: Token 2 ist seit über 90 Tagen nicht benutzt. Ein Token, das kein Client braucht, kann nur noch in falsche Hände geraten. Entfernen Sie es mit ‹ecclium token revoke›, wenn kein Client es mehr braucht.',
     ]);
     expect([...stdout, ...logs].join('\n')).not.toContain(secretName);
-    expect(stdout.at(-2)).toBe(
+    expect(stdout.at(-1)).toBe(
       'Ergebnis: 2 Befunde zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     );
     // With --show-values the names and days, and the last use the server
@@ -724,6 +787,60 @@ describe('ecclium doctor for a server', () => {
     const stdio = await doctor();
     expect(stdio.code).toBe(exitCodes.ok);
     expect(stdio.stdout.join('\n')).not.toContain('Bearer-Tokens');
+  });
+
+  it('reads the metadata and the keys of the sign-in service over HTTP, as the start does, and names it only with --show-values', async () => {
+    const { doctor } = setup({
+      extra: {
+        ECCLIUM_OAUTH_ISSUER: issuerUrl,
+        ECCLIUM_OAUTH_RESOURCE: 'http://127.0.0.1:8765/mcp',
+      },
+    });
+    const service = signInService();
+    const { code, stdout, logs } = await doctor({
+      target: 'http',
+      createOAuthTransport: service.create,
+    });
+    expect(code).toBe(exitCodes.ok);
+    expect(stdout).toContain(
+      'Anmeldedienst: Metadaten und Schlüssel sind lesbar. Der Anmeldedienst aus ‹ECCLIUM_OAUTH_ISSUER› nennt einen Schlüssel, mit dem der Server ein JWT prüfen kann.',
+    );
+    expect([...stdout, ...logs].join('\n')).not.toMatch(
+      /example\.net|gemeinde/u,
+    );
+    // Both transports of the start end, also that of the keys.
+    expect(service.ends).toEqual([1, 1]);
+    const shown = await doctor({
+      target: 'http',
+      showValues: true,
+      createOAuthTransport: signInService().create,
+    });
+    expect(shown.stdout).toContain(
+      `Anmeldedienst: Metadaten und Schlüssel sind lesbar. Der Anmeldedienst ‹${issuerUrl}› nennt einen Schlüssel, mit dem der Server ein JWT prüfen kann.`,
+    );
+  });
+
+  it('counts a sign-in service the start cannot read', async () => {
+    const { doctor } = setup({
+      extra: {
+        ECCLIUM_OAUTH_ISSUER: issuerUrl,
+        ECCLIUM_OAUTH_RESOURCE: 'http://127.0.0.1:8765/mcp',
+      },
+    });
+    const service = signInService({ down: true });
+    const { code, stdout } = await doctor({
+      target: 'http',
+      createOAuthTransport: service.create,
+    });
+    expect(code).toBe(exitCodes.dataError);
+    expect(findings(stdout)).toContain(
+      `Befund: Anmeldedienst: ${oauthMetadataText('unreachable')} So startet der Server über HTTP nicht.`,
+    );
+    expect(service.ends).toEqual([1]);
+    // Over stdio the server reads no sign-in service.
+    const stdio = await doctor({ createOAuthTransport: service.create });
+    expect(stdio.stdout.join('\n')).not.toContain('Anmeldedienst');
+    expect(service.ends).toEqual([1]);
   });
 
   it('counts a file of the bearer tokens the server refuses', async () => {

@@ -13,7 +13,8 @@
  *
  * It reads the rights of the account of the server with `ct_whoami`, which
  * leaves a line in the audit, and times the answers for the clock. Over
- * HTTP it also reads the file of the bearer tokens, as the server does. Without
+ * HTTP it also reads the file of the bearer tokens and the metadata and
+ * keys of the sign-in service, as the start of the server does. Without
  * a folder of state there is no audit file, so it then reads nothing from
  * ChurchTools and says so.
  *
@@ -31,6 +32,7 @@ import type { DoctorOptions } from './doctor.js';
 import { checkHttpTokens } from './http-tokens.js';
 import { checkImageAge } from './image.js';
 import { checkServerRights, offersWrites } from './server-rights.js';
+import { checkSignIn } from './sign-in.js';
 import {
   clockSection,
   configInvalidTexts,
@@ -38,7 +40,6 @@ import {
   countFindings,
   findingPrefix,
   headingTexts,
-  httpNotCheckedText,
   httpTokensSection,
   imageAgeSection,
   interactiveCountedText,
@@ -48,6 +49,7 @@ import {
   serverRightsNoAuditText,
   serverRightsNoStateText,
   serverRightsSection,
+  signInSection,
   warningsHeadingTexts,
 } from './texts.js';
 
@@ -169,7 +171,7 @@ export async function runServerDoctor(
       write([`${findingPrefix}${serverRightsNoAuditText}`]);
     }
   }
-  // The bearer tokens, only over HTTP (ADR 0074).
+  // The bearer tokens and the sign-in service, only over HTTP (ADR 0074).
   if (target === 'http') {
     const tokens = httpTokensSection(
       await checkHttpTokens({
@@ -181,6 +183,19 @@ export async function runServerDoctor(
     );
     write(tokens.lines);
     findings += tokens.findings;
+    // The sign-in service, as the start reads it; its answers do not time
+    // the clock.
+    const signIn = signInSection(
+      await checkSignIn({
+        config,
+        now,
+        writeSync: options.writeSync,
+        createTransport: options.createOAuthTransport,
+      }),
+      options.showValues,
+    );
+    write(signIn.lines);
+    findings += signIn.findings;
   }
 
   for (const section of [
@@ -198,7 +213,6 @@ export async function runServerDoctor(
       policyFindings,
       policyCounted: openWrites,
     }),
-    ...(target === 'http' ? [httpNotCheckedText] : []),
   ]);
   return findings === 0 ? exitCodes.ok : exitCodes.dataError;
 }

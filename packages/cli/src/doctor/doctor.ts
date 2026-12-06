@@ -39,6 +39,8 @@ import { systemClock } from '@ecclium/mcp-churchtools-core/composition';
 import type {
   HttpTransport,
   HttpTransportOptions,
+  OAuthHttpTransportOptions,
+  OAuthTransport,
 } from '@ecclium/mcp-churchtools-core/http';
 import {
   isIsoDate,
@@ -134,6 +136,9 @@ export interface DoctorOptions {
   readonly imageFiles?: ImageFileSystem | undefined;
   /** Replaces the store of the last uses of the bearer tokens. */
   readonly lastUseStore?: QuotaStore | undefined;
+  /** Replaces the factory of the transport to the sign-in service. */
+  readonly createOAuthTransport?:
+    ((options: OAuthHttpTransportOptions) => OAuthTransport) | undefined;
 }
 
 // The section of the providers: the summary of `config check`, which

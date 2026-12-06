@@ -36,6 +36,7 @@ import {
 } from './http-tokens.js';
 import { type ImageAgeCheck, maxImageAgeDays } from './image.js';
 import type { ServerRightsCheck } from './server-rights.js';
+import type { SignInCheck } from './sign-in.js';
 
 /** Lines of a section and how many of them are findings. */
 export interface Section {
@@ -127,10 +128,6 @@ export const secretFileCheckRelaxedText =
  */
 export const interactiveCountedText =
   '  Der Befund zum leeren interaktiven Teil zählt für den Exit-Code, weil der Server Tools zum Schreiben anbietet. Ohne solche Tools, etwa mit ‹ECCLIUM_READ_ONLY›, zählt er nicht.';
-
-/** What this version does not check yet over HTTP. */
-export const httpNotCheckedText =
-  'Nicht geprüft in dieser Fassung: der Anmeldedienst.';
 
 const plural = (count: number, one: string, many: string): string =>
   count === 1 ? `1 ${one}` : `${formatNumber(count)} ${many}`;
@@ -823,6 +820,57 @@ export function httpTokensSection(
     findings += section.findings;
   });
   return { lines, findings };
+}
+
+/**
+ * The line of the sign-in service of the server over HTTP. Its issuer
+ * names a host of the parish, so it shows only with `--show-values`.
+ *
+ * @param check - How the sign-in service came out.
+ * @param showValues - Whether the issuer shows.
+ * @returns The line and whether it is a finding.
+ * @example
+ * ```ts
+ * signInSection(await checkSignIn({ config, now }), false);
+ * ```
+ */
+export function signInSection(
+  check: SignInCheck,
+  showValues: boolean,
+): Section {
+  switch (check.kind) {
+    case 'unset':
+      return {
+        lines: [
+          'Anmeldedienst: keiner, weil ‹ECCLIUM_OAUTH_ISSUER› nicht gesetzt ist. Clients melden sich nur mit Bearer-Tokens an.',
+        ],
+        findings: 0,
+      };
+    case 'ready': {
+      const service = showValues
+        ? `Der Anmeldedienst ‹${check.issuer}›`
+        : 'Der Anmeldedienst aus ‹ECCLIUM_OAUTH_ISSUER›';
+      const held =
+        check.keys === 1
+          ? 'einen Schlüssel, mit dem der Server ein JWT prüfen kann'
+          : `${formatNumber(check.keys)} Schlüssel, mit denen der Server ein JWT prüfen kann`;
+      return {
+        lines: [
+          `Anmeldedienst: Metadaten und Schlüssel sind lesbar. ${service} nennt ${held}.`,
+        ],
+        findings: 0,
+      };
+    }
+    case 'failed': {
+      const service = showValues ? ` ‹${check.issuer}›` : '';
+      return {
+        lines: [
+          `${findingPrefix}Anmeldedienst${service}: ${check.text} So startet der Server über HTTP nicht.`,
+        ],
+        findings: 1,
+      };
+    }
+  }
 }
 
 /** The line when the routines do not load and no account is judged. */
