@@ -66,7 +66,7 @@ Zu den drei offenen Fragen aus ADR 0053 gibt es je zwei Wege:
 - Ein Neustart des Servers beendet offene Rückfragen. Der Client sieht einen Fehler, die Person stellt die Aufgabe neu.
 - Der freie Kern skaliert über HTTP nicht über mehrere Prozesse. Wer das braucht, ersetzt die drei Zustands-Ports und den Schlüssel, im gehosteten Betrieb mit dem Pro-Modul.
 - Ein Client, der auf Änderungen der Liste wartet, erhält einen Fehler statt eines Stroms. Neue Tools gibt es ohnehin nur nach einem Neustart.
-- Hinter einem Reverse-Proxy muss `ECCLIUM_TRUSTED_PROXIES` stimmen, sonst zählt das Rate-Limit nur die Adresse des Proxys. Das Bundle setzt sie, eine eigene Installation muss es selbst tun, und `ecclium doctor` meldet eine Bindung an eine andere Adresse als Loopback ohne vertrauten Proxy als Befund.
+- Hinter einem Reverse-Proxy muss `ECCLIUM_TRUSTED_PROXIES` stimmen, sonst zählt das Rate-Limit nur die Adresse des Proxys. Das Bundle setzt sie, eine eigene Installation muss es selbst tun, und `ecclium doctor --http` zeigt eine Bindung an eine andere Adresse als Loopback ohne vertrauten Proxy als Warnung im Bericht (Umsetzung).
 - Restrisiken:
   - Clients ausserhalb eines Browsers senden oft kein `Origin`. Gegen DNS-Rebinding hilft dann die Prüfung von `Host`; ein Client mit gültigem Token und gefälschtem `Host` ist kein Angriff über einen Browser.
   - Die Zähler des Rate-Limits und der Cache von `/readyz` beginnen nach einem Neustart bei null.
