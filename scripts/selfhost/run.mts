@@ -13,8 +13,9 @@
 // and starts the bundle with the profile tls. A second Compose file adds
 // only what an installation has outside the bundle: stand-ins for
 // ChurchTools and a model (scripts/e2e/mock.mts) in the network
-// egress-ext, whose certificates the runner trusts, and egress-ext
-// internal, so that nothing leaves the job.
+// egress-ext, ChurchTools also in frontend, where the server reaches it
+// as it would on the internet; the runner and the service cli trust their
+// certificates; and egress-ext internal, so that nothing leaves the job.
 //
 // The proofs, each of which fails the run:
 //
@@ -42,6 +43,10 @@
 //    reads the wiki, asks the model and leaves a draft, through Squid.
 // 8. The audit: lines before `docker compose up -d --force-recreate`, as
 //    many after, and one more after a further refused sign-in.
+// 9. doctor: `cli doctor --http` and `runner-cli doctor --runner` end with
+//    0 and no finding; the server reads its rights with one line in its
+//    audit, the clock is measured, the token shows its last use, and both
+//    give the age of the image by the day of the context.
 //
 // The project of Compose has a name of its own, and everything is removed
 // at the end: containers, networks, volumes, the work folder, and the tags
@@ -77,6 +82,7 @@ import {
   judgeAudit,
   judgeBuiltImage,
   judgeContext,
+  judgeDoctor,
   judgeForgedFlood,
   judgePorts,
   judgeProxyAnswers,
@@ -120,6 +126,7 @@ const caddyRoot = '/data/caddy/pki/authorities/local/root.crt';
 const routineId = 'selfhost-entwurf';
 const category = { id: 7, name: 'Berichte' } as const;
 const targets = ['churchtools.e2e.test:443', 'model.e2e.test:443'];
+const tokenName = 'selfhost-check';
 
 interface Proof {
   readonly name: string;
@@ -304,7 +311,7 @@ notify:
 const overrideYaml = (): string => {
   const quoted = (value: string): string => JSON.stringify(value);
   const standIns = join(paths.work, 'standins');
-  const standIn = (role: string): string => `
+  const standIn = (role: string, networks: readonly string[]): string => `
   ${role}:
     image: ${nodeImage}
     read_only: true
@@ -318,9 +325,13 @@ const overrideYaml = (): string => {
       - ${quoted(`${join(repo, 'scripts/e2e')}:/app/scripts/e2e:ro`)}
       - ${quoted(`${join(standIns, 'tls')}:/e2e/tls:ro`)}
       - ${quoted(`${join(standIns, 'mock.json')}:/e2e/mock.json:ro`)}
-    networks:
-      egress-ext:
-        aliases: [${role}.e2e.test]`;
+    networks:${networks
+      .map(
+        (network) => `
+      ${network}:
+        aliases: [${role}.e2e.test]`,
+      )
+      .join('')}`;
   const trusting = (service: string): string => `
   ${service}:
     environment:
@@ -328,7 +339,7 @@ const overrideYaml = (): string => {
     volumes:
       - ${quoted(`${join(standIns, 'tls', 'ca.pem')}:/standins/ca.pem:ro`)}`;
   return `# Written by scripts/selfhost/run.mts for one run; not part of the bundle.
-services:${standIn('churchtools')}${standIn('model')}${trusting('runner')}${trusting('runner-cli')}
+services:${standIn('churchtools', ['egress-ext', 'frontend'])}${standIn('model', ['egress-ext'])}${trusting('runner')}${trusting('runner-cli')}${trusting('cli')}
 networks:
   egress-ext:
     internal: true
@@ -383,13 +394,14 @@ const layOut = (): void => {
     { mode: 0o644 },
   );
 
+  const serverToken = `canary-server-${secret()}`;
   const runnerToken = `canary-runner-${secret()}`;
   const modelKey = `canary-model-${secret()}`;
   const secrets = join(bundle, 'secrets');
   mkdirSync(join(secrets, 'server'), { recursive: true, mode: 0o700 });
   mkdirSync(join(secrets, 'runner'), { mode: 0o700 });
   const files: Record<string, string> = {
-    'server/ct_token_server': `canary-server-${secret()}`,
+    'server/ct_token_server': serverToken,
     'server/server_mac_key': secret(),
     'runner/ct_token_runner': runnerToken,
     'runner/model_api_key': modelKey,
@@ -407,6 +419,9 @@ const layOut = (): void => {
   const mock: MockConfig = {
     churchtools: {
       accounts: [
+        // The account of the server. With ECCLIUM_TOOLSETS empty, as in
+        // the example, it offers only ct_whoami, which needs no right.
+        { token: serverToken, id: 102, rights: {} },
         // The account of the runner: the routine has no account of its
         // own and reads the wiki with this one.
         {
@@ -689,7 +704,7 @@ const proveHandOver = (): Promise<boolean> =>
         'cli',
         'token',
         'create',
-        'selfhost-check',
+        tokenName,
       ]);
       client.token = created.stdout.trim();
       if (created.status !== 0 || !/^\S{20,}$/u.test(client.token)) {
@@ -959,6 +974,45 @@ const proveAudit = (): Promise<boolean> =>
     },
   );
 
+const proveDoctor = (): Promise<boolean> =>
+  proof(
+    'doctor: Server über HTTP und Runner ohne Befund, mit Rechten, Uhr, Token und Alter des Images',
+    (failures) => {
+      const auditBefore = auditLines(failures);
+      const server = compose([
+        'run',
+        '--rm',
+        '-T',
+        'cli',
+        'doctor',
+        '--http',
+        '--show-values',
+      ]);
+      const auditAfter = auditLines(failures);
+      const runner = compose([
+        'run',
+        '--rm',
+        '-T',
+        'runner-cli',
+        'doctor',
+        '--runner',
+      ]);
+      failures.push(
+        ...judgeDoctor({
+          server,
+          runner,
+          imageDay: readFileSync(
+            join(paths.bundle, 'image', 'ecclium-image-date'),
+            'utf8',
+          ).trim(),
+          tokenName,
+          auditBefore,
+          auditAfter,
+        }),
+      );
+    },
+  );
+
 // --- Run ------------------------------------------------------------------------
 
 const cleanup = (): void => {
@@ -1061,6 +1115,9 @@ const main = async (): Promise<number> => {
     await proveForgedAddresses();
     await proveRunner();
     await proveAudit();
+    // After the audit, whose lines it would change, and after the run of
+    // the runner, whose tunnels it would add to.
+    await proveDoctor();
   } catch (error) {
     if (!(error instanceof Stop)) {
       const message = error instanceof Error ? error.message : String(error);
