@@ -166,7 +166,7 @@ jobs:
         # A run started from another branch runs that branch's copy of this
         # file, which need not have this check, so it only prevents a
         # mistake. What counts is the verification, which names this
-        # workflow and, from the first release on, a tag (ADR 0040).
+        # workflow and main as the ref (ADR 0040).
         env:
           REF: ${{ github.ref }}
           TARBALLS: ${{ needs.images-amd64.outputs.tarballs }}
