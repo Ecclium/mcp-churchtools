@@ -1,7 +1,7 @@
 # ADR 0077: Beratende Sicherheitsdurchsicht in CI, löst ADR 0050 ab
 
 - Status: Angenommen am 01.12.2026
-- Anmeldung geändert durch ADR 0079 (vorgeschlagen): ein Token des Abos von Claude statt eines Schlüssels der API
+- Anmeldung geändert durch ADR 0079 (angenommen am 07.12.2026): ein Token des Abos von Claude statt eines Schlüssels der API
 - Datum: 01.12.2026
 - Fällt vor: Phase 7
 
