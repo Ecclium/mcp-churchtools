@@ -92,8 +92,14 @@ describe('the target of an undo (ADR 0031)', () => {
   it('tells a page as the write left it from one changed since', () => {
     const target = targetOf(changed);
     expect(isAsLeft(target, { version: 4, text: '# Neu\n' })).toBe(true);
-    expect(isAsLeft(target, { version: 5, text: '# Neu\n' })).toBe(false);
+    // An undo of a later write raised the version and left the text.
+    expect(isAsLeft(target, { version: 5, text: '# Neu\n' })).toBe(true);
+    expect(isAsLeft(target, { version: 3, text: '# Neu\n' })).toBe(false);
     expect(isAsLeft(target, { version: 4, text: '# Anders\n' })).toBe(false);
+    expect(isAsLeft(target, { version: 5, text: '# Anders\n' })).toBe(false);
+    const fresh = targetOf(created);
+    expect(isAsLeft(fresh, { version: 2, text: '# Bericht\n' })).toBe(true);
+    expect(isAsLeft(fresh, { version: 2, text: '# Anders\n' })).toBe(false);
   });
 
   it('writes a sentence that the content policy keeps as it is', () => {
