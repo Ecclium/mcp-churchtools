@@ -1649,6 +1649,30 @@ describe('the undo of a write (ADR 0031)', () => {
     expect(fake.sent).toEqual(['# Alt']);
   });
 
+  // Two writes on one page: the undo of the newer raises the version and
+  // leaves the text the older write left, which its undo then takes back.
+  it('takes back two writes on one page, the newer first', async () => {
+    const later = {
+      ...changed,
+      before: {
+        ...changed.before,
+        before: { version: 3, text: '# Plan' },
+        after: { version: 4, textHash: contentHashOf(['# Plan 2']) },
+      },
+    } as SnapshotToUndo;
+    const fake = fakeOf();
+    fake.page = { ...fake.page, version: 4, text: '# Plan 2' };
+    expect(await undoWith(later, { fake }).result).toMatchObject({
+      kind: 'committed',
+      result: { ok: true, version: 5 },
+    });
+    expect(await undoWith(changed, { fake }).result).toMatchObject({
+      kind: 'committed',
+      result: { ok: true, version: 6 },
+    });
+    expect(fake.sent).toEqual(['# Plan', '# Alt']);
+  });
+
   it('does nothing when the page holds the text from before already', async () => {
     const fake = fakeOf();
     fake.page = { ...fake.page, version: 4, text: '# Alt' };

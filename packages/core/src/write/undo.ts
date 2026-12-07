@@ -26,9 +26,12 @@
  *   it is as the write left it, and never over a change (ADR 0031).
  *
  * Whether the target is still as the write left it is told by its version
- * and the hash of its text or fields, both kept in the snapshot. The write
- * guard writes over a page or an appointment that someone changed since
- * only when the operator asks for it.
+ * and the hash of its text or fields, both kept in the snapshot. A page
+ * counts as left also in a higher version, while its text is the one the
+ * write left: an undo of a later write on the same page raises the version
+ * and leaves that text. The write guard writes over a page or an
+ * appointment that someone changed since only when the operator asks for
+ * it.
  *
  * @packageDocumentation
  */
@@ -356,13 +359,17 @@ export function undoTargetOf(snapshot: WikiSnapshotToUndo): UndoTargetResult {
 
 /**
  * Tells whether a page still holds what the write left there: the same
- * version and the same text, by its hash.
+ * text, by its hash, in the version the write left or a higher one. An
+ * undo of a later write on the same page raises the version and leaves
+ * this text. Nothing is lost by writing over it: the undo sends only the
+ * text, and its plan is sealed on the version read now, so that a change
+ * in between still stops it.
  *
  * @param target - The target of the undo.
  * @param page - The page as read now.
  * @param page.version - Its version.
  * @param page.text - Its text.
- * @returns Whether no one changed the page since the write.
+ * @returns Whether the page holds the text the write left.
  * @example
  * ```ts
  * if (!isAsLeft(target, page) && !overwrite) return 'changed';
@@ -373,7 +380,7 @@ export function isAsLeft(
   page: { readonly version: number; readonly text: string },
 ): boolean {
   return (
-    page.version === target.left.version &&
+    page.version >= target.left.version &&
     contentHashOf([page.text]) === target.left.textHash
   );
 }
