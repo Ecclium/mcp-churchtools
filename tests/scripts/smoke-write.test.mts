@@ -271,13 +271,13 @@ describe.skipIf(process.getuid?.() === 0)(
         expect(result.code, result.stdout).toBe(smokeWriteExitCodes.ok);
         expect(report(result)).toEqual({
           befunde: [],
-          // Undo of the first section refused, the second taken back, the
-          // first refused again and taken back with --overwrite; then the
-          // appointments, the booking, the queued change, the appointment
-          // changed since it was created refused, and the page.
+          // Undo of the first section refused and taken back with
+          // --overwrite, the second refused since; then the appointments,
+          // the booking, the queued change, the appointment changed since
+          // it was created refused, and the page, newest first.
           diagnose: {
             audit: [],
-            zuruecknahmen: [65, 0, 65, 0, 0, 0, 0, 0, 0, 65, 0, 0, 0],
+            zuruecknahmen: [65, 0, 65, 0, 0, 0, 0, 0, 65, 0, 0, 0],
           },
           smoketest: 'ecclium-schreiben',
           churchtools: '3.138',
@@ -301,7 +301,7 @@ describe.skipIf(process.getuid?.() === 0)(
         // One question, after every check of the guard.
         expect(result.prompts).toHaveLength(1);
         // The guard only reads; every write comes from the server: the
-        // page, nine changes of its text, three appointments with four
+        // page, eight changes of its text, three appointments with four
         // changes and two deletions, one booking and its deletion.
         expect(
           result.calls.filter(
@@ -310,7 +310,7 @@ describe.skipIf(process.getuid?.() === 0)(
         ).toEqual([]);
         expect(writesOf(result)).toEqual({
           'POST /api/wiki/categories/{id}/pages': 1,
-          'PATCH /api/wiki/categories/{id}/pages/{guid}': 9,
+          'PATCH /api/wiki/categories/{id}/pages/{guid}': 8,
           'POST /api/calendars/{id}/appointments': 3,
           'PUT /api/calendars/{id}/appointments/{id}': 4,
           'DELETE /api/calendars/{id}/appointments/{id}': 2,

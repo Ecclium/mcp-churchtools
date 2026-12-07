@@ -759,22 +759,24 @@ export async function runWriteCourse(
         // --overwrite undo writes nothing and ends with 65.
         const refused = undo(undoIds.section1);
         const unchanged = await readPage(first, guid);
-        const later = undo(undoIds.section2);
-        await context.wait(pause);
-        // Its undo moved the version on, so the first is still refused,
-        // and only --overwrite, the decision of the operator, writes.
-        const stillRefused = undo(undoIds.section1);
+        // Only --overwrite, the decision of the operator, writes, and it
+        // takes the later section with it.
         const overwritten = undo(undoIds.section1, true);
+        await context.wait(pause);
         const back = await readPage(first, guid);
         version = back?.version;
+        // The later section is gone, so its text is no longer the one its
+        // write left: refused, also in the higher version (ADR 0031).
+        const later = undo(undoIds.section2);
+        const still = await readPage(first, guid);
         return (
           refused === 65 &&
           unchanged?.version === current &&
-          later === 0 &&
-          stillRefused === 65 &&
           overwritten === 0 &&
-          back?.version === current + 2 &&
-          hashOf(back.text) === createdHash
+          back?.version === current + 1 &&
+          hashOf(back.text) === createdHash &&
+          later === 65 &&
+          still?.version === back.version
         );
       });
       await context.wait(pause);
@@ -1172,11 +1174,13 @@ export async function runWriteCourse(
 
       await step('seite_ruecknahme', async () => {
         if (guid === undefined) return false;
+        // Newest first: each undo raises the version and leaves the text
+        // the write before it left, so none needs --overwrite (ADR 0031).
         const last = undo(undoIds.section4);
         await context.wait(pause);
-        const shim = undo(undoIds.section3, true);
+        const shim = undo(undoIds.section3);
         await context.wait(pause);
-        const page = undo(undoIds.page, true);
+        const page = undo(undoIds.page);
         const read = await readPage(third, guid);
         return (
           last === 0 &&
