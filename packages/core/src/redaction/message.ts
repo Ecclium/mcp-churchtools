@@ -15,7 +15,7 @@ import {
   maxMessageLength,
 } from '../errors/index.js';
 import { maskEmail, maskPhone, minPhoneDigits } from './mask.js';
-import { removeHiddenCharacters } from './unicode.js';
+import { readableView, removeHiddenCharacters } from './unicode.js';
 
 const isDigit = (code: number): boolean => code >= 0x30 && code <= 0x39;
 
@@ -234,8 +234,8 @@ const maskNumbers = (text: string): string => {
  * as an e-mail address, a run of at least seven digits with `+`, spaces,
  * hyphens, slashes, dots or brackets between them as a phone number, and a
  * date such as `1980-05-17`, `17.05.1980` or `5/3/1980` to its year. The text is first normalised
- * with NFKC and cleaned of hidden characters, so full-width forms do not
- * slip past. It reads the text character by character, without a regular
+ * with NFKC, cleaned of hidden characters and read in its readable view,
+ * so full-width forms and selectors between digits do not slip past. It reads the text character by character, without a regular
  * expression.
  *
  * @param text - A message.
@@ -247,7 +247,12 @@ const maskNumbers = (text: string): string => {
  * ```
  */
 export function maskMessage(text: string): string {
-  const value = removeHiddenCharacters(text.normalize('NFKC')).text;
+  // The readable view, as in the check of free text, so that a selector, a
+  // keycap or a blank sign between two digits does not split a number. A
+  // message is text of the core for the model, so it may lose them.
+  const value = readableView(
+    removeHiddenCharacters(text.normalize('NFKC')).text,
+  ).text;
   return maskNumbers(maskAddresses(value));
 }
 

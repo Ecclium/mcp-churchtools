@@ -12,8 +12,9 @@
  * escape hatch.
  *
  * Like the other masks it reads the text after NFKC and without hidden
- * characters, character by character, without a regular expression over
- * values of the tenant.
+ * characters, here in the readable view that the content policy reads as
+ * well, character by character, without a regular expression over values
+ * of the tenant.
  *
  * @packageDocumentation
  */
@@ -23,7 +24,7 @@ import {
   isPlausibleDate,
   phoneEndAt,
 } from './message.js';
-import { removeHiddenCharacters } from './unicode.js';
+import { readableView, removeHiddenCharacters } from './unicode.js';
 
 /** What takes the place of each kind of find, in English like every text for the model. */
 export const freeTextMarkers = Object.freeze({
@@ -506,10 +507,12 @@ export function findPersonalData(value: string): readonly PersonalDataFind[] {
 /**
  * Checks a free text of the level `strict` and puts a marker in place of
  * every e-mail address, IBAN, AHV number and phone number it finds (ADR
- * 0069). It looks at the text after NFKC and without hidden characters, so
- * that digits and signs of full width or an invisible character inside a
- * number do not slip past. A text it finds nothing in comes back as it
- * was; one it finds something in comes back normalised, with the markers.
+ * 0069). It looks at the text after NFKC, without hidden characters and
+ * in the {@link readableView} the content policy reads as well, so that
+ * digits and signs of full width, an invisible character, a selector of a
+ * variant, a keycap or a blank sign inside a number do not slip past. A
+ * text it finds nothing in comes back as it was; one it finds something in
+ * comes back normalised, with the markers.
  *
  * @param text - A text of the class `untrusted`, already cleaned of hidden
  *   characters.
@@ -522,13 +525,18 @@ export function findPersonalData(value: string): readonly PersonalDataFind[] {
  */
 export function maskFreeText(text: string): string {
   const value = removeHiddenCharacters(text.normalize('NFKC')).text;
-  const finds = findPersonalData(value);
+  const view = readableView(value);
+  const finds = findPersonalData(view.text);
   if (finds.length === 0) return text;
+  // Each find is cut out of the normalised text, so that a selector of an
+  // emoji elsewhere stays. Its end reaches to the next sign the view kept,
+  // so a selector or keycap after its last digit goes with it.
+  const at = (index: number): number => view.at[index] as number;
   let masked = '';
   let from = 0;
   for (const find of finds) {
-    masked += value.slice(from, find.start) + freeTextMarkers[find.kind];
-    from = find.end;
+    masked += value.slice(from, at(find.start)) + freeTextMarkers[find.kind];
+    from = at(find.end);
   }
   return masked + value.slice(from);
 }

@@ -52,5 +52,7 @@ export {
   cleanText,
   type CleanedText,
   hiddenCharactersNote,
+  type ReadableView,
+  readableView,
   removeHiddenCharacters,
 } from './unicode.js';

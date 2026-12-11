@@ -143,6 +143,42 @@ describe('the check of free text', () => {
     );
   });
 
+  it('reads past selectors of variants, keycaps and blank signs, as the content policy does', () => {
+    // Signs that NFKC keeps and the cleaning leaves, because emoji need
+    // them, put after digits, and signs that are blank but no spaces to
+    // NFKC, put in place of the spaces of a value.
+    const marks = ['︎', '️', '︀', '️⃣', '⃣'];
+    const blanks = [' ', ' ', ' ', '⠀'];
+    const marked = fc
+      .record({
+        value: planted,
+        mark: fc.constantFrom(...marks),
+        after: fc.array(fc.boolean(), { minLength: 40, maxLength: 40 }),
+        blank: fc.constantFrom(' ', ...blanks),
+        before: words,
+        end: words,
+      })
+      .map(({ value, mark, after, blank, before, end }) => {
+        let digit = 0;
+        const written = value.text
+          .replace(/\d/gu, (sign) => {
+            digit += 1;
+            return after[digit - 1] === true ? `${sign}${mark}` : sign;
+          })
+          .replaceAll(' ', blank);
+        return {
+          text: `${before} ${written} ${end}`,
+          expected: `${before} ${freeTextMarkers[value.kind]} ${end}`,
+        };
+      });
+    fc.assert(
+      fc.property(marked, ({ text, expected }) => {
+        expect(maskFreeText(text)).toBe(expected);
+      }),
+      run,
+    );
+  });
+
   it('masks a phone number with a prefix of four digits and pairs, whatever signs stand between them', () => {
     // A prefix of four digits from 0, then two to four pairs, written with
     // a slash, hyphen or dot after the prefix and spaces, hyphens, dots or

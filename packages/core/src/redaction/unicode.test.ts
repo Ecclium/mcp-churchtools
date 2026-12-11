@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cleanText,
   hiddenCharactersNote,
+  readableView,
   removeHiddenCharacters,
 } from './unicode.js';
 
@@ -133,6 +134,21 @@ describe('removeHiddenCharacters', () => {
       removed: 0,
     });
     expect(removeHiddenCharacters('')).toEqual({ text: '', removed: 0 });
+  });
+});
+
+describe('readableView', () => {
+  it('leaves out selectors and keycaps, reads blank signs as spaces and says where each part came from', () => {
+    const smile = u(0x1f600);
+    const text = `0${u(0xfe0f, 0x20e3)}1${u(0x2028)}${smile}2${u(0xfe0e)}`;
+    expect(readableView(text)).toEqual({
+      text: `01 ${smile}2`,
+      at: [0, 3, 4, 5, 6, 7, 9],
+    });
+    for (const code of [0x2029, 0x1680, 0x2800]) {
+      expect(readableView(`a${u(code)}b`).text).toBe('a b');
+    }
+    expect(readableView('')).toEqual({ text: '', at: [0] });
   });
 });
 

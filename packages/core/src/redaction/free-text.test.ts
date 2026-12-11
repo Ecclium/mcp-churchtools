@@ -180,6 +180,50 @@ describe('maskFreeText', () => {
     }
   });
 
+  it('reads past selectors of variants, keycaps and blank signs inside a number', () => {
+    const afterDigits = (text: string, mark: string): string =>
+      text.replace(/\d/gu, (digit) => `${digit}${mark}`);
+    const number = '000 000 12 34';
+    for (const mark of ['︎', '️', '︀', '️⃣', '⃣']) {
+      for (const [text, marker] of [
+        [number, phone],
+        [swiss, iban],
+        [printed(swiss), iban],
+        [person, ahv],
+        [dotted(person), ahv],
+      ] as const) {
+        const written = afterDigits(text, mark);
+        expect(maskFreeText(`Nr. ${written} danke`), written).toBe(
+          `Nr. ${marker} danke`,
+        );
+      }
+    }
+    for (const blank of [' ', ' ', ' ', '⠀']) {
+      expect(maskFreeText(`Tel. ${number.replaceAll(' ', blank)}`)).toBe(
+        `Tel. ${phone}`,
+      );
+      expect(
+        maskFreeText(`IBAN ${printed(swiss).replaceAll(' ', blank)}`),
+      ).toBe(`IBAN ${iban}`);
+      // A blank sign outside a find stays as it was.
+      expect(maskFreeText(`Tel.${blank}${number}`)).toBe(
+        `Tel.${blank}${phone}`,
+      );
+    }
+  });
+
+  it('keeps the selectors of emoji next to a find', () => {
+    const heart = '❤️';
+    const keycap = '1️⃣';
+    expect(maskFreeText(`${heart} Tel. 000 000 12 34 ${heart} ${keycap}`)).toBe(
+      `${heart} Tel. ${phone} ${heart} ${keycap}`,
+    );
+    // A find of an astral sign before it is cut at the right place.
+    expect(maskFreeText('\u{1f600} max.mustermann@example.org')).toBe(
+      `\u{1f600} ${email}`,
+    );
+  });
+
   it('reads a run as a date or a time only when each part can be one', () => {
     // Ranges of days, a day and month with a time, times and a range of
     // times stay.
