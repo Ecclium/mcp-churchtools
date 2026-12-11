@@ -2049,6 +2049,36 @@ describe('ecclium marker adopt', () => {
     );
   });
 
+  it('leaves the write of the run to --overwrite while the adoption holds, and takes it back without once the adoption is undone', async () => {
+    const setupOf = setup({ entries: [pageEntry] });
+    const { runOnce, adoptCommand, undoCommand, auditFileLines } = setupOf;
+    const first = await runOnce();
+    const written = setupOf.text();
+    setupOf.rekey();
+    const { bound } = await runOnce();
+    ended(setupOf.stateDir, bound.runId);
+    const preview = await adoptCommand(bound.runId);
+    await adoptCommand(bound.runId, checkIn(preview.stdout));
+    // The adoption changed the code of the line the first run wrote.
+    const changed = await undoCommand({ runId: first.bound.runId });
+    expect(changed.code).toBe(exitCodes.dataError);
+    expect(changed.patches).toEqual([]);
+    const adoption = auditFileLines().find(
+      (line) =>
+        line['type'] === 'adoption' && line['writeState'] === 'verified',
+    );
+    const unadopted = await undoCommand({
+      eventId: String(adoption?.['eventId']),
+    });
+    expect(unadopted.code).toBe(exitCodes.ok);
+    // The page holds the text the first run left again, two versions later.
+    expect(setupOf.text()).toBe(written);
+    const undone = await undoCommand({ runId: first.bound.runId });
+    expect(undone.code, undone.stderr.join('\n')).toBe(exitCodes.ok);
+    expect(undone.patches).toHaveLength(1);
+    expect(setupOf.text()).toBe(`# ${pageTitle}`);
+  });
+
   it('signs nothing without proof, for a value of another preview, and names the range', async () => {
     const setupOf = setup({ entries: [pageEntry] });
     const { runOnce, adoptCommand } = setupOf;
