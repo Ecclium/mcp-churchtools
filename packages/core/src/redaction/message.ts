@@ -90,13 +90,32 @@ const digitRun = (text: string, from: number, most: number): number => {
   return count;
 };
 
-// A year of four digits from 1000 to 2999, a month and a day in range.
-const isPlausibleDate = (year: string, month: number, day: number): boolean =>
-  (year.startsWith('1') || year.startsWith('2')) &&
-  month >= 1 &&
-  month <= 12 &&
-  day >= 1 &&
-  day <= 31;
+/**
+ * Whether a month and a day lie in range: the month from 1 to 12, the day
+ * from 1 to 31.
+ *
+ * @param month - The month.
+ * @param day - The day.
+ * @returns Whether both can be part of a date.
+ */
+export const isDayOfMonth = (month: number, day: number): boolean =>
+  month >= 1 && month <= 12 && day >= 1 && day <= 31;
+
+/**
+ * Whether a year of four digits lies from 1000 to 2999 and a month and a
+ * day lie in range.
+ *
+ * @param year - The year, four digits.
+ * @param month - The month.
+ * @param day - The day.
+ * @returns Whether the three can be a date.
+ */
+export const isPlausibleDate = (
+  year: string,
+  month: number,
+  day: number,
+): boolean =>
+  (year.startsWith('1') || year.startsWith('2')) && isDayOfMonth(month, day);
 
 const isDateSeparator = (code: number): boolean =>
   code === 0x2e || code === 0x2f || code === 0x2d;

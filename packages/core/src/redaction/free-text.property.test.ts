@@ -143,6 +143,36 @@ describe('the check of free text', () => {
     );
   });
 
+  it('masks a phone number with a prefix of four digits and pairs, whatever signs stand between them', () => {
+    // A prefix of four digits from 0, then two to four pairs, written with
+    // a slash, hyphen or dot after the prefix and spaces, hyphens, dots or
+    // slashes between the pairs. No part of it can be a year, so it never
+    // reads as a date.
+    const grouped = fc
+      .record({
+        prefix: fc.stringMatching(/^0[0-9]{3}$/),
+        pairs: fc.array(fc.stringMatching(/^[0-9]{2}$/), {
+          minLength: 2,
+          maxLength: 4,
+        }),
+        after: fc.constantFrom('/', '-', '.', ' / ', ' - '),
+        between: fc.constantFrom(' ', '-', '.', '/'),
+        chosen: choices,
+        before: words,
+        end: words,
+      })
+      .map(({ prefix, pairs, after, between, chosen, before, end }) => ({
+        text: `${before} ${variantOf(`${prefix}${after}${pairs.join(between)}`, chosen)} ${end}`,
+        expected: `${before} ${freeTextMarkers.phone} ${end}`,
+      }));
+    fc.assert(
+      fc.property(grouped, ({ text, expected }) => {
+        expect(maskFreeText(text)).toBe(expected);
+      }),
+      run,
+    );
+  });
+
   it('leaves a text with words, dates and times as it is', () => {
     const dates = fc
       .record({
