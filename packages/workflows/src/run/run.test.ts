@@ -584,9 +584,23 @@ describe('the schema of an answer', () => {
       { liste: [{ ...valid.liste[0], extra: 1 }] },
       { liste: [], mehr: [] },
       { liste: Array.from({ length: 4 }, () => valid.liste[0]) },
+      { liste: [{ ...valid.liste[0], text: 'a'.repeat(41) }] },
     ]) {
       expect((await check(wrong)).issues).toBeDefined();
     }
+    // The length of a text holds at its limit and is named to the vendor,
+    // so that a model cannot make a field longer than the routine allows.
+    const atLimit = { liste: [{ ...valid.liste[0], text: 'a'.repeat(40) }] };
+    await expect(check(atLimit)).resolves.toEqual({ value: atLimit });
+    expect(
+      (
+        spec.jsonSchema as {
+          properties: {
+            liste: { items: { properties: { text: { maxLength: number } } } };
+          };
+        }
+      ).properties.liste.items.properties.text.maxLength,
+    ).toBe(40);
   });
 
   it('takes an ID for a person in standard', async () => {
