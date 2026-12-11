@@ -6,7 +6,8 @@
  * template. Every person the answer names must be one the run read, by
  * what the model saw of it, so that the model cannot bring a person in.
  * Every text goes through the content policy on its own, with the contact
- * values of the policy and of the data of the model; a pseudonym in a
+ * values of the policy and of the data of the model, and its normal form
+ * must still fit the length of its field; a pseudonym in a
  * text counts as a mask and refuses it, so that none stands in a report.
  * So does the name of every person, which comes from ChurchTools.
  *
@@ -87,7 +88,14 @@ export function checkAnswer(
         switch (field.type) {
           case 'text': {
             const checked = checkRunText(String(value), contacts);
-            if (checked.ok) {
+            // The schema held the length of the answer as the model wrote
+            // it, but NFKC can make a text longer, a ligature three signs
+            // and some signs eighteen, so the normal form that goes into
+            // the report is held to maxLength once more (ADR 0033).
+            if (checked.ok && checked.text.length > field.maxLength) {
+              failed += 1;
+              violations.add('tooLong');
+            } else if (checked.ok) {
               values[fieldName] = checked.text;
             } else {
               failed += 1;
