@@ -57,7 +57,13 @@ Läuft der Server, schreibt er auf stderr, unter welcher Adresse er Anfragen ann
 - `ECCLIUM_HTTP_ADDRESS` nimmt eine ausgeschriebene IP-Adresse, etwa `0.0.0.0` in einem Container. Ausserhalb von Loopback braucht sie `ECCLIUM_ALLOWED_HOSTS`, sonst bricht der Start ab: Eine fremde Webseite könnte den Server sonst über DNS-Rebinding ansprechen.
 - `ECCLIUM_ALLOWED_HOSTS` nennt die Hosts, unter denen Clients den Server erreichen, etwa `mcp.example.org` oder `mcp.example.org:8443`. Ein Eintrag ohne Port erlaubt nur den Namen ohne Port. Gesetzt gelten nur diese Einträge, auch die Namen von Loopback nur, wenn die Liste sie nennt.
 
-Der Server selbst spricht kein TLS. Wer ihn über das lokale Netz oder das Internet erreichbar macht, setzt einen Reverse-Proxy mit TLS davor, im Bundle für das Self-Hosting Caddy ([Self-Hosting](selfhost.md#8-reverse-proxy-und-tls)).
+Der Server selbst spricht kein TLS. Wer ihn über das lokale Netz oder das Internet erreichbar macht, setzt einen Reverse-Proxy mit TLS davor, im Bundle für das Self-Hosting Caddy ([Self-Hosting](selfhost.md#8-reverse-proxy-und-tls)). Ein eigener Reverse-Proxy muss leisten, was Caddy dort leistet:
+
+- Er beendet TLS, und der Server selbst ist nur auf Loopback oder in einem internen Netz erreichbar, nie direkt von aussen.
+- Er gibt nur `/mcp`, `/healthz` und im OAuth-Modus die beiden Pfade der Metadaten weiter. `/readyz` fragt ChurchTools und bleibt intern, ebenso der Port für `/metrics`.
+- Er setzt `X-Forwarded-For` mit der Adresse der Verbindung und übernimmt keine Angabe des Clients, sonst wählt ein Client seine Adresse für das Rate-Limit selbst (siehe unten).
+- Er gibt `Host` unverändert weiter; der Name steht in `ECCLIUM_ALLOWED_HOSTS`.
+- Schreibt er ein Zugriffslog, nimmt es die Kopfzeile `Authorization` nicht auf, denn sie trägt das Token.
 
 ### Rate-Limit und Reverse-Proxy
 
@@ -74,7 +80,7 @@ Auch das Log hat eine Grenze. Anfragen vor der Anmeldung, die nicht als Fehlvers
 
 Je Anfrage nimmt der Server genau eine JSON-RPC-Nachricht an. Eine Liste von Nachrichten erhält 400, wie die Spezifikation von MCP sie seit der Version 2025-06-18 nicht mehr kennt; so zählt das Rate-Limit jeden Aufruf eines Tools. Jede Antwort auf dem Pfad `/mcp` trägt `Cache-Control: no-store`.
 
-Hinter einem Reverse-Proxy sieht der Server nur dessen Adresse. Nennen Sie den Proxy in `ECCLIUM_TRUSTED_PROXIES`, etwa `10.0.0.0/8`, wenn das Netz Ihres Reverse-Proxys darin liegt; das Netz eines Containers zeigt `docker network inspect`. Nur einer Verbindung von dort glaubt der Server die Kopfzeile `X-Forwarded-For`. Er liest sie von rechts, höchstens 20 Einträge, und es zählt die erste Adresse, die selbst kein vertrauter Proxy ist, oder die linke der gelesenen, wenn alle vertraut sind. Fehlt die Kopfzeile oder ist ein gelesener Eintrag keine blosse Adresse, etwa eine mit Port, zählt die Adresse der Verbindung. Ohne die Liste zählen die Fehlversuche aller Clients hinter dem Proxy zusammen, und ein Start ausserhalb von Loopback warnt deshalb. Läuft der Reverse-Proxy auf demselben Rechner und der Server auf Loopback, warnt der Start nicht; nennen Sie dann `127.0.0.1` und `::1`. `Forwarded` und `X-Real-IP` liest der Server nicht.
+Hinter einem Reverse-Proxy sieht der Server nur dessen Adresse. Nennen Sie den Proxy in `ECCLIUM_TRUSTED_PROXIES`, so eng wie möglich: seine Adresse oder das Netz, in dem nur er und der Server liegen, etwa `192.0.2.0/28`; das Netz eines Containers zeigt `docker network inspect`. Der Server nimmt Bereiche bis `10.0.0.0/8` und `fc00::/7` an, aber jeder Rechner in einem genannten Bereich kann seine Adresse für das Rate-Limit über `X-Forwarded-For` selbst wählen. Nur einer Verbindung von dort glaubt der Server die Kopfzeile `X-Forwarded-For`. Er liest sie von rechts, höchstens 20 Einträge, und es zählt die erste Adresse, die selbst kein vertrauter Proxy ist, oder die linke der gelesenen, wenn alle vertraut sind. Fehlt die Kopfzeile oder ist ein gelesener Eintrag keine blosse Adresse, etwa eine mit Port, zählt die Adresse der Verbindung. Ohne die Liste zählen die Fehlversuche aller Clients hinter dem Proxy zusammen, und ein Start ausserhalb von Loopback warnt deshalb. Läuft der Reverse-Proxy auf demselben Rechner und der Server auf Loopback, warnt der Start nicht; nennen Sie dann `127.0.0.1` und `::1`. `Forwarded` und `X-Real-IP` liest der Server nicht.
 
 ### OAuth-Modus
 
@@ -191,6 +197,15 @@ ecclium_http_ready 1
 
 Alle Zähler beginnen beim Start bei 0 und nennen weder Tokens noch Adressen, Pfade oder Namen von Tools. Die Abfrage von `/metrics` zählt sich nicht selbst.
 
+## Im Betrieb
+
+- **Gleiche Rechte für alle Tokens:** Jedes Bearer-Token und jedes JWT arbeitet mit dem einen Dienstkonto in ChurchTools. Wer ein Token mit `read` hat, liest alles, was das Konto lesen darf, auch wenn die Person dahinter in ChurchTools selbst weniger sieht; mit `write` schreibt sie, was das Konto schreiben darf, nach der Rückfrage oder Freigabe. Halten Sie die Rechte des Kontos deshalb so eng wie möglich und geben Sie Tokens nur Personen, die alles sehen dürfen, was das Konto sieht ([Dienstkonto in ChurchTools](dienstkonto.md)).
+- **Login-Token erneuern:** Der Server liest die Token-Datei des Dienstkontos nur beim Start. Legen Sie das neue Token in die Datei und starten Sie danach den Server neu, nicht nur den Client. Bis dahin arbeitet er mit dem alten Token, nach dem Erneuern in ChurchTools scheitert also jeder Aufruf, und `/readyz` antwortet mit 503.
+- **Nach einem Vorfall mit einem Bearer-Token:** Widerrufen Sie es zuerst mit `ecclium token revoke <Name>`, das wirkt ab der nächsten Anfrage. Wissen Sie nicht, welches betroffen ist, widerrufen Sie alle und legen für jeden Client ein neues an. Im OAuth-Modus sperren Sie die Person oder ihre Sitzungen im Anmeldedienst; ein JWT, das er schon ausgestellt hat, gilt bis zu seinem `exp`. Sehen Sie danach die Audit-Datei durch.
+- **Nach einem Vorfall mit dem Login-Token:** Ändern Sie zuerst das Passwort des Dienstkontos, erneuern Sie dann das Token wie unter [Nach einem Vorfall](dienstkonto.md#nach-einem-vorfall) und starten Sie danach den Server neu.
+- **Sicherung:** Sichern Sie die Konfiguration, die Datei der Tokens und den Zustandsordner mit der Audit-Datei. Die Token-Datei des Dienstkontos sichern Sie getrennt wie andere Zugangsdaten. Im Bundle stehen die Volumes unter [Sichern](selfhost.md#sichern).
+- **Aktualisierung:** Bauen Sie den neuen Stand, prüfen Sie mit `ecclium config check` und `ecclium doctor --http` und starten Sie den Server neu. Im Bundle gilt [Aktualisieren](selfhost.md#aktualisieren).
+
 ## Grenzen dieser Version
 
 - Im OAuth-Modus sind claude.ai im Web und in der Mobile-App und ChatGPT im Web geprüft, am 07.12.2026 mit Keycloak 26.8.2; ihre Versionen nennen beide Dienste nicht ([Clients verbinden](clients.md), [OAuth-Modus mit Keycloak](oauth.md)).
@@ -214,6 +229,6 @@ Jede gescheiterte Anmeldung, die als Fehlversuch zählt (siehe «Rate-Limit und 
 - Die Zeile nennt nie die Adresse des Clients und nie das Token oder einen Teil davon.
 - Eine Anfrage ohne Token, eine mit einem anderen Verfahren als `Bearer`, ein JWT, dessen Signatur, Aussteller und Audience stimmen und das abgelaufen ist, und eine Abweisung, weil die gesetzte Datei der Tokens oder die Schlüssel des Anmeldediensts fehlen, nicht lesbar oder ungültig sind oder die Prüfung selbst scheiterte, ergeben keine Zeile. Sie stehen nur im Log als `http_auth_refused`, mit ihrem Grund.
 - Ist eine Adresse über ihrer Grenze und erhält 429, schreibt der Server für sie keine Zeile mehr.
-- Im ganzen Prozess schreibt der Server höchstens 60 dieser Zeilen je Minute. Darüber schreibt er keine weitere bis zum Ende des Fensters, das mit der ersten Zeile begann, und einmal je Fenster die Logzeile `audit_auth_lines_limited`. So lassen Fehlversuche von vielen Adressen das Audit nicht ohne Grenze wachsen; die übrigen Fehlversuche stehen dann nur im Log.
+- Im ganzen Prozess schreibt der Server höchstens 60 dieser Zeilen je Minute. Darüber schreibt er keine weitere bis zum Ende des Fensters, das mit der ersten Zeile begann, und einmal je Fenster die Logzeile `audit_auth_lines_limited`. So lassen Fehlversuche von vielen Adressen das Audit nicht ohne Grenze wachsen; die übrigen Fehlversuche stehen dann nur im Log. Eine solche Zeile hat rund 370 Bytes: Unter dauernden Fehlversuchen wächst die Audit-Datei so um höchstens rund 32 MB je Tag, mit der voreingestellten Frist von 12 Monaten um höchstens rund 12 GB. Rechnen Sie das beim Platz für den Zustandsordner ein.
 
 `ecclium audit show` zählt diese Zeilen je Tag in einer eigenen Zeile «Abgewiesene Anmeldungen über HTTP».

@@ -20,6 +20,10 @@ const page = readFileSync(
   new URL('../docs/betrieb/http.md', import.meta.url),
   'utf8',
 );
+const security = readFileSync(
+  new URL('../SECURITY.md', import.meta.url),
+  'utf8',
+);
 
 /** The lines of a section, from its heading to the next of its level. */
 const sectionOf = (text: string, heading: string): string[] => {
@@ -58,6 +62,19 @@ describe('the page of the server over HTTP', () => {
       .filter((line) => line.startsWith('- `'))
       .map((line) => /^- `([a-z_]+)`/.exec(line)?.[1]);
     expect(listed).toEqual(Object.values(httpMetricNames));
+  });
+
+  // The server reads the token of the service account at its start only,
+  // and a bearer token ends with its revoke: an operator after an incident
+  // needs both, on this page and in the security policy.
+  it('tells in operation how to renew the login token and what to do after an incident', () => {
+    const text = sectionOf(page, '## Im Betrieb').join('\n');
+    expect(text).toContain('starten Sie danach den Server neu');
+    expect(text).toContain('`ecclium token revoke <Name>`');
+    expect(text).toContain('(dienstkonto.md#nach-einem-vorfall)');
+    expect(text).toContain('`exp`');
+    expect(security).toContain('`ecclium token revoke`');
+    expect(security).toContain('(docs/betrieb/http.md#im-betrieb)');
   });
 
   it('names the values of the small closed lists', () => {

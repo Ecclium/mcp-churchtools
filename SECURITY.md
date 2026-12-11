@@ -29,7 +29,7 @@ Bis Version 0.1.0 erschienen ist, gibt es nur den Stand auf `main`. Sicherheitsk
 
 ## Bei einem Vorfall
 
-Vermuten Sie einen Vorfall mit Ecclium, etwa ein abgeflossenes Token, eine kompromittierte Installation oder Abhängigkeit oder unerwartete Schreibvorgänge in ChurchTools, dann ändern Sie noch vor jeder Analyse zuerst die Passwörter der ChurchTools-Konten, die Ecclium benutzt, und widerrufen danach ihre Tokens. Ein Login-Token wirkt ohne zweiten Faktor und trägt alle Rechte seines Kontos. Wer das Passwort eines Kontos kennt, kann sich sein Login-Token jederzeit neu holen, deshalb kommt das Passwort zuerst.
+Vermuten Sie einen Vorfall mit Ecclium, etwa ein abgeflossenes Token, eine kompromittierte Installation oder Abhängigkeit oder unerwartete Schreibvorgänge in ChurchTools, dann ändern Sie noch vor jeder Analyse zuerst die Passwörter der ChurchTools-Konten, die Ecclium benutzt, und widerrufen danach ihre Tokens. Ein Login-Token wirkt ohne zweiten Faktor und trägt alle Rechte seines Kontos. Wer das Passwort eines Kontos kennt, kann sich sein Login-Token jederzeit neu holen, deshalb kommt das Passwort zuerst. Betreiben Sie den Server über HTTP, widerrufen Sie ein abgeflossenes Bearer-Token zuerst mit `ecclium token revoke` und starten den Server nach einem neuen Login-Token neu ([Betrieb über HTTP](docs/betrieb/http.md#im-betrieb)).
 
 ## Bedrohungen und Restrisiken
 
