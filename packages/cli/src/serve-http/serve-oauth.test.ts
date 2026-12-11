@@ -29,11 +29,13 @@ import {
 import {
   createChurchToolsDouble,
   createOAuthServiceDouble,
+  compactJwt,
   createTestIssuer,
   doubleOrigin,
   makeCanaries,
   type MockedHttpTransport,
   type MockedOAuthTransport,
+  signHmacJwt,
   type TestIssuer,
 } from '@ecclium/mcp-churchtools-testkit';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -947,6 +949,106 @@ describe('ecclium serve-http in the OAuth mode', () => {
       expect(session.text()).not.toContain(token);
     }
     expect(session.text()).not.toContain(subject);
+    await session.stop();
+  });
+
+  // Every point of the check list at the real start, so that the values
+  // the configuration gives the check are proven by a refusal, not only by
+  // the good case (ADR 0074).
+  it('refuses a JWT at the start for each point of the check list by its reason, while the same claims pass as an access token', async () => {
+    const issuer = createTestIssuer('ES256');
+    const session = start(environmentOf(), serviceWith(issuer.jwks));
+    const app = await session.bound;
+    const now = Math.floor(startedAt / 1000);
+    const claims = {
+      iss: issuerUrl,
+      aud: resource,
+      sub: subject,
+      scope: 'openid ecclium:read',
+      iat: now,
+      exp: now + 2 * 60 * 60,
+    };
+    const header = { typ: 'at+jwt', kid: issuer.kid };
+    const cases: readonly (readonly [string, string])[] = [
+      // ECCLIUM_OAUTH_ALLOW_JWT_TYP is false by default.
+      ['type', issuer.sign(claims, { typ: 'JWT' })],
+      ['type', issuer.sign(claims, { typ: undefined })],
+      // ECCLIUM_OAUTH_ALGORITHMS is ES256 and EdDSA by default.
+      ['algorithm', createTestIssuer('RS256', issuer.kid).sign(claims)],
+      // An unsigned token fails already on its form, with a signature on
+      // its algorithm.
+      [
+        'form',
+        compactJwt({ alg: 'none', ...header }, claims, new Uint8Array()),
+      ],
+      [
+        'algorithm',
+        compactJwt({ alg: 'none', ...header }, claims, new Uint8Array([1])),
+      ],
+      [
+        'algorithm',
+        signHmacJwt(
+          { alg: 'HS256', ...header },
+          claims,
+          JSON.stringify(issuer.jwk),
+        ),
+      ],
+      ['signature', createTestIssuer('ES256', issuer.kid).sign(claims)],
+      ['not_yet_valid', tokenOf(issuer, { nbf: now + 60 * 60 })],
+      ['subject', tokenOf(issuer, { sub: 'max.mustermann@example.org' })],
+      ['scope', tokenOf(issuer, { scope: 'openid profile email' })],
+    ];
+    expect(
+      await statusesOf(
+        app,
+        cases.map(([, token]) => token),
+      ),
+    ).toEqual(new Array<number>(cases.length).fill(401));
+    expect(authLines(session).map((line) => line['authReason'])).toEqual(
+      cases.map(([reason]) => reason),
+    );
+    expect(await statusesOf(app, [issuer.sign(claims)])).toEqual([200]);
+    for (const [, token] of cases) {
+      expect(session.text()).not.toContain(token);
+    }
+    expect(session.text()).not.toContain('max.mustermann');
+    await session.stop();
+  });
+
+  it('takes the type JWT, the algorithms and the names of the scopes from the configuration', async () => {
+    const issuer = createTestIssuer('RS256');
+    const session = start(
+      environmentOf({
+        ECCLIUM_OAUTH_ALLOW_JWT_TYP: 'true',
+        ECCLIUM_OAUTH_ALGORITHMS: 'RS256',
+        ECCLIUM_OAUTH_SCOPE_READ: 'gemeinde:lesen',
+      }),
+      serviceWith(issuer.jwks),
+    );
+    const app = await session.bound;
+    const now = Math.floor(startedAt / 1000);
+    const reading = {
+      iss: issuerUrl,
+      aud: resource,
+      sub: subject,
+      scope: 'openid gemeinde:lesen',
+      iat: now,
+      exp: now + 2 * 60 * 60,
+    };
+    expect(
+      await statusesOf(app, [
+        issuer.sign(reading),
+        issuer.sign(reading, { typ: 'JWT' }),
+        // The default name of the scope to read no longer counts.
+        tokenOf(issuer),
+        // ES256 is no longer among the algorithms.
+        createTestIssuer('ES256', issuer.kid).sign(reading),
+      ]),
+    ).toEqual([200, 200, 401, 401]);
+    expect(authLines(session).map((line) => line['authReason'])).toEqual([
+      'scope',
+      'algorithm',
+    ]);
     await session.stop();
   });
 
