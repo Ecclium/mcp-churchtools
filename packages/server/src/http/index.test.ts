@@ -207,6 +207,7 @@ const setup = (overrides: Partial<HttpAppOptions> = {}) => {
     rateLimits: createHttpRateLimits({
       requestsPerMinute: 10_000,
       failedSignInsPerMinute: 1_000,
+      unsignedLinesPerMinute: 10_000,
       clock: { now: () => 0 },
     }),
     recordSignInRefusal: (refusal) => {
@@ -2056,10 +2057,12 @@ describe('the rate limit of the server over HTTP', () => {
       requests = 120,
       failures = 10,
       maxKeys,
+      lines,
     }: {
       readonly requests?: number;
       readonly failures?: number;
       readonly maxKeys?: number;
+      readonly lines?: number;
     } = {},
     more: Partial<HttpAppOptions> = {},
   ) => {
@@ -2070,6 +2073,7 @@ describe('the rate limit of the server over HTTP', () => {
         failedSignInsPerMinute: failures,
         clock: { now: () => time.now },
         ...(maxKeys === undefined ? {} : { maxKeys }),
+        ...(lines === undefined ? {} : { unsignedLinesPerMinute: lines }),
       }),
       ...more,
     });
@@ -2454,6 +2458,55 @@ describe('the rate limit of the server over HTTP', () => {
         'The trusted proxies must be ranges read with parseTrustedProxies.',
       );
     }
+  });
+
+  // Lines before a sign-in that no other limit bounds share one budget of
+  // the process, so that a client without a token cannot fill the disk of
+  // the log (ADR 0073).
+  it('writes at most the budget of lines before a sign-in, then http_lines_limited once per window, with the same answers', async () => {
+    const { app, events, time } = limited(
+      { lines: 3 },
+      { authenticate: () => Promise.resolve(refusedFor('missing')) },
+    );
+    const statuses: number[] = [];
+    const sent: readonly Readonly<Record<string, string>>[] = [
+      {},
+      {},
+      { host: 'other.example:8787' },
+      {},
+      { origin: 'https://other.example' },
+      { host: 'other.example:8787' },
+    ];
+    for (const headers of sent) {
+      statuses.push((await from(app, '192.0.2.1', headers)).response.status);
+    }
+    expect(statuses).toEqual([401, 401, 403, 401, 403, 403]);
+    expect(events.map((event) => event.event)).toEqual([
+      'http_auth_refused',
+      'http_auth_refused',
+      'http_host_refused',
+      'http_lines_limited',
+    ]);
+    // A new window, a new budget.
+    time.now = 60_000;
+    await from(app, '192.0.2.1');
+    expect(events.at(-1)?.event).toBe('http_auth_refused');
+    expect(events).toHaveLength(5);
+  });
+
+  it('counter-check: a failed sign-in, which its address bounds, writes its line past the budget', async () => {
+    const { app, events } = limited(
+      { lines: 1, failures: 100 },
+      { authenticate: () => Promise.resolve(refusedFor('unknown')) },
+    );
+    for (let index = 0; index < 3; index += 1) {
+      expect((await from(app, '192.0.2.1')).response.status).toBe(401);
+    }
+    expect(events.map((event) => event.event)).toEqual([
+      'http_auth_refused',
+      'http_auth_refused',
+      'http_auth_refused',
+    ]);
   });
 });
 

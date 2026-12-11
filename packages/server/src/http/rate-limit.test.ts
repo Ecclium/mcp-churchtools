@@ -6,6 +6,7 @@ import {
   type HttpRateLimitOptions,
   isHttpRateLimits,
   maxRateKeys,
+  maxUnsignedLinesPerMinute,
   rateWindowMs,
 } from './rate-limit.js';
 
@@ -193,6 +194,31 @@ describe('the shared counter', () => {
   });
 });
 
+describe('the log lines before a sign-in', () => {
+  it('allow 60 a minute in the whole process by default, and tell once over it', () => {
+    expect(maxUnsignedLinesPerMinute).toBe(60);
+    const { clock, at } = clockAt();
+    const counters = limits(clock);
+    const counts = Array.from({ length: 62 }, () =>
+      counters.countUnsignedLine(),
+    );
+    expect(counts.filter((count) => count.limited)).toHaveLength(2);
+    expect(counts.filter((count) => count.firstOver)).toHaveLength(1);
+    expect(counts[60]?.limited).toBe(true);
+    at(rateWindowMs);
+    expect(counters.countUnsignedLine().limited).toBe(false);
+  });
+
+  it('count apart from the requests and the failed sign-ins', () => {
+    const { clock } = clockAt();
+    const counters = limits(clock, { unsignedLinesPerMinute: 1 });
+    counters.countUnsignedLine();
+    expect(counters.countUnsignedLine().limited).toBe(true);
+    expect(counters.countRequest('bearer:a').limited).toBe(false);
+    expect(counters.countFailedSignIn('192.0.2.1').limited).toBe(false);
+  });
+});
+
 describe('the clock of the counters', () => {
   it.each([
     [
@@ -266,6 +292,7 @@ describe('the options of the counters', () => {
     ['no failed sign-ins', { failedSignInsPerMinute: 0 }],
     ['failed sign-ins as text', { failedSignInsPerMinute: '10' as never }],
     ['no keys', { maxKeys: 0 }],
+    ['no lines before a sign-in', { unsignedLinesPerMinute: 0 }],
     ['no clock', { clock: undefined as never }],
     ['a clock without now', { clock: {} as never }],
   ])('refuses %s', (_name, more) => {
@@ -279,11 +306,15 @@ describe('the options of the counters', () => {
     expect(isHttpRateLimits(counters)).toBe(true);
   });
 
-  it.each([
+  it.each<readonly [string, unknown]>([
     ['null', null],
     ['a text', 'limits'],
     ['an object without the functions', {}],
     ['one function only', { countRequest: () => undefined }],
+    [
+      'no count of the lines before a sign-in',
+      { countRequest: () => undefined, countFailedSignIn: () => undefined },
+    ],
   ])('tells that %s is no counters', (_name, value) => {
     expect(isHttpRateLimits(value)).toBe(false);
   });

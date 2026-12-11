@@ -60,6 +60,7 @@ export {
   type HttpRateLimits,
   isHttpRateLimits,
   maxRateKeys,
+  maxUnsignedLinesPerMinute,
   type RateCount,
   rateWindowMs,
 } from './rate-limit.js';

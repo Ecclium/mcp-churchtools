@@ -267,10 +267,9 @@ const requestsLimitedEvent = 'http_requests_limited';
 const signInsLimitedEvent = 'http_sign_ins_limited';
 const addressesFullEvent = 'http_sign_in_addresses_full';
 const principalsFullEvent = 'http_principals_full';
+const linesLimitedEvent = 'http_lines_limited';
 
 type WarnEvent =
-  | typeof hostRefusedEvent
-  | typeof originRefusedEvent
   | typeof scopeRefusedEvent
   | typeof notJsonEvent
   | typeof unreadableEvent
@@ -282,7 +281,8 @@ type WarnEvent =
   | typeof requestsLimitedEvent
   | typeof signInsLimitedEvent
   | typeof addressesFullEvent
-  | typeof principalsFullEvent;
+  | typeof principalsFullEvent
+  | typeof linesLimitedEvent;
 type ErrorEvent = typeof handlerErrorEvent | typeof internalErrorEvent;
 
 // The answers the place ingress gives itself, each with a fixed sentence.
@@ -711,6 +711,22 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       // The answer does not depend on the log.
     }
   };
+  // A line of a request before its sign-in that no other limit bounds. The
+  // process writes at most maxUnsignedLinesPerMinute of them, and over that
+  // once per window the line that says so, so that a client without a
+  // token cannot fill the disk of the log (ADR 0073).
+  const unsigned = (write: () => void): void => {
+    const counted = rateLimits.countUnsignedLine();
+    if (counted.limited) {
+      if (counted.firstOver) warn(linesLimitedEvent);
+      return;
+    }
+    try {
+      write();
+    } catch {
+      // The answer does not depend on the log.
+    }
+  };
   // Hands a failed sign-in to the composition root for the audit. A
   // function that throws or rejects changes no answer.
   const audit = (reason: SignInRefusal, name: string | undefined): void => {
@@ -742,11 +758,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     // the client: no count against its address, no line in the audit, and
     // 503 instead of 401 (ADR 0074).
     if (reason === 'keys') {
-      try {
+      unsigned(() => {
         logger.warn(authRefusedEvent, { reason });
-      } catch {
-        // The answer does not depend on the log.
-      }
+      });
       return keysUnavailable();
     }
     if (isFailedSignIn(reason)) {
@@ -766,11 +780,17 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         return tooMany(sentences.signIns, counted.retryAfterSeconds);
       }
       audit(reason, refused.name);
-    }
-    try {
-      logger.warn(authRefusedEvent, { reason });
-    } catch {
-      // The answer does not depend on the log.
+      try {
+        logger.warn(authRefusedEvent, { reason });
+      } catch {
+        // The answer does not depend on the log.
+      }
+    } else {
+      // Without a token or with another scheme nothing counts against the
+      // address, so the budget of the process bounds the line.
+      unsigned(() => {
+        logger.warn(authRefusedEvent, { reason });
+      });
     }
     return unauthorized(reason, oauth);
   };
@@ -938,7 +958,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         await next();
       });
       if (seen.passed) return answer;
-      warn(event);
+      unsigned(() => {
+        logger.warn(event);
+      });
       return refusal(403, -32000, sentence);
     };
 
@@ -960,11 +982,15 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     const hosts = hostsFor(context.env.localPort);
     const { headers } = context.req.raw;
     if (!hostAllowed(headers.get('host'), hosts)) {
-      warn(hostRefusedEvent);
+      unsigned(() => {
+        logger.warn(hostRefusedEvent);
+      });
       return refusal(403, -32000, sentences.host);
     }
     if (!originAllowed(headers.get('origin'), hosts)) {
-      warn(originRefusedEvent);
+      unsigned(() => {
+        logger.warn(originRefusedEvent);
+      });
       return refusal(403, -32000, sentences.origin);
     }
     await next();

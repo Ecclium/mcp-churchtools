@@ -370,6 +370,9 @@ export const logEvents = Object.freeze({
   http_sign_ins_limited: entry('warn'),
   http_sign_in_addresses_full: entry('warn'),
   http_principals_full: entry('warn'),
+  // The budget of the process for lines of requests before their sign-in
+  // that no other limit bounds, once per window, without a field.
+  http_lines_limited: entry('warn'),
   // The audit of failed sign-ins over HTTP left out lines past 60 in a
   // minute, once per window, without a field (ADR 0074).
   audit_auth_lines_limited: entry('warn'),
