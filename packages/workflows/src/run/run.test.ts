@@ -584,9 +584,23 @@ describe('the schema of an answer', () => {
       { liste: [{ ...valid.liste[0], extra: 1 }] },
       { liste: [], mehr: [] },
       { liste: Array.from({ length: 4 }, () => valid.liste[0]) },
+      { liste: [{ ...valid.liste[0], text: 'a'.repeat(41) }] },
     ]) {
       expect((await check(wrong)).issues).toBeDefined();
     }
+    // The length of a text holds at its limit and is named to the vendor,
+    // so that a model cannot make a field longer than the routine allows.
+    const atLimit = { liste: [{ ...valid.liste[0], text: 'a'.repeat(40) }] };
+    await expect(check(atLimit)).resolves.toEqual({ value: atLimit });
+    expect(
+      (
+        spec.jsonSchema as {
+          properties: {
+            liste: { items: { properties: { text: { maxLength: number } } } };
+          };
+        }
+      ).properties.liste.items.properties.text.maxLength,
+    ).toBe(40);
   });
 
   it('takes an ID for a person in standard', async () => {
@@ -862,6 +876,36 @@ describe('the check of an answer and the template', () => {
       unknownPerson: true,
       violations: ['webAddress'],
     });
+  });
+
+  it('holds the length of a text in its normal form, which can be longer than the answer', () => {
+    // Fourteen ligatures fit the 40 signs of the field as the model wrote
+    // them; their normal form has 42.
+    const ligatures = 'ﬃ'.repeat(14);
+    const answerWith = (text: string) => ({
+      liste: [{ ...answer.liste[0], text }],
+    });
+    expect(
+      checkAnswer(
+        answerWith(ligatures),
+        blocks,
+        new Map([['p-12', '']]),
+        new Set(),
+      ),
+    ).toEqual({
+      ok: false,
+      fields: 1,
+      unknownPerson: false,
+      violations: ['tooLong'],
+    });
+    const fits = checkAnswer(
+      answerWith('ﬃ'.repeat(13)),
+      blocks,
+      new Map([['p-12', '']]),
+      new Set(),
+    );
+    if (!fits.ok) throw new Error('refused');
+    expect(fits.blocks['liste']?.[0]?.['text']).toBe('ffi'.repeat(13));
   });
 });
 

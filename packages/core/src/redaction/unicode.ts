@@ -108,6 +108,57 @@ export function removeHiddenCharacters(text: string): CleanedText {
   return { text: kept + text.slice(runStart), removed };
 }
 
+/** A text as the checks for personal data read it, and where each part came from. */
+export interface ReadableView {
+  /** The text the checks read. */
+  readonly text: string;
+  /**
+   * For each code unit of {@link ReadableView.text} the index of the code
+   * unit it came from, and at the end the length of the source, so that
+   * a find in the view can be cut out of the source.
+   */
+  readonly at: readonly number[];
+}
+
+/**
+ * The view of a text that the checks for personal data read, on the way
+ * to a reader and on the way to a write alike (ADR 0030, ADR 0069). It
+ * leaves out the variation selectors U+FE00 to U+FE0F, which the cleaning
+ * keeps for emoji but which can stand unseen between two digits, and the
+ * enclosing keycap U+20E3, which turns a digit into an emoji that still
+ * reads as the digit. It reads the line and paragraph separators, the
+ * ogham space mark and the braille blank as spaces, which NFKC leaves as
+ * they are, so that a number or an address they split is found.
+ *
+ * @param text - A text, normalised and without hidden characters.
+ * @returns The view and where each of its code units came from.
+ * @example
+ * ```ts
+ * readableView('0\ufe0f\u20e30').text; // '00'
+ * ```
+ */
+export function readableView(text: string): ReadableView {
+  let view = '';
+  const at: number[] = [];
+  let index = 0;
+  for (const sign of text) {
+    const code = sign.codePointAt(0) as number;
+    if (!((code >= 0xfe00 && code <= 0xfe0f) || code === 0x20e3)) {
+      const blank =
+        code === 0x2028 ||
+        code === 0x2029 ||
+        code === 0x1680 ||
+        code === 0x2800;
+      view += blank ? ' ' : sign;
+      at.push(index);
+      if (sign.length === 2) at.push(index + 1);
+    }
+    index += sign.length;
+  }
+  at.push(text.length);
+  return { text: view, at };
+}
+
 /**
  * The note at the end of a text from which hidden characters were removed,
  * so that the model knows the text was changed.

@@ -148,6 +148,13 @@ describe('checkReadableText on signs that hide a number', () => {
       'contact',
     ]);
   });
+
+  it('reads digits written as keycaps', () => {
+    const keycaps = Array.from('000 000 12 34', (sign) =>
+      sign === ' ' ? sign : `${sign}\ufe0f\u20e3`,
+    ).join('');
+    expect(checkReadableText(`Tel. ${keycaps}`, none)).toEqual(['contact']);
+  });
 });
 
 describe('contactKey and contactKeyOf', () => {

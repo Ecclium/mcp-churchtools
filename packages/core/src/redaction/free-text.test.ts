@@ -153,6 +153,107 @@ describe('maskFreeText', () => {
     expect(maskFreeText('am 01.10.2026 19.30')).toBe('am 01.10.2026 19.30');
   });
 
+  it('masks a phone number with a group of four digits and short groups after it', () => {
+    // A group of four counts as a year only from 1000 to 2999 and only
+    // where day and month stand before it, so that a prefix of four
+    // digits with pairs after it stays a phone number.
+    const prefix = '0999';
+    for (const text of [
+      `${prefix}/12 34 56`,
+      `${prefix}-12 34 56`,
+      `${prefix}/12 34 56 78`,
+      `${prefix} / 12 34 56`,
+      `${prefix}/12-34-56`,
+      [prefix, '12', '34', '56'].join('.'),
+      '0000-30-12-34-56',
+      '00-0000-12-34',
+      '0099-79-12-34-56',
+      '0099/79 12 34 56',
+      '06-1234-56-78',
+      ['01', '23', '4567', '89'].join('.'),
+    ]) {
+      expect(maskFreeText(`Tel. ${text}`), text).toBe(`Tel. ${phone}`);
+      // The content policy reads the same finds.
+      expect(findPersonalData(text), text).toEqual([
+        { kind: 'phone', start: 0, end: text.length },
+      ]);
+    }
+  });
+
+  it('reads past selectors of variants, keycaps and blank signs inside a number', () => {
+    const afterDigits = (text: string, mark: string): string =>
+      text.replace(/\d/gu, (digit) => `${digit}${mark}`);
+    const number = '000 000 12 34';
+    for (const mark of ['︎', '️', '︀', '️⃣', '⃣']) {
+      for (const [text, marker] of [
+        [number, phone],
+        [swiss, iban],
+        [printed(swiss), iban],
+        [person, ahv],
+        [dotted(person), ahv],
+      ] as const) {
+        const written = afterDigits(text, mark);
+        expect(maskFreeText(`Nr. ${written} danke`), written).toBe(
+          `Nr. ${marker} danke`,
+        );
+      }
+    }
+    for (const blank of [' ', ' ', ' ', '⠀']) {
+      expect(maskFreeText(`Tel. ${number.replaceAll(' ', blank)}`)).toBe(
+        `Tel. ${phone}`,
+      );
+      expect(
+        maskFreeText(`IBAN ${printed(swiss).replaceAll(' ', blank)}`),
+      ).toBe(`IBAN ${iban}`);
+      // A blank sign outside a find stays as it was.
+      expect(maskFreeText(`Tel.${blank}${number}`)).toBe(
+        `Tel.${blank}${phone}`,
+      );
+    }
+  });
+
+  it('keeps the selectors of emoji next to a find', () => {
+    const heart = '❤️';
+    const keycap = '1️⃣';
+    expect(maskFreeText(`${heart} Tel. 000 000 12 34 ${heart} ${keycap}`)).toBe(
+      `${heart} Tel. ${phone} ${heart} ${keycap}`,
+    );
+    // A find of an astral sign before it is cut at the right place.
+    expect(maskFreeText('\u{1f600} max.mustermann@example.org')).toBe(
+      `\u{1f600} ${email}`,
+    );
+  });
+
+  it('reads a run as a date or a time only when each part can be one', () => {
+    // Ranges of days, a day and month with a time, times and a range of
+    // times stay.
+    for (const text of [
+      'Freizeit 01.-03.10.2026',
+      'Freizeit 01.–03/10/2026',
+      'Freizeit 01.10.-03.10.2026',
+      'Freizeit 01.-03.10.',
+      'Sa, 05.03. 19.30 Uhr',
+      'Zeit 05.03-19.30',
+      'Zeit 09.30-10.30 Uhr',
+    ]) {
+      expect(maskFreeText(text), text).toBe(text);
+    }
+    // A year before 1000, a day, month, hour or minute out of range or a
+    // second sign that differs from the first makes a phone number.
+    for (const text of [
+      '01.-03.10.0999',
+      '01.-03.13.2026',
+      '00.-03.10.2026',
+      '01.-03.10-2026',
+      '01.-32.10.2026',
+      '09.30-10.60',
+      '09.30-24.00',
+      '09.30-10.3 05',
+    ]) {
+      expect(maskFreeText(text), text).toBe(phone);
+    }
+  });
+
   it('reads a long run of digits and signs in linear time', () => {
     const run = '0.'.repeat(32_000);
     const started = performance.now();

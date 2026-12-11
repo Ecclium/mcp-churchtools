@@ -12,13 +12,19 @@
  * escape hatch.
  *
  * Like the other masks it reads the text after NFKC and without hidden
- * characters, character by character, without a regular expression over
- * values of the tenant.
+ * characters, here in the readable view that the content policy reads as
+ * well, character by character, without a regular expression over values
+ * of the tenant.
  *
  * @packageDocumentation
  */
-import { dateAt, phoneEndAt } from './message.js';
-import { removeHiddenCharacters } from './unicode.js';
+import {
+  dateAt,
+  isDayOfMonth,
+  isPlausibleDate,
+  phoneEndAt,
+} from './message.js';
+import { readableView, removeHiddenCharacters } from './unicode.js';
 
 /** What takes the place of each kind of find, in English like every text for the model. */
 export const freeTextMarkers = Object.freeze({
@@ -262,38 +268,114 @@ const ahvEndAt = (text: string, start: number): number => {
 // counts as one.
 const freeTextSeparatorRun = 3;
 
-const isDateMark = (code: number): boolean =>
-  code === 0x2e ||
-  code === 0x2d ||
-  code === 0x2f ||
-  code === 0x2010 ||
-  code === 0x2013;
+// A run of digits and the signs after it, up to the next digit.
+interface RunPart {
+  readonly digits: string;
+  readonly after: string;
+}
+
+const partsOf = (run: string): readonly RunPart[] => {
+  const parts: RunPart[] = [];
+  let index = 0;
+  while (index < run.length) {
+    let end = index;
+    while (end < run.length && isDigit(run.charCodeAt(end))) end += 1;
+    let next = end;
+    while (next < run.length && !isDigit(run.charCodeAt(next))) next += 1;
+    parts.push({ digits: run.slice(index, end), after: run.slice(end, next) });
+    index = next;
+  }
+  return parts;
+};
+
+// The value of a part of one or two digits, or -1 for a longer one.
+const shortValue = (part: RunPart | undefined): number =>
+  part !== undefined && part.digits.length <= 2 ? Number(part.digits) : -1;
+
+const isDateSign = (after: string): boolean =>
+  after === '.' || after === '/' || after === '-';
+
+// The hyphen and the dashes that NFKC leaves, between two days of a range.
+const isRangeMark = (code: number): boolean =>
+  code === 0x2d || code === 0x2010 || code === 0x2013;
+
+// How many parts from the index make one date or time, in each way they
+// can, with the ranges of the date check of the masks:
+// - 3: a date with its year, 01.10.2026, the same sign twice, the year from
+//   1000 to 2999;
+// - 2: a day and a month, 05.03., the last part of the run or followed by
+//   a dot;
+// - 2: a time, 19.30, the hour up to 23 and the minute in two digits up to
+//   59;
+// - 1: a day that opens a range of days, 01.- in 01.-03.10.2026.
+const datePartSizes = (
+  parts: readonly RunPart[],
+  index: number,
+): readonly number[] => {
+  const first = parts[index] as RunPart;
+  const second = parts[index + 1];
+  const third = parts[index + 2];
+  const one = shortValue(first);
+  const two = shortValue(second);
+  const sizes: number[] = [];
+  if (
+    second !== undefined &&
+    third !== undefined &&
+    isDateSign(first.after) &&
+    second.after === first.after &&
+    third.digits.length === 4 &&
+    isPlausibleDate(third.digits, two, one)
+  ) {
+    sizes.push(3);
+  }
+  if (
+    second !== undefined &&
+    first.after === '.' &&
+    (index + 2 === parts.length || second.after.startsWith('.')) &&
+    isDayOfMonth(two, one)
+  ) {
+    sizes.push(2);
+  }
+  if (
+    second !== undefined &&
+    first.after === '.' &&
+    one >= 0 &&
+    one <= 23 &&
+    second.digits.length === 2 &&
+    two <= 59
+  ) {
+    sizes.push(2);
+  }
+  if (
+    first.after.length === 2 &&
+    first.after.startsWith('.') &&
+    isRangeMark(first.after.charCodeAt(1)) &&
+    one >= 1 &&
+    one <= 31
+  ) {
+    sizes.push(1);
+  }
+  return sizes;
+};
 
 // Whether a run that starts with 0 is a date, a range of days or a time
-// rather than a phone number: groups of one or two digits and at most one
-// group of four, the year, with at least one dot, hyphen or slash between
-// them, as in 01.-03.10.2026, 05.03. 19.30 or 09.30-10.30. A phone number
-// has a group of three or more digits, or is written with spaces only, or
-// has five or more short groups and no year, as in 00-41-23-45-67: a date
-// with a time or a range of times has four at most.
+// rather than a phone number: every part of it belongs to a date with its
+// year, a day and a month, a time or the first day of a range, as in
+// 01.-03.10.2026, 05.03. 19.30 or 09.30-10.30. A part that cannot be a
+// day, a month, a year from 1000 to 2999, an hour or a minute makes it a
+// phone number, as does a group of three digits or a run with spaces only.
 const isDateOrTime = (run: string): boolean => {
-  let group = 0;
-  let years = 0;
-  let short = 0;
-  let marked = false;
-  for (let index = 0; index <= run.length; index += 1) {
-    const code = index < run.length ? run.charCodeAt(index) : 0x20;
-    if (isDigit(code)) {
-      group += 1;
-      continue;
-    }
-    if (group === 4) years += 1;
-    else if (group > 2) return false;
-    else if (group > 0) short += 1;
-    group = 0;
-    if (isDateMark(code)) marked = true;
+  const parts = partsOf(run);
+  // Whether the parts from each index on read as dates and times, from the
+  // end, so that each index is looked at once.
+  const read = Array.from({ length: parts.length + 1 }, () => false);
+  read[parts.length] = true;
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    read[index] = datePartSizes(parts, index).some(
+      (size) => read[index + size] === true,
+    );
   }
-  return marked && years <= 1 && (years === 1 || short <= 4);
+  return read[0] === true;
 };
 
 // The longest run a phone number is looked for in. A real number is far
@@ -425,10 +507,12 @@ export function findPersonalData(value: string): readonly PersonalDataFind[] {
 /**
  * Checks a free text of the level `strict` and puts a marker in place of
  * every e-mail address, IBAN, AHV number and phone number it finds (ADR
- * 0069). It looks at the text after NFKC and without hidden characters, so
- * that digits and signs of full width or an invisible character inside a
- * number do not slip past. A text it finds nothing in comes back as it
- * was; one it finds something in comes back normalised, with the markers.
+ * 0069). It looks at the text after NFKC, without hidden characters and
+ * in the {@link readableView} the content policy reads as well, so that
+ * digits and signs of full width, an invisible character, a selector of a
+ * variant, a keycap or a blank sign inside a number do not slip past. A
+ * text it finds nothing in comes back as it was; one it finds something in
+ * comes back normalised, with the markers.
  *
  * @param text - A text of the class `untrusted`, already cleaned of hidden
  *   characters.
@@ -441,13 +525,18 @@ export function findPersonalData(value: string): readonly PersonalDataFind[] {
  */
 export function maskFreeText(text: string): string {
   const value = removeHiddenCharacters(text.normalize('NFKC')).text;
-  const finds = findPersonalData(value);
+  const view = readableView(value);
+  const finds = findPersonalData(view.text);
   if (finds.length === 0) return text;
+  // Each find is cut out of the normalised text, so that a selector of an
+  // emoji elsewhere stays. Its end reaches to the next sign the view kept,
+  // so a selector or keycap after its last digit goes with it.
+  const at = (index: number): number => view.at[index] as number;
   let masked = '';
   let from = 0;
   for (const find of finds) {
-    masked += value.slice(from, find.start) + freeTextMarkers[find.kind];
-    from = find.end;
+    masked += value.slice(from, at(find.start)) + freeTextMarkers[find.kind];
+    from = at(find.end);
   }
   return masked + value.slice(from);
 }

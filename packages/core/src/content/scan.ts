@@ -19,6 +19,7 @@ import {
   maskedValue,
   type PersonalDataFind,
   pseudonymTextLength,
+  readableView,
 } from '../redaction/index.js';
 import type { ContentViolationKind } from './violations.js';
 
@@ -328,23 +329,6 @@ export function contactKeyOf(value: string): string | undefined {
     : undefined;
 }
 
-// The text as the checks read it: without the selectors of variants,
-// which the normal form keeps for emoji but which can stand unseen between
-// two digits, and with blank signs that are no spaces to Unicode as
-// spaces, so that a number or an address they split is found.
-const readableView = (text: string): string => {
-  let view = '';
-  for (const sign of text) {
-    const code = sign.charCodeAt(0);
-    if (code >= 0xfe00 && code <= 0xfe0f) continue;
-    view +=
-      code === 0x2800 || code === 0x2028 || code === 0x2029 || code === 0x1680
-        ? ' '
-        : sign;
-  }
-  return view;
-};
-
 /**
  * The keys of the contact values of a list, such as the checked policy
  * holds them. A value that is not exactly one contact value has no key and
@@ -381,7 +365,8 @@ export function checkReadableText(
   value: string,
   contacts: ReadonlySet<string>,
 ): readonly ContentViolationKind[] {
-  const text = readableView(value);
+  // The same view as the check of free text on the way to a reader.
+  const text = readableView(value).text;
   const found: ContentViolationKind[] = [];
   const finds = findPersonalData(text);
   // The domain of an e-mail address is no web address of its own: the

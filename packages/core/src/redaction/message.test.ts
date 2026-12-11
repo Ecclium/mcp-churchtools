@@ -126,6 +126,17 @@ describe('maskMessage', () => {
   it('keeps line breaks and tabs between tokens', () => {
     expect(maskMessage('a\tmax@example.org\nb')).toBe('a\tm***@example.org\nb');
   });
+
+  it('reads past selectors of variants, keycaps and blank signs between digits', () => {
+    const afterDigits = (text: string, mark: string): string =>
+      text.replace(/\d/gu, (digit) => `${digit}${mark}`);
+    for (const mark of [u(0xfe0e), u(0xfe0f, 0x20e3)]) {
+      expect(maskMessage(`Call ${afterDigits('0001234567', mark)}`)).toBe(
+        'Call 0001******',
+      );
+    }
+    expect(maskMessage(`Call 000${u(0x2028)}1234567`)).toBe('Call 000 1******');
+  });
 });
 
 describe('maskErrorDescription', () => {
