@@ -250,6 +250,11 @@ describe('the services of the bundle', () => {
       '  tmpfs: [/tmp]',
       '  cap_drop: [ALL]',
       '  security_opt: [no-new-privileges:true]',
+      '  logging:',
+      '    driver: json-file',
+      '    options:',
+      '      max-size: 10m',
+      "      max-file: '3'",
     ]);
     for (const name of services.keys()) {
       const lines = fieldOf(services, name).lines.filter(
@@ -257,7 +262,7 @@ describe('the services of the bundle', () => {
       );
       expect(lines[0], name).toBe('    <<: *hardened');
       const service = serviceOf(name);
-      for (const key of ['read_only', 'cap_drop', 'security_opt']) {
+      for (const key of ['read_only', 'cap_drop', 'security_opt', 'logging']) {
         expect(service.has(key), `${name} ${key}`).toBe(false);
       }
       // A tmpfs of its own replaces the one of the anchor.

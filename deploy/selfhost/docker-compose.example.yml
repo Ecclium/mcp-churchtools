@@ -33,6 +33,8 @@
 #
 # Jeder Container läuft mit nur lesbarem Dateisystem, /tmp als tmpfs, ohne
 # Capabilities und ohne neue Rechte, mit Grenzen für Prozesse und Speicher.
+# Sein Log hält Docker in drei Dateien zu höchstens 10 MB, damit Anfragen
+# ohne Anmeldung die Platte mit Audit und Zählern nicht füllen.
 
 name: ecclium
 
@@ -41,6 +43,11 @@ x-hardened: &hardened
   tmpfs: [/tmp]
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
 
 # Die Pfade im Container des Servers. Was Sie einstellen, steht in
 # server.env; diese Werte gehen vor.
