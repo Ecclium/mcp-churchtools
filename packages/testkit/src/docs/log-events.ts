@@ -367,6 +367,8 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'Der Körper einer Anfrage über HTTP war kein gültiges JSON. Sie erhielt 400.',
     http_body_too_deep:
       'Der Körper einer Anfrage über HTTP verschachtelte tiefer als 64 Ebenen. Sie erhielt 400.',
+    http_body_batch:
+      'Der Körper einer Anfrage über HTTP war eine Liste von JSON-RPC-Nachrichten. Der Server nimmt je Anfrage eine Nachricht an, wie die Spezifikation von MCP seit der Version 2025-06-18. Sie erhielt 400.',
     http_listen_refused:
       'Ein Client verlangte über HTTP `subscriptions/listen`. Der Server bietet keine Abonnements an und antwortete mit einem Fehler, bevor das SDK die Anfrage sah.',
     http_internal_error:

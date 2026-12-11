@@ -977,8 +977,8 @@ describe('the scope write over HTTP', () => {
     expect(events).toEqual([]);
   });
 
-  it('answers a write tool in a list of messages with 403 as well', async () => {
-    const { app } = writingSetup(identityA);
+  it('refuses a write tool in a list of messages with 400 before the handler, as every list', async () => {
+    const { app, calls } = writingSetup(identityA);
     const response = await send(app, [
       { jsonrpc: '2.0', id: 4, method: 'tools/list' },
       {
@@ -988,8 +988,8 @@ describe('the scope write over HTTP', () => {
         params: { name: writeTool, arguments: {} },
       },
     ]);
-    expect(response.status).toBe(403);
-    expect(response.headers.get('www-authenticate')).toBe(insufficient);
+    expect(response.status).toBe(400);
+    expect(calls).toEqual([]);
   });
 
   it('counter-check: a read tool of the same sign-in goes through, and a server that only reads knows no write tool', async () => {
@@ -1638,7 +1638,7 @@ describe('the 2026 era over HTTP', () => {
     });
   });
 
-  it('refuses subscriptions/listen before the handler, also behind a byte order mark and in a list', async () => {
+  it('refuses subscriptions/listen before the handler, also behind a byte order mark', async () => {
     const { app, events } = setup();
     const listen = {
       jsonrpc: '2.0',
@@ -1654,7 +1654,6 @@ describe('the 2026 era over HTTP', () => {
     for (const raw of [
       JSON.stringify(listen),
       `${bom}${JSON.stringify(listen)}`,
-      JSON.stringify([listen]),
       // A key that occurs twice counts the last time, for the check and the
       // SDK alike.
       JSON.stringify(listen).replace(
@@ -1669,7 +1668,7 @@ describe('the 2026 era over HTTP', () => {
       expect(response.headers.get('content-type')).not.toMatch(/event-stream/);
     }
     expect(events.map((event) => event.event)).toEqual(
-      Array.from({ length: 4 }, () => 'http_listen_refused'),
+      Array.from({ length: 3 }, () => 'http_listen_refused'),
     );
   });
 
@@ -1919,6 +1918,53 @@ describe('the body of a request', () => {
     expect(nestsTooDeep(deep)).toBe(true);
     expect(nestsTooDeep({ a: [{ b: 1 }] })).toBe(false);
     expect(nestsTooDeep('x')).toBe(false);
+  });
+
+  // A list would carry up to 100 calls of tools past the rate limit, which
+  // counts requests; MCP removed such lists with 2025-06-18 (ADR 0073).
+  it('refuses a list of messages with 400 before the handler, in either era and with a single member', async () => {
+    const { app, events, calls } = setup();
+    const call = {
+      jsonrpc: '2.0',
+      id: 9,
+      method: 'tools/call',
+      params: { name: 'ct_example_echo', arguments: {} },
+    };
+    for (const [body, version] of [
+      [[call, { ...call, id: 10 }], '2025-11-25'],
+      [[call], '2025-03-26'],
+      [[], '2026-07-28'],
+    ] as const) {
+      const response = await send(app, body, {
+        headers: { 'mcp-protocol-version': version },
+      });
+      expect(response.status).toBe(400);
+      expect(await json(response)).toEqual({
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32600,
+          message:
+            'This server takes one JSON-RPC message per request, not a list of messages.',
+        },
+      });
+    }
+    expect(calls).toEqual([]);
+    expect(events.map((event) => event.event)).toEqual([
+      'http_body_batch',
+      'http_body_batch',
+      'http_body_batch',
+    ]);
+  });
+
+  it('counter-check: the same call alone reaches the pipeline', async () => {
+    const { app, calls } = setup();
+    const response = await legacy(app, 'tools/call', {
+      name: 'ct_example_echo',
+      arguments: {},
+    });
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
   });
 });
 

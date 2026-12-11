@@ -61,33 +61,29 @@ export function nestsTooDeep(value: unknown): boolean {
 }
 
 /**
- * Tells whether a parsed body asks for `subscriptions/listen`, alone or as
- * a member of a list. A list is not a valid message of the protocol, but
- * the check must not let one pass that the SDK might take apart.
+ * Tells whether a parsed body asks for `subscriptions/listen`. A list of
+ * messages never gets here: the place ingress refuses it before (ADR
+ * 0073).
  *
  * @param value - A value JSON.parse returned.
- * @returns Whether a message of the body names the method.
+ * @returns Whether the message names the method.
  * @example
  * ```ts
  * asksToListen({ jsonrpc: '2.0', id: 1, method: 'subscriptions/listen' }); // true
  * ```
  */
 export function asksToListen(value: unknown): boolean {
-  const messages: readonly unknown[] = Array.isArray(value) ? value : [value];
-  return messages.some(
-    (message) => isRecord(message) && message['method'] === listenMethod,
-  );
+  return isRecord(value) && value['method'] === listenMethod;
 }
 
 /**
  * Tells whether a parsed body calls one of the named tools with
- * `tools/call`, alone or as a member of a list, like
- * {@link asksToListen}.
+ * `tools/call`, like {@link asksToListen} for one message only.
  *
  * @param value - A value JSON.parse returned.
  * @param names - The names of the tools, such as the write tools of the
  *   catalog.
- * @returns Whether a message of the body calls one of them.
+ * @returns Whether the message calls one of them.
  * @example
  * ```ts
  * callsTool(
@@ -97,14 +93,11 @@ export function asksToListen(value: unknown): boolean {
  * ```
  */
 export function callsTool(value: unknown, names: ReadonlySet<string>): boolean {
-  const messages: readonly unknown[] = Array.isArray(value) ? value : [value];
-  return messages.some((message) => {
-    if (!isRecord(message) || message['method'] !== 'tools/call') return false;
-    const params = message['params'];
-    if (!isRecord(params)) return false;
-    const name = params['name'];
-    return typeof name === 'string' && names.has(name);
-  });
+  if (!isRecord(value) || value['method'] !== 'tools/call') return false;
+  const params = value['params'];
+  if (!isRecord(params)) return false;
+  const name = params['name'];
+  return typeof name === 'string' && names.has(name);
 }
 
 /**

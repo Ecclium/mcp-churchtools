@@ -70,6 +70,8 @@ Der Server begrenzt Anfragen in Fenstern von 60 Sekunden ([ADR 0073](../adr/0073
 
 Kein Wert schaltet die Grenzen ab. Die Logzeilen `http_requests_limited` und `http_sign_ins_limited` stehen einmal je Token oder Adresse und Fenster, ohne Token und ohne Adresse ([Logzeilen](../log-events.md)). Ein Neustart setzt die Zähler zurück.
 
+Je Anfrage nimmt der Server genau eine JSON-RPC-Nachricht an. Eine Liste von Nachrichten erhält 400, wie die Spezifikation von MCP sie seit der Version 2025-06-18 nicht mehr kennt; so zählt das Rate-Limit jeden Aufruf eines Tools.
+
 Hinter einem Reverse-Proxy sieht der Server nur dessen Adresse. Nennen Sie den Proxy in `ECCLIUM_TRUSTED_PROXIES`, etwa `10.0.0.0/8`, wenn das Netz Ihres Reverse-Proxys darin liegt; das Netz eines Containers zeigt `docker network inspect`. Nur einer Verbindung von dort glaubt der Server die Kopfzeile `X-Forwarded-For`. Er liest sie von rechts, höchstens 20 Einträge, und es zählt die erste Adresse, die selbst kein vertrauter Proxy ist, oder die linke der gelesenen, wenn alle vertraut sind. Fehlt die Kopfzeile oder ist ein gelesener Eintrag keine blosse Adresse, etwa eine mit Port, zählt die Adresse der Verbindung. Ohne die Liste zählen die Fehlversuche aller Clients hinter dem Proxy zusammen, und ein Start ausserhalb von Loopback warnt deshalb. Läuft der Reverse-Proxy auf demselben Rechner und der Server auf Loopback, warnt der Start nicht; nennen Sie dann `127.0.0.1` und `::1`. `Forwarded` und `X-Real-IP` liest der Server nicht.
 
 ### OAuth-Modus

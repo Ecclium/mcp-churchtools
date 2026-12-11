@@ -384,6 +384,7 @@ export const logEvents = Object.freeze({
   http_body_too_large: entry('warn'),
   http_body_unparsable: entry('warn'),
   http_body_too_deep: entry('warn'),
+  http_body_batch: entry('warn'),
   http_listen_refused: entry('warn'),
   http_internal_error: entry('error'),
   http_request_malformed: entry('warn'),

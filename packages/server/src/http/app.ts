@@ -256,6 +256,7 @@ const unreadableEvent = 'http_body_unreadable';
 const tooLargeEvent = 'http_body_too_large';
 const unparsableEvent = 'http_body_unparsable';
 const tooDeepEvent = 'http_body_too_deep';
+const batchEvent = 'http_body_batch';
 const listenRefusedEvent = 'http_listen_refused';
 const handlerErrorEvent = 'mcp_http_error';
 const internalErrorEvent = 'http_internal_error';
@@ -276,6 +277,7 @@ type WarnEvent =
   | typeof tooLargeEvent
   | typeof unparsableEvent
   | typeof tooDeepEvent
+  | typeof batchEvent
   | typeof listenRefusedEvent
   | typeof requestsLimitedEvent
   | typeof signInsLimitedEvent
@@ -294,6 +296,8 @@ const sentences = Object.freeze({
   tooLarge: `The body of the request is larger than ${String(maxHttpBodyBytes)} bytes.`,
   unparsable: 'The body of the request is no valid JSON.',
   tooDeep: 'The body of the request nests too deep.',
+  batch:
+    'This server takes one JSON-RPC message per request, not a list of messages.',
   listen:
     'This server offers no subscriptions: the lists of tools and prompts do not change while it runs.',
   internal: 'The server failed. The log of the operator says more.',
@@ -884,6 +888,13 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     if (nestsTooDeep(parsed)) {
       warn(tooDeepEvent);
       return refusal(400, -32600, sentences.tooDeep);
+    }
+    // A list of messages would carry up to 100 calls of tools past the rate
+    // limit, which counts requests. The specification of MCP removed such
+    // lists with the version 2025-06-18 (ADR 0073).
+    if (Array.isArray(parsed)) {
+      warn(batchEvent);
+      return refusal(400, -32600, sentences.batch);
     }
     if (asksToListen(parsed)) {
       warn(listenRefusedEvent);
