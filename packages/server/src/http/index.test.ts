@@ -2023,6 +2023,18 @@ describe('what the server writes', () => {
       expect(response.status).toBe(200);
       expect(response.headers.get('cache-control')).toBe('no-store');
     }
+    // Refusals of the path carry it too, whichever layer answers.
+    for (const [response, status] of [
+      [
+        await send(app, {}, { headers: { authorization: 'Bearer other' } }),
+        401,
+      ],
+      [await send(app, {}, { headers: { 'content-type': 'text/plain' } }), 415],
+      [await send(app, undefined, { raw: '{' }), 400],
+    ] as const) {
+      expect(response.status).toBe(status);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
   });
 });
 
