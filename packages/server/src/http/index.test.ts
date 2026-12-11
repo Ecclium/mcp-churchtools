@@ -1940,6 +1940,7 @@ describe('the body of a request', () => {
         headers: { 'mcp-protocol-version': version },
       });
       expect(response.status).toBe(400);
+      expect(response.headers.get('cache-control')).toBe('no-store');
       expect(await json(response)).toEqual({
         jsonrpc: '2.0',
         id: null,
@@ -2004,6 +2005,23 @@ describe('what the server writes', () => {
       } else {
         expect(event.fields).toBeUndefined();
       }
+    }
+  });
+
+  // A result carries content of ChurchTools; no answer of the path of MCP
+  // may be kept, in either era (ADR 0073).
+  it('marks every answer of the path of MCP not to be kept, a result of the 2026 era as well', async () => {
+    const { app } = setup();
+    for (const response of [
+      await modern(app, 'tools/call', {
+        name: 'ct_example_echo',
+        arguments: {},
+      }),
+      await modern(app, 'tools/list'),
+      await legacy(app, 'tools/list'),
+    ]) {
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
     }
   });
 });

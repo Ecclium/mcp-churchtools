@@ -458,6 +458,20 @@ export function withoutCors(response: Response): Response {
   });
 }
 
+// The same answer with `Cache-Control: no-store`. The SDK builds the JSON
+// of the 2026 era with its content type only; a copy, since the headers of
+// an answer may be immutable.
+const withNoStore = (response: Response): Response => {
+  if (response.headers.get('cache-control') === 'no-store') return response;
+  const headers = new Headers(response.headers);
+  headers.set('cache-control', 'no-store');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+};
+
 // The ranges of the trusted proxies as the application keeps them: none
 // when left out, else every entry of the form parseTrustedProxies gives,
 // copied and frozen, so that a caller cannot hand a range the grammar
@@ -996,8 +1010,10 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     await next();
     return undefined;
   });
-  app.all(mcpPath, (context) =>
-    serve(context.req.raw, context.env.remoteAddress),
+  // No answer of the path of MCP may be kept: results carry content of
+  // ChurchTools, and both eras answer alike (ADR 0073).
+  app.all(mcpPath, async (context) =>
+    withNoStore(await serve(context.req.raw, context.env.remoteAddress)),
   );
   // Health and readiness without a sign-in, behind the checks of Host and
   // Origin. Hono answers HEAD from these handlers without the body; every
