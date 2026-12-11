@@ -169,6 +169,7 @@ const recordingLimits: HttpRateLimits = Object.freeze({
     countedAddresses.push(address);
     return notLimited;
   },
+  countUnsignedLine: () => notLimited,
 });
 const stderr = vi.spyOn(process.stderr, 'write');
 const consoleCalls = (['log', 'info', 'warn', 'error', 'debug'] as const).map(

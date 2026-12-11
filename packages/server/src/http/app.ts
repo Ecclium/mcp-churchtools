@@ -256,6 +256,7 @@ const unreadableEvent = 'http_body_unreadable';
 const tooLargeEvent = 'http_body_too_large';
 const unparsableEvent = 'http_body_unparsable';
 const tooDeepEvent = 'http_body_too_deep';
+const batchEvent = 'http_body_batch';
 const listenRefusedEvent = 'http_listen_refused';
 const handlerErrorEvent = 'mcp_http_error';
 const internalErrorEvent = 'http_internal_error';
@@ -266,21 +267,22 @@ const requestsLimitedEvent = 'http_requests_limited';
 const signInsLimitedEvent = 'http_sign_ins_limited';
 const addressesFullEvent = 'http_sign_in_addresses_full';
 const principalsFullEvent = 'http_principals_full';
+const linesLimitedEvent = 'http_lines_limited';
 
 type WarnEvent =
-  | typeof hostRefusedEvent
-  | typeof originRefusedEvent
   | typeof scopeRefusedEvent
   | typeof notJsonEvent
   | typeof unreadableEvent
   | typeof tooLargeEvent
   | typeof unparsableEvent
   | typeof tooDeepEvent
+  | typeof batchEvent
   | typeof listenRefusedEvent
   | typeof requestsLimitedEvent
   | typeof signInsLimitedEvent
   | typeof addressesFullEvent
-  | typeof principalsFullEvent;
+  | typeof principalsFullEvent
+  | typeof linesLimitedEvent;
 type ErrorEvent = typeof handlerErrorEvent | typeof internalErrorEvent;
 
 // The answers the place ingress gives itself, each with a fixed sentence.
@@ -294,6 +296,8 @@ const sentences = Object.freeze({
   tooLarge: `The body of the request is larger than ${String(maxHttpBodyBytes)} bytes.`,
   unparsable: 'The body of the request is no valid JSON.',
   tooDeep: 'The body of the request nests too deep.',
+  batch:
+    'This server takes one JSON-RPC message per request, not a list of messages.',
   listen:
     'This server offers no subscriptions: the lists of tools and prompts do not change while it runs.',
   internal: 'The server failed. The log of the operator says more.',
@@ -453,6 +457,20 @@ export function withoutCors(response: Response): Response {
     headers,
   });
 }
+
+// The same answer with `Cache-Control: no-store`. The SDK builds the JSON
+// of the 2026 era with its content type only; a copy, since the headers of
+// an answer may be immutable.
+const withNoStore = (response: Response): Response => {
+  if (response.headers.get('cache-control') === 'no-store') return response;
+  const headers = new Headers(response.headers);
+  headers.set('cache-control', 'no-store');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+};
 
 // The ranges of the trusted proxies as the application keeps them: none
 // when left out, else every entry of the form parseTrustedProxies gives,
@@ -707,6 +725,22 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       // The answer does not depend on the log.
     }
   };
+  // A line of a request before its sign-in that no other limit bounds. The
+  // process writes at most maxUnsignedLinesPerMinute of them, and over that
+  // once per window the line that says so, so that a client without a
+  // token cannot fill the disk of the log (ADR 0073).
+  const unsigned = (write: () => void): void => {
+    const counted = rateLimits.countUnsignedLine();
+    if (counted.limited) {
+      if (counted.firstOver) warn(linesLimitedEvent);
+      return;
+    }
+    try {
+      write();
+    } catch {
+      // The answer does not depend on the log.
+    }
+  };
   // Hands a failed sign-in to the composition root for the audit. A
   // function that throws or rejects changes no answer.
   const audit = (reason: SignInRefusal, name: string | undefined): void => {
@@ -738,11 +772,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     // the client: no count against its address, no line in the audit, and
     // 503 instead of 401 (ADR 0074).
     if (reason === 'keys') {
-      try {
+      unsigned(() => {
         logger.warn(authRefusedEvent, { reason });
-      } catch {
-        // The answer does not depend on the log.
-      }
+      });
       return keysUnavailable();
     }
     if (isFailedSignIn(reason)) {
@@ -762,11 +794,17 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         return tooMany(sentences.signIns, counted.retryAfterSeconds);
       }
       audit(reason, refused.name);
-    }
-    try {
-      logger.warn(authRefusedEvent, { reason });
-    } catch {
-      // The answer does not depend on the log.
+      try {
+        logger.warn(authRefusedEvent, { reason });
+      } catch {
+        // The answer does not depend on the log.
+      }
+    } else {
+      // Without a token or with another scheme nothing counts against the
+      // address, so the budget of the process bounds the line.
+      unsigned(() => {
+        logger.warn(authRefusedEvent, { reason });
+      });
     }
     return unauthorized(reason, oauth);
   };
@@ -885,6 +923,13 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       warn(tooDeepEvent);
       return refusal(400, -32600, sentences.tooDeep);
     }
+    // A list of messages would carry up to 100 calls of tools past the rate
+    // limit, which counts requests. The specification of MCP removed such
+    // lists with the version 2025-06-18 (ADR 0073).
+    if (Array.isArray(parsed)) {
+      warn(batchEvent);
+      return refusal(400, -32600, sentences.batch);
+    }
     if (asksToListen(parsed)) {
       warn(listenRefusedEvent);
       return refusal(200, -32601, sentences.listen, requestIdOf(parsed));
@@ -927,7 +972,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         await next();
       });
       if (seen.passed) return answer;
-      warn(event);
+      unsigned(() => {
+        logger.warn(event);
+      });
       return refusal(403, -32000, sentence);
     };
 
@@ -949,18 +996,24 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     const hosts = hostsFor(context.env.localPort);
     const { headers } = context.req.raw;
     if (!hostAllowed(headers.get('host'), hosts)) {
-      warn(hostRefusedEvent);
+      unsigned(() => {
+        logger.warn(hostRefusedEvent);
+      });
       return refusal(403, -32000, sentences.host);
     }
     if (!originAllowed(headers.get('origin'), hosts)) {
-      warn(originRefusedEvent);
+      unsigned(() => {
+        logger.warn(originRefusedEvent);
+      });
       return refusal(403, -32000, sentences.origin);
     }
     await next();
     return undefined;
   });
-  app.all(mcpPath, (context) =>
-    serve(context.req.raw, context.env.remoteAddress),
+  // No answer of the path of MCP may be kept: results carry content of
+  // ChurchTools, and both eras answer alike (ADR 0073).
+  app.all(mcpPath, async (context) =>
+    withNoStore(await serve(context.req.raw, context.env.remoteAddress)),
   );
   // Health and readiness without a sign-in, behind the checks of Host and
   // Origin. Hono answers HEAD from these handlers without the body; every

@@ -207,6 +207,7 @@ const setup = (overrides: Partial<HttpAppOptions> = {}) => {
     rateLimits: createHttpRateLimits({
       requestsPerMinute: 10_000,
       failedSignInsPerMinute: 1_000,
+      unsignedLinesPerMinute: 10_000,
       clock: { now: () => 0 },
     }),
     recordSignInRefusal: (refusal) => {
@@ -977,8 +978,8 @@ describe('the scope write over HTTP', () => {
     expect(events).toEqual([]);
   });
 
-  it('answers a write tool in a list of messages with 403 as well', async () => {
-    const { app } = writingSetup(identityA);
+  it('refuses a write tool in a list of messages with 400 before the handler, as every list', async () => {
+    const { app, calls } = writingSetup(identityA);
     const response = await send(app, [
       { jsonrpc: '2.0', id: 4, method: 'tools/list' },
       {
@@ -988,8 +989,8 @@ describe('the scope write over HTTP', () => {
         params: { name: writeTool, arguments: {} },
       },
     ]);
-    expect(response.status).toBe(403);
-    expect(response.headers.get('www-authenticate')).toBe(insufficient);
+    expect(response.status).toBe(400);
+    expect(calls).toEqual([]);
   });
 
   it('counter-check: a read tool of the same sign-in goes through, and a server that only reads knows no write tool', async () => {
@@ -1638,7 +1639,7 @@ describe('the 2026 era over HTTP', () => {
     });
   });
 
-  it('refuses subscriptions/listen before the handler, also behind a byte order mark and in a list', async () => {
+  it('refuses subscriptions/listen before the handler, also behind a byte order mark', async () => {
     const { app, events } = setup();
     const listen = {
       jsonrpc: '2.0',
@@ -1654,7 +1655,6 @@ describe('the 2026 era over HTTP', () => {
     for (const raw of [
       JSON.stringify(listen),
       `${bom}${JSON.stringify(listen)}`,
-      JSON.stringify([listen]),
       // A key that occurs twice counts the last time, for the check and the
       // SDK alike.
       JSON.stringify(listen).replace(
@@ -1669,7 +1669,7 @@ describe('the 2026 era over HTTP', () => {
       expect(response.headers.get('content-type')).not.toMatch(/event-stream/);
     }
     expect(events.map((event) => event.event)).toEqual(
-      Array.from({ length: 4 }, () => 'http_listen_refused'),
+      Array.from({ length: 3 }, () => 'http_listen_refused'),
     );
   });
 
@@ -1920,6 +1920,54 @@ describe('the body of a request', () => {
     expect(nestsTooDeep({ a: [{ b: 1 }] })).toBe(false);
     expect(nestsTooDeep('x')).toBe(false);
   });
+
+  // A list would carry up to 100 calls of tools past the rate limit, which
+  // counts requests; MCP removed such lists with 2025-06-18 (ADR 0073).
+  it('refuses a list of messages with 400 before the handler, in either era and with a single member', async () => {
+    const { app, events, calls } = setup();
+    const call = {
+      jsonrpc: '2.0',
+      id: 9,
+      method: 'tools/call',
+      params: { name: 'ct_example_echo', arguments: {} },
+    };
+    for (const [body, version] of [
+      [[call, { ...call, id: 10 }], '2025-11-25'],
+      [[call], '2025-03-26'],
+      [[], '2026-07-28'],
+    ] as const) {
+      const response = await send(app, body, {
+        headers: { 'mcp-protocol-version': version },
+      });
+      expect(response.status).toBe(400);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await json(response)).toEqual({
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32600,
+          message:
+            'This server takes one JSON-RPC message per request, not a list of messages.',
+        },
+      });
+    }
+    expect(calls).toEqual([]);
+    expect(events.map((event) => event.event)).toEqual([
+      'http_body_batch',
+      'http_body_batch',
+      'http_body_batch',
+    ]);
+  });
+
+  it('counter-check: the same call alone reaches the pipeline', async () => {
+    const { app, calls } = setup();
+    const response = await legacy(app, 'tools/call', {
+      name: 'ct_example_echo',
+      arguments: {},
+    });
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
+  });
 });
 
 describe('what the server writes', () => {
@@ -1957,6 +2005,35 @@ describe('what the server writes', () => {
       } else {
         expect(event.fields).toBeUndefined();
       }
+    }
+  });
+
+  // A result carries content of ChurchTools; no answer of the path of MCP
+  // may be kept, in either era (ADR 0073).
+  it('marks every answer of the path of MCP not to be kept, a result of the 2026 era as well', async () => {
+    const { app } = setup();
+    for (const response of [
+      await modern(app, 'tools/call', {
+        name: 'ct_example_echo',
+        arguments: {},
+      }),
+      await modern(app, 'tools/list'),
+      await legacy(app, 'tools/list'),
+    ]) {
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
+    // Refusals of the path carry it too, whichever layer answers.
+    for (const [response, status] of [
+      [
+        await send(app, {}, { headers: { authorization: 'Bearer other' } }),
+        401,
+      ],
+      [await send(app, {}, { headers: { 'content-type': 'text/plain' } }), 415],
+      [await send(app, undefined, { raw: '{' }), 400],
+    ] as const) {
+      expect(response.status).toBe(status);
+      expect(response.headers.get('cache-control')).toBe('no-store');
     }
   });
 });
@@ -2010,10 +2087,12 @@ describe('the rate limit of the server over HTTP', () => {
       requests = 120,
       failures = 10,
       maxKeys,
+      lines,
     }: {
       readonly requests?: number;
       readonly failures?: number;
       readonly maxKeys?: number;
+      readonly lines?: number;
     } = {},
     more: Partial<HttpAppOptions> = {},
   ) => {
@@ -2024,6 +2103,7 @@ describe('the rate limit of the server over HTTP', () => {
         failedSignInsPerMinute: failures,
         clock: { now: () => time.now },
         ...(maxKeys === undefined ? {} : { maxKeys }),
+        ...(lines === undefined ? {} : { unsignedLinesPerMinute: lines }),
       }),
       ...more,
     });
@@ -2408,6 +2488,55 @@ describe('the rate limit of the server over HTTP', () => {
         'The trusted proxies must be ranges read with parseTrustedProxies.',
       );
     }
+  });
+
+  // Lines before a sign-in that no other limit bounds share one budget of
+  // the process, so that a client without a token cannot fill the disk of
+  // the log (ADR 0073).
+  it('writes at most the budget of lines before a sign-in, then http_lines_limited once per window, with the same answers', async () => {
+    const { app, events, time } = limited(
+      { lines: 3 },
+      { authenticate: () => Promise.resolve(refusedFor('missing')) },
+    );
+    const statuses: number[] = [];
+    const sent: readonly Readonly<Record<string, string>>[] = [
+      {},
+      {},
+      { host: 'other.example:8787' },
+      {},
+      { origin: 'https://other.example' },
+      { host: 'other.example:8787' },
+    ];
+    for (const headers of sent) {
+      statuses.push((await from(app, '192.0.2.1', headers)).response.status);
+    }
+    expect(statuses).toEqual([401, 401, 403, 401, 403, 403]);
+    expect(events.map((event) => event.event)).toEqual([
+      'http_auth_refused',
+      'http_auth_refused',
+      'http_host_refused',
+      'http_lines_limited',
+    ]);
+    // A new window, a new budget.
+    time.now = 60_000;
+    await from(app, '192.0.2.1');
+    expect(events.at(-1)?.event).toBe('http_auth_refused');
+    expect(events).toHaveLength(5);
+  });
+
+  it('counter-check: a failed sign-in, which its address bounds, writes its line past the budget', async () => {
+    const { app, events } = limited(
+      { lines: 1, failures: 100 },
+      { authenticate: () => Promise.resolve(refusedFor('unknown')) },
+    );
+    for (let index = 0; index < 3; index += 1) {
+      expect((await from(app, '192.0.2.1')).response.status).toBe(401);
+    }
+    expect(events.map((event) => event.event)).toEqual([
+      'http_auth_refused',
+      'http_auth_refused',
+      'http_auth_refused',
+    ]);
   });
 });
 

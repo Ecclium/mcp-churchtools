@@ -351,6 +351,8 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       "Gescheiterte Anmeldungen kamen in einer Minute von mehr als 10'000 Adressen. Jede weitere Adresse zählt bis zum Ende des Fensters in einem gemeinsamen Zähler mit derselben Grenze, damit viele Adressen den Speicher nicht füllen. Die Zeile steht einmal je Fenster des gemeinsamen Zählers.",
     http_principals_full:
       "In einer Minute schickten mehr als 10'000 angemeldete Prinzipale Anfragen über HTTP. Jeder weitere zählt bis zum Ende des Fensters in einem gemeinsamen Zähler. Die Zeile steht einmal je Fenster des gemeinsamen Zählers.",
+    http_lines_limited:
+      'In einer Minute kamen mehr als 60 Anfragen über HTTP, die vor der Anmeldung eine Zeile ohne eigene Grenze schreiben: `http_host_refused`, `http_origin_refused` und `http_auth_refused` mit einem Grund, der nicht gegen die Adresse des Clients zählt (`missing`, `scheme`, `jwt_expired`, `keys`, `tokens_file`, `failed`). Bis zum Ende des Fensters von 60 Sekunden, das mit der ersten Zeile begann, schreibt der Server keine weitere solche Zeile, damit ein Client ohne Token die Platte des Logs nicht füllt; die Antworten bleiben gleich, und die Metriken zählen sie weiter. Die Zeile steht einmal je Fenster und nennt keine Adresse.',
     audit_auth_lines_limited:
       'In einer Minute kamen mehr als 60 abgewiesene Anmeldungen über HTTP, die als Zeile vom Typ `auth` ins Audit gehören. Bis zum Ende des Fensters von 60 Sekunden, das mit der ersten Zeile begann, schreibt der Server keine weitere solche Zeile, damit Fehlversuche von vielen Adressen das Audit nicht ohne Grenze wachsen lassen; die Anfragen erhalten weiter 401. Die Zeile steht einmal je Fenster und nennt weder Adresse noch Token. Die Gründe stehen weiter in `http_auth_refused`.',
     http_last_use_failed:
@@ -367,6 +369,8 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'Der Körper einer Anfrage über HTTP war kein gültiges JSON. Sie erhielt 400.',
     http_body_too_deep:
       'Der Körper einer Anfrage über HTTP verschachtelte tiefer als 64 Ebenen. Sie erhielt 400.',
+    http_body_batch:
+      'Der Körper einer Anfrage über HTTP war eine Liste von JSON-RPC-Nachrichten. Der Server nimmt je Anfrage eine Nachricht an, wie die Spezifikation von MCP seit der Version 2025-06-18. Sie erhielt 400.',
     http_listen_refused:
       'Ein Client verlangte über HTTP `subscriptions/listen`. Der Server bietet keine Abonnements an und antwortete mit einem Fehler, bevor das SDK die Anfrage sah.',
     http_internal_error:

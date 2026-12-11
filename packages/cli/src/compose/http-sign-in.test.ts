@@ -354,13 +354,15 @@ describe('the sign-in with a bearer token over HTTP, end to end', () => {
     ]);
   });
 
-  it('answers a write tool of a token with read with 403 in the 2026 era too, also beside a read in a list of messages', async () => {
+  it('answers a write tool of a token with read with 403 in the 2026 era too, and refuses it in a list of messages with 400', async () => {
     const { app, audit, calls } = setup();
     const modern = await askModern(app, reader, writeTool, {
       scopes: ['read', 'write'],
     });
     expect(modern.status).toBe(403);
     expect(((await modern.json()) as Json)['id']).toBe(8);
+    // A list never reaches the handler: one message per request, so that
+    // the rate limit counts every call (ADR 0073).
     const listed = await post(
       app,
       reader,
@@ -375,21 +377,15 @@ describe('the sign-in with a bearer token over HTTP, end to end', () => {
       ],
       { 'mcp-protocol-version': '2025-11-25' },
     );
-    expect(listed.status).toBe(403);
-    expect(listed.headers.get('www-authenticate')).toBe(
-      'Bearer realm="ecclium", error="insufficient_scope", scope="write"',
-    );
-    // A list is no message of the protocol: its id is null.
-    expect(((await listed.json()) as Json)['id']).toBeNull();
-    // The call of the 2026 era is the one audited; nothing reached
+    expect(listed.status).toBe(400);
+    expect(listed.headers.get('www-authenticate')).toBeNull();
+    // Only the call of the 2026 era is audited; nothing reached
     // ChurchTools.
+    expect(audit()).toHaveLength(1);
     expect(audit()[0]).toMatchObject({
       actor: { kind: 'user', id: 'bearer:reader' },
       errorCode: 'permission',
     });
-    expect(audit().every((line) => line['errorCode'] === 'permission')).toBe(
-      true,
-    );
     expect(calls()).toEqual([]);
   });
 

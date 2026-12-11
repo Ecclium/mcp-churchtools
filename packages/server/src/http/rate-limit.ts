@@ -1,7 +1,9 @@
 /**
  * The rate limit of the server over HTTP (ADR 0073): how many requests a
  * signed-in principal makes and how many failed sign-ins come from one
- * address of a client, each in a fixed window of 60 seconds per key.
+ * address of a client, each in a fixed window of 60 seconds per key, and
+ * how many log lines the process writes in a minute for requests before
+ * their sign-in that no other limit bounds.
  *
  * The counters are one of the named exceptions of ADR 0073 for state
  * beyond a request (ADR 0051): the composition root builds them once per
@@ -30,6 +32,16 @@ export const rateWindowMs = 60_000;
 
 /** The most keys of one kind, before the shared counter takes over. */
 export const maxRateKeys = 10_000;
+
+/**
+ * The most log lines per minute in the process for requests before their
+ * sign-in that no other limit bounds: a refused `Host` or `Origin` and a
+ * refused sign-in that does not count against the address of the client,
+ * such as one without a token. A client without a token cannot fill the
+ * disk of the log this way; the counters of the metrics still count every
+ * such answer (ADR 0073).
+ */
+export const maxUnsignedLinesPerMinute = 60;
 
 /** What counting one request or one failed sign-in gives. */
 export interface RateCount {
@@ -66,6 +78,14 @@ export interface HttpRateLimits {
    * @returns Whether it lies over the failed sign-ins per minute.
    */
   readonly countFailedSignIn: (address: string) => RateCount;
+  /**
+   * Counts one log line of a request before its sign-in that no other
+   * limit bounds, for the whole process.
+   *
+   * @returns Whether it lies over {@link maxUnsignedLinesPerMinute}: the
+   *   line is left out.
+   */
+  readonly countUnsignedLine: () => RateCount;
 }
 
 /** What {@link createHttpRateLimits} builds the counters from. */
@@ -78,6 +98,11 @@ export interface HttpRateLimitOptions {
   readonly clock: Clock;
   /** The most keys of one kind; {@link maxRateKeys} if left out. For tests. */
   readonly maxKeys?: number;
+  /**
+   * The log lines per minute before a sign-in;
+   * {@link maxUnsignedLinesPerMinute} if left out. For tests.
+   */
+  readonly unsignedLinesPerMinute?: number;
 }
 
 interface Window {
@@ -170,11 +195,12 @@ function createCounter(limit: number, clock: Clock, maxKeys: number): Counter {
 
 /**
  * Builds the counters of the rate limit of one process, one per kind: the
- * requests per principal and the failed sign-ins per address of a client
- * (ADR 0073). No value turns a limit off.
+ * requests per principal, the failed sign-ins per address of a client and
+ * the log lines before a sign-in that no other limit bounds (ADR 0073). No
+ * value turns a limit off.
  *
  * @param options - The two limits, the clock and, for tests, the most
- *   keys of one kind.
+ *   keys of one kind and the log lines before a sign-in.
  * @returns The counters, frozen.
  * @throws {TypeError} When a limit or the most keys are no whole number
  *   from 1, or the clock has no function `now`.
@@ -190,10 +216,13 @@ export function createHttpRateLimits(
 ): HttpRateLimits {
   const { requestsPerMinute, failedSignInsPerMinute, clock } = options;
   const maxKeys = options.maxKeys ?? maxRateKeys;
+  const unsignedLinesPerMinute =
+    options.unsignedLinesPerMinute ?? maxUnsignedLinesPerMinute;
   if (
     !isWhole(requestsPerMinute) ||
     !isWhole(failedSignInsPerMinute) ||
     !isWhole(maxKeys) ||
+    !isWhole(unsignedLinesPerMinute) ||
     typeof (clock as Partial<Clock> | null)?.now !== 'function'
   ) {
     throw new TypeError(
@@ -202,10 +231,14 @@ export function createHttpRateLimits(
   }
   const requests = createCounter(requestsPerMinute, clock, maxKeys);
   const failures = createCounter(failedSignInsPerMinute, clock, maxKeys);
+  // One key for the whole process: the budget holds however many
+  // addresses send.
+  const unsignedLines = createCounter(unsignedLinesPerMinute, clock, 1);
   return Object.freeze({
     __proto__: null,
     countRequest: (principal: string) => requests(principal),
     countFailedSignIn: (address: string) => failures(address),
+    countUnsignedLine: () => unsignedLines('process'),
   });
 }
 
@@ -214,7 +247,7 @@ export function createHttpRateLimits(
  * cannot be built with something else in their place.
  *
  * @param value - Anything.
- * @returns Whether it has both functions.
+ * @returns Whether it has all three functions.
  * @example
  * ```ts
  * isHttpRateLimits(createHttpRateLimits(options)); // true
@@ -222,11 +255,11 @@ export function createHttpRateLimits(
  */
 export function isHttpRateLimits(value: unknown): value is HttpRateLimits {
   if (typeof value !== 'object' || value === null) return false;
-  const { countRequest, countFailedSignIn } = value as Readonly<
-    Record<string, unknown>
-  >;
+  const { countRequest, countFailedSignIn, countUnsignedLine } =
+    value as Readonly<Record<string, unknown>>;
   return (
     typeof countRequest === 'function' &&
-    typeof countFailedSignIn === 'function'
+    typeof countFailedSignIn === 'function' &&
+    typeof countUnsignedLine === 'function'
   );
 }
