@@ -200,8 +200,12 @@ describe('the classification of the core', () => {
       const found = findReadableOperation(operation.operationId);
       if (!found.ok) continue;
       for (const parameter of found.operation.queryParameters) {
-        if (parameter.kind !== 'unsupported' && masked(parameter.name)) {
-          sent.push(`${operation.operationId} ${parameter.name}`);
+        if (parameter.kind === 'unsupported') continue;
+        // A fixed value can name a field as well, such as a field to sort by.
+        for (const name of [parameter.name, ...(parameter.values ?? [])]) {
+          if (masked(name)) {
+            sent.push(`${operation.operationId} ${parameter.name} ${name}`);
+          }
         }
       }
     }
