@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { objectDomains } from '../../audit/index.js';
+import { fieldMask } from '../../redaction/foreign-json.js';
+import { listReadableOperations } from '../operation-list.js';
 import {
   classification,
   findReadableOperation,
@@ -9,6 +11,7 @@ import {
   objectParameters,
   sentQuery,
 } from './index.js';
+import { buildOperationUrl } from './parameters.js';
 import { exclusionReasons } from './types.js';
 
 // The classification by hand against the generated part (ADR 0067): every
@@ -118,17 +121,40 @@ describe('the classification of the core', () => {
     }
   });
 
-  it('never sends the filters by birthday, which would reveal the day', () => {
+  it('never sends the filters of persons on fields the mask hides', () => {
     const found = findReadableOperation('get-persons');
+    if (!found.ok) throw new Error('get-persons is not readable');
+    const withheld = [
+      'birthday_after',
+      'birthday_before',
+      'email',
+      'email-exact',
+    ];
     expect(
-      found.ok &&
-        found.operation.queryParameters
-          .filter((parameter) => parameter.name.startsWith('birthday'))
-          .map((parameter) => [parameter.name, parameter.kind]),
-    ).toEqual([
-      ['birthday_after', 'unsupported'],
-      ['birthday_before', 'unsupported'],
-    ]);
+      found.operation.queryParameters
+        .filter((parameter) => withheld.includes(parameter.name))
+        .map((parameter) => [parameter.name, parameter.kind]),
+    ).toEqual(withheld.map((name) => [name, 'unsupported']));
+    for (const [name, value] of [
+      ['email', 'max.mustermann@example'],
+      ['email', 'm'],
+      ['birthday_after', '2000-01-01'],
+    ] as const) {
+      expect(
+        buildOperationUrl('https://example.church.tools', found.operation, {
+          query: { [name]: value },
+        }),
+        name,
+      ).toEqual({
+        ok: false,
+        message: `The parameter ${name} has a form that Ecclium does not send.`,
+      });
+    }
+    const listed = listReadableOperations()
+      .find((entry) => entry.operationId === 'get-persons')
+      ?.queryParameters.map((parameter) => parameter.name);
+    expect(listed).toContain('lastName');
+    for (const name of withheld) expect(listed).not.toContain(name);
   });
 
   it('decides about every parameter of the query and every value of an include of an allowed operation', () => {
@@ -161,6 +187,29 @@ describe('the classification of the core', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  it('sends no filter or order on a field the mask hides', () => {
+    // fieldMask reads whole names, so a part such as birthday in
+    // birthday_after needs the pattern as well.
+    const masked = (name: string): boolean =>
+      fieldMask(name.replace(/\[\]$/u, '')) !== undefined ||
+      /mail|phone|telefon|handy|mobil|fax|birth|geburt/iu.test(name);
+    const sent: string[] = [];
+    for (const operation of generatedOperations) {
+      const found = findReadableOperation(operation.operationId);
+      if (!found.ok) continue;
+      for (const parameter of found.operation.queryParameters) {
+        if (parameter.kind !== 'unsupported' && masked(parameter.name)) {
+          sent.push(`${operation.operationId} ${parameter.name}`);
+        }
+      }
+    }
+    expect(sent).toEqual([]);
+    // The pattern finds the names it must.
+    for (const name of ['email', 'birthday_after', 'phonePrivate', 'apikey']) {
+      expect(masked(name), name).toBe(true);
+    }
   });
 
   it('keeps the decisions about the query to allowed operations, frozen', () => {

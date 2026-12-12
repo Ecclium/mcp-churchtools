@@ -500,7 +500,8 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
     birthday_after: false,
     birthday_before: false,
     'campus_ids[]': true,
-    email: true,
+    // Filters on fields the mask hides are not sent (ADR 0081).
+    email: false,
     'email-exact': false,
     firstName: true,
     'ids[]': true,
