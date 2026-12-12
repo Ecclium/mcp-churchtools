@@ -17,7 +17,9 @@ import {
   type Classification,
   excluded,
   frozenObjectParameters,
+  frozenSentQuery,
   type ObjectParameters,
+  type SentQuery,
 } from './types.js';
 
 /**
@@ -242,17 +244,345 @@ export const objectParameters: Readonly<Record<string, ObjectParameters>> =
     'get-wiki-search': { 'wiki_category_ids[]': 'wiki_category' },
   });
 
+// The filters every list of groups takes.
+const groupFilters: SentQuery = Object.freeze({
+  'agegroup_ids[]': true,
+  allow_posts: true,
+  'campus_ids[]': true,
+  'group_category_ids[]': true,
+  'group_status_ids[]': true,
+  'group_type_ids[]': true,
+  has_active_chat: true,
+  has_meeting_place: true,
+  has_posts: true,
+  'ids[]': true,
+  is_open_for_members: true,
+  limit: true,
+  only_my_groups: true,
+  page: true,
+  query: true,
+  'tag_ids[]': true,
+  'target_group_ids[]': true,
+  visibility: true,
+  'weekdays[]': true,
+  without_my_groups: true,
+});
+
+/**
+ * Whether the core sends each parameter of the query of an allowed
+ * operation, by hand, keyed by `operationId` (ADR 0081). Only what this
+ * table sends goes out; a parameter or a value of an include without an
+ * entry is never sent. A test fails while a parameter of the query of an
+ * allowed operation, or a value of one of its includes, has no entry, so
+ * that a new one from the facts waits for a decision.
+ */
+export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
+  'get-bookings': {
+    from: true,
+    'include[]': { conflicts: true, involvedPersonsDomainObjects: true },
+    person_id: true,
+    query: true,
+    'resource_ids[]': true,
+    'status_ids[]': true,
+    to: true,
+  },
+  'get-bookings-id': {
+    'include[]': { conflicts: true, involvedPersonsDomainObjects: true },
+  },
+  'get-calendars-appointments': {
+    'calendar_ids[]': true,
+    from: true,
+    'include[]': {
+      bookings: true,
+      event: true,
+      group: true,
+      meetingRequests: true,
+      tags: true,
+      titleSuffix: true,
+    },
+    query: true,
+    to: true,
+  },
+  'get-calendars-appointments-appointmentId-startDate': {
+    'include[]': {
+      bookings: true,
+      event: true,
+      group: true,
+      meetingRequests: true,
+      tags: true,
+      titleSuffix: true,
+    },
+  },
+  'get-calendars-calendarId-appointments': {
+    from: true,
+    'include[]': {
+      bookings: true,
+      event: true,
+      group: true,
+      meetingRequests: true,
+      tags: true,
+      titleSuffix: true,
+    },
+    query: true,
+    to: true,
+  },
+  'get-calendars-calendarId-appointments-appointmentId': {
+    'include[]': {
+      bookings: true,
+      event: true,
+      group: true,
+      meetingRequests: true,
+      tags: true,
+      titleSuffix: true,
+    },
+  },
+  'get-calendars-calendarId-appointments-appointmentId-startDate': {
+    'include[]': {
+      bookings: true,
+      event: true,
+      group: true,
+      meetingRequests: true,
+      tags: true,
+      titleSuffix: true,
+    },
+  },
+  'get-events': {
+    canceled: true,
+    direction: true,
+    from: true,
+    include: true,
+    limit: true,
+    page: true,
+    to: true,
+  },
+  'get-events-facts': {
+    'event_id[]': true,
+    'fact_id[]': true,
+    from: true,
+    limit: true,
+    page: true,
+    to: true,
+  },
+  'get-group-roles': {
+    group_type_id: true,
+    responseFormat: true,
+  },
+  'get-groups': {
+    ...groupFilters,
+    child_id: true,
+    'include[]': {
+      averageMemberAge: true,
+      hasPermissions: true,
+      memberStatistics: true,
+      places: true,
+      publicPostsStatistic: true,
+      roles: true,
+      signupConditions: true,
+      tags: true,
+    },
+    order_directions: false,
+    order_fields: false,
+    parent_id: true,
+  },
+  'get-groups-groupId': {
+    'include[]': {
+      averageMemberAge: true,
+      hasPermissions: true,
+      memberStatistics: true,
+      places: true,
+      publicPostsStatistic: true,
+      roles: true,
+      signupConditions: true,
+      tags: true,
+    },
+  },
+  'get-groups-groupId-children': {
+    ...groupFilters,
+  },
+  'get-groups-groupId-memberids': {
+    allowed_chat_users_only: true,
+    allowed_chat_writers_only: true,
+    comment: true,
+    'group_member_statuses[]': true,
+    member_start_date_after: true,
+    member_start_date_before: true,
+    'person_id[]': true,
+    query: true,
+    'role_ids[]': true,
+  },
+  'get-groups-groupId-memberpreview': {
+    members_per_role: true,
+  },
+  'get-groups-groupId-members-statistics': {
+    'groupMemberFields[]': true,
+    'group_type_role_ids[]': true,
+    'personFields[]': true,
+  },
+  'get-groups-groupId-parents': {
+    ...groupFilters,
+  },
+  'get-groups-grouped': {
+    group_by: true,
+    limit: true,
+  },
+  'get-groups-hierarchies': {
+    ...groupFilters,
+  },
+  'get-groups-id-meetings': {
+    direction: true,
+    from: true,
+    include: false,
+    is_canceled: true,
+    is_completed: true,
+    limit: true,
+    page: true,
+    to: true,
+  },
+  'get-groups-id-members': {
+    allowed_chat_users_only: true,
+    allowed_chat_writers_only: true,
+    comment: true,
+    'group_member_statuses[]': true,
+    include: false,
+    limit: true,
+    member_start_date_after: true,
+    member_start_date_before: true,
+    'orderDirections[]': true,
+    'orderFields[]': true,
+    page: true,
+    'personFields[]': true,
+    'person_id[]': true,
+    query: true,
+    'role_ids[]': true,
+  },
+  'get-groups-id-wiki-categories-pages': {
+    limit: true,
+  },
+  'get-groups-ids': {
+    ...groupFilters,
+    child_id: true,
+    parent_id: true,
+  },
+  'get-groups-members': {
+    'ids[]': true,
+    with_deleted: true,
+  },
+  'get-permissions-assignment-targets': {
+    'domainTypes[]': true,
+    groupId: true,
+    limit: true,
+    page: true,
+    query: true,
+  },
+  'get-permissions-definitions': {
+    scope: true,
+  },
+  'get-permissions-global-auths-authId-assignment-summary': {
+    data_id: true,
+  },
+  'get-permissions-global-auths-authId-persons': {
+    data_id: true,
+    include: { origins: true },
+    limit: true,
+    page: true,
+  },
+  'get-permissions-internal-groups-groupId-auths-authId-persons': {
+    data_id: true,
+  },
+  'get-permissions-origins-internal-persons-personId': {
+    'group_ids[]': true,
+  },
+  'get-permissions-permissionDomainType': {
+    domainId: true,
+  },
+  'get-persons': {
+    // Filters by birthday would reveal the day the mask cuts to the year.
+    birthday_after: false,
+    birthday_before: false,
+    'campus_ids[]': true,
+    email: true,
+    'email-exact': false,
+    firstName: true,
+    'ids[]': true,
+    include: false,
+    is_account_locked: true,
+    is_archived: true,
+    is_system_user: true,
+    lastName: true,
+    limit: true,
+    nickName: true,
+    page: true,
+    query: true,
+    'status_ids[]': true,
+  },
+  'get-persons-id-events': {
+    from: true,
+  },
+  'get-persons-id-groups': {
+    show_inactive_groups: true,
+    show_overdue_groups: true,
+    show_requested_or_waiting_memberships: true,
+    show_to_delete_memberships: true,
+  },
+  'get-persons-id-servicerequests': {
+    getAllInFuture: true,
+    only_future: true,
+  },
+  'get-resource-masterdata': {
+    'include[]': { involvedPersonsDomainObjects: true },
+  },
+  'get-resources': {
+    'include[]': { involvedPersonsDomainObjects: true },
+  },
+  'get-resources-resourceId': {
+    'include[]': { involvedPersonsDomainObjects: true },
+  },
+  'get-search': {
+    'domain_types[]': true,
+    query: true,
+  },
+  'get-songs': {
+    'ids[]': true,
+    include: false,
+    key_of_arrangement: true,
+    limit: true,
+    name: true,
+    page: true,
+    practice: true,
+    query: true,
+    'song_category_ids[]': true,
+  },
+  'get-songs-songId': {
+    include: false,
+  },
+  'get-whoami': {
+    only_allow_authenticated: true,
+  },
+  'get-wiki-categories-id-pages-identifier': {
+    version: true,
+  },
+  'get-wiki-pages': {
+    'include[]': { preview: true, text: true },
+    limit: true,
+    'order_directions[]': true,
+    'order_fields[]': true,
+    page: true,
+    preview_length: true,
+    query: true,
+    'wiki_category_ids[]': true,
+  },
+  'get-wiki-search': {
+    query: true,
+    'wiki_category_ids[]': true,
+  },
+});
+
 /** The classification by hand, keyed by `operationId`. */
 export const classification: Readonly<Record<string, Classification>> =
   Object.freeze({
     // Allowed: Persons and their relations. special: persons reveal
     // religious affiliation (ADR 0060, ADR 0064).
-    // Without the filters by birthday, which would reveal the day the mask
-    // cuts to the year.
-    'get-persons': allowed('special', undefined, [
-      'birthday_after',
-      'birthday_before',
-    ]),
+    'get-persons': allowed('special'),
     'get-persons-relationships': allowed('special'),
     'get-persons-id': allowed('special'),
     'get-persons-id-events': allowed('special'),

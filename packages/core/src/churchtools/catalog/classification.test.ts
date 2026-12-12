@@ -7,6 +7,7 @@ import {
   generatedOperations,
   isFixedExclusion,
   objectParameters,
+  sentQuery,
 } from './index.js';
 import { exclusionReasons } from './types.js';
 
@@ -128,6 +129,53 @@ describe('the classification of the core', () => {
       ['birthday_after', 'unsupported'],
       ['birthday_before', 'unsupported'],
     ]);
+  });
+
+  it('decides about every parameter of the query and every value of an include of an allowed operation', () => {
+    const missing: string[] = [];
+    for (const operation of generatedOperations) {
+      if (entryOf(operation.operationId)?.allowed !== true) continue;
+      const table = Object.hasOwn(sentQuery, operation.operationId)
+        ? sentQuery[operation.operationId]
+        : undefined;
+      for (const parameter of operation.parameters) {
+        if (parameter.in !== 'query') continue;
+        const id = `${operation.operationId} ${parameter.name}`;
+        const decision =
+          table !== undefined && Object.hasOwn(table, parameter.name)
+            ? table[parameter.name]
+            : undefined;
+        if (decision === undefined) {
+          missing.push(id);
+          continue;
+        }
+        // An include of the kind enum is decided value by value, so that a
+        // new value of the facts waits for a decision as well.
+        const byValue =
+          parameter.name.startsWith('include') && parameter.kind === 'enum';
+        expect(typeof decision === 'object', id).toBe(byValue);
+        if (typeof decision !== 'object') continue;
+        for (const value of parameter.values ?? []) {
+          if (!Object.hasOwn(decision, value)) missing.push(`${id}=${value}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it('keeps the decisions about the query to allowed operations, frozen', () => {
+    for (const operationId of Object.keys(sentQuery)) {
+      expect(entryOf(operationId)?.allowed, operationId).toBe(true);
+    }
+    expect(Object.isFrozen(sentQuery)).toBe(true);
+    for (const table of Object.values(sentQuery)) {
+      expect(Object.isFrozen(table)).toBe(true);
+      for (const decision of Object.values(table)) {
+        if (typeof decision === 'object') {
+          expect(Object.isFrozen(decision)).toBe(true);
+        }
+      }
+    }
   });
 
   it('names a kind of object or none for every parameter that looks like an ID', () => {

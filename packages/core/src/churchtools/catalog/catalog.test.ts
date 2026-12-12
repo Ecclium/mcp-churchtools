@@ -11,8 +11,10 @@ import {
   type Classification,
   excluded,
   frozenOperations,
+  frozenSentQuery,
   type GeneratedOperation,
   type ObjectParameters,
+  type SentQuery,
 } from './types.js';
 
 // The lookup over a synthetic catalog (ADR 0067): each check that makes an
@@ -34,16 +36,27 @@ const operation = (
   ...extra,
 });
 
+// Sends every parameter of the query unless a case gives its own
+// decisions, so that the cases about other checks need none.
+const sendAll = (op: GeneratedOperation): SentQuery =>
+  Object.fromEntries(
+    op.parameters
+      .filter((parameter) => parameter.in === 'query')
+      .map((parameter) => [parameter.name, true]),
+  );
+
 const lookup = (
   op: GeneratedOperation,
   entry: Classification = allowed('none'),
   objects?: ObjectParameters,
+  sent: SentQuery = sendAll(op),
 ) =>
   lookupOperation(
     op.operationId,
     frozenOperations([op]),
     { [op.operationId]: entry },
     objects === undefined ? undefined : { [op.operationId]: objects },
+    frozenSentQuery({ [op.operationId]: sent }),
   );
 
 describe('lookupOperation', () => {
@@ -264,7 +277,10 @@ describe('lookupOperation', () => {
       ],
     });
     expect(
-      lookup(op, allowed('special', undefined, ['born_after'])),
+      lookup(op, allowed('special'), undefined, {
+        born_after: false,
+        limit: true,
+      }),
     ).toMatchObject({
       ok: true,
       operation: {
@@ -276,23 +292,118 @@ describe('lookupOperation', () => {
     });
   });
 
-  it('refuses to withhold a parameter the query does not declare or one it needs', () => {
-    expect(
-      lookup(operation(), allowed('none', undefined, ['thingId'])),
-    ).toEqual({
-      ok: false,
-      reason: 'kind',
+  it('never sends a parameter of the query without a decision', () => {
+    const op = operation({
+      parameters: [
+        path('thingId'),
+        { name: 'limit', in: 'query', required: false, kind: 'integer' },
+        { name: 'toString', in: 'query', required: false, kind: 'string' },
+      ],
     });
+    expect(lookup(op, allowed('none'), undefined, {})).toMatchObject({
+      ok: true,
+      operation: {
+        queryParameters: [
+          { name: 'limit', kind: 'unsupported' },
+          { name: 'toString', kind: 'unsupported' },
+        ],
+      },
+    });
+    // Without a table for the operation nothing of the query is sent.
+    expect(
+      lookupOperation(op.operationId, frozenOperations([op]), {
+        [op.operationId]: allowed('none'),
+      }),
+    ).toMatchObject({
+      ok: true,
+      operation: {
+        queryParameters: [
+          { name: 'limit', kind: 'unsupported' },
+          { name: 'toString', kind: 'unsupported' },
+        ],
+      },
+    });
+  });
+
+  it('sends only the values of an include the decision names', () => {
+    const op = operation({
+      parameters: [
+        path('thingId'),
+        {
+          name: 'include[]',
+          in: 'query',
+          required: false,
+          kind: 'enum',
+          list: true,
+          values: ['owner', 'tags', 'toString'],
+        },
+        {
+          name: 'include',
+          in: 'query',
+          required: false,
+          kind: 'enum',
+          values: ['origins'],
+        },
+      ],
+    });
+    expect(
+      lookup(op, allowed('none'), undefined, {
+        'include[]': { owner: true, tags: false },
+        include: { origins: false },
+      }),
+    ).toMatchObject({
+      ok: true,
+      operation: {
+        queryParameters: [
+          { name: 'include[]', kind: 'enum', list: true, values: ['owner'] },
+          { name: 'include', kind: 'unsupported', values: [] },
+        ],
+      },
+    });
+  });
+
+  it('refuses a decision for a parameter or a value the query does not declare, or one it needs', () => {
+    const include = {
+      name: 'include[]',
+      in: 'query',
+      required: false,
+      kind: 'enum',
+      list: true,
+      values: ['owner'],
+    } as const;
+    const op = operation({ parameters: [path('thingId'), include] });
+    const refused = { ok: false, reason: 'kind' };
+    expect(lookup(op, allowed('none'), undefined, { thingId: true })).toEqual(
+      refused,
+    );
+    expect(lookup(op, allowed('none'), undefined, { other: false })).toEqual(
+      refused,
+    );
+    expect(
+      lookup(op, allowed('none'), undefined, {
+        'include[]': { owner: true, tags: true },
+      }),
+    ).toEqual(refused);
+    // A decision value by value only for an include of the kind enum.
+    const limit = operation({
+      parameters: [
+        path('thingId'),
+        { name: 'limit', in: 'query', required: false, kind: 'integer' },
+      ],
+    });
+    expect(
+      lookup(limit, allowed('none'), undefined, { limit: { one: true } }),
+    ).toEqual(refused);
     const needed = operation({
       parameters: [
         path('thingId'),
         { name: 'from', in: 'query', required: true, kind: 'date' },
       ],
     });
-    expect(lookup(needed, allowed('none', undefined, ['from']))).toEqual({
-      ok: false,
-      reason: 'kind',
-    });
+    expect(lookup(needed, allowed('none'), undefined, { from: false })).toEqual(
+      refused,
+    );
+    expect(lookup(needed, allowed('none'), undefined, {})).toEqual(refused);
   });
 
   it('gives parameters with IDs the kind of object the table names', () => {
@@ -490,15 +601,12 @@ describe('frozenOperations, allowed and excluded', () => {
     expect(Object.isFrozen(entry.pathKinds)).toBe(true);
     expect(entry.pathKinds).not.toBe(kinds);
     expect(allowed('none')).toEqual({ allowed: true, sensitivity: 'none' });
-    const withheld = ['born_after'];
-    const quiet = allowed('special', undefined, withheld);
-    expect(quiet).toEqual({
-      allowed: true,
-      sensitivity: 'special',
-      withoutQuery: ['born_after'],
+    const sent = frozenSentQuery({
+      'get-things': { limit: true, 'include[]': { owner: true } },
     });
-    expect(Object.isFrozen(quiet.withoutQuery)).toBe(true);
-    expect(quiet.withoutQuery).not.toBe(withheld);
+    expect(Object.isFrozen(sent)).toBe(true);
+    expect(Object.isFrozen(sent['get-things'])).toBe(true);
+    expect(Object.isFrozen(sent['get-things']?.['include[]'])).toBe(true);
     expect(excluded('secret')).toEqual({ allowed: false, reason: 'secret' });
     expect(Object.isFrozen(excluded('secret'))).toBe(true);
   });
