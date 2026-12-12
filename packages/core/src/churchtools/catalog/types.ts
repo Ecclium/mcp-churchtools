@@ -121,6 +121,42 @@ export function frozenObjectParameters(
   return Object.freeze(tables);
 }
 
+/**
+ * Whether the core sends a parameter of the query: `true` or `false`, or,
+ * for a parameter whose name starts with `include`, the same for each
+ * value the document names. Every parameter of the query of an allowed
+ * operation has an entry by hand, so that a new one from the facts is
+ * never sent before someone decides about it (ADR 0081).
+ */
+export type QueryDecision = boolean | Readonly<Record<string, boolean>>;
+
+/** The decisions about the parameters of the query of one operation. */
+export type SentQuery = Readonly<Record<string, QueryDecision>>;
+
+/**
+ * Freezes the decisions about the query of every operation and the map
+ * that holds them, so that no code can widen what the core sends while it
+ * runs.
+ *
+ * @param tables - The decisions by hand, keyed by `operationId`.
+ * @returns The same map, frozen in every level.
+ * @example
+ * ```ts
+ * frozenSentQuery({ 'get-songs': { limit: true, include: false } });
+ * ```
+ */
+export function frozenSentQuery(
+  tables: Record<string, SentQuery>,
+): Readonly<Record<string, SentQuery>> {
+  for (const table of Object.values(tables)) {
+    for (const decision of Object.values(table)) {
+      if (typeof decision === 'object') Object.freeze(decision);
+    }
+    Object.freeze(table);
+  }
+  return Object.freeze(tables);
+}
+
 /** An operation the escape hatch may read, with its sensitivity. */
 export interface AllowedOperation {
   readonly allowed: true;
@@ -128,11 +164,6 @@ export interface AllowedOperation {
   readonly sensitivity: Sensitivity;
   /** Kinds of path parameters that replace those of the document. */
   readonly pathKinds?: Readonly<Record<string, PathKindOverride>>;
-  /**
-   * Parameters of the query the core never sends for this operation, such
-   * as filters that would reveal what the mask hides.
-   */
-  readonly withoutQuery?: readonly string[];
 }
 
 /** An operation the escape hatch never reads, with the reason. */
@@ -151,19 +182,15 @@ export type Classification = AllowedOperation | ExcludedOperation;
  * @param sensitivity - How sensitive its answer is.
  * @param pathKinds - Kinds of path parameters that replace those of the
  *   document, where it names them wrongly or not at all.
- * @param withoutQuery - Parameters of the query the core never sends for
- *   this operation.
  * @returns The classification, frozen.
  * @example
  * ```ts
  * allowed('special', { groupId: 'integer' });
- * allowed('special', undefined, ['birthday_after']);
  * ```
  */
 export function allowed(
   sensitivity: Sensitivity,
   pathKinds?: Readonly<Record<string, PathKindOverride>>,
-  withoutQuery?: readonly string[],
 ): AllowedOperation {
   return Object.freeze({
     allowed: true,
@@ -171,9 +198,6 @@ export function allowed(
     ...(pathKinds === undefined
       ? {}
       : { pathKinds: Object.freeze({ ...pathKinds }) }),
-    ...(withoutQuery === undefined
-      ? {}
-      : { withoutQuery: Object.freeze([...withoutQuery]) }),
   });
 }
 

@@ -60,6 +60,12 @@ describe('fieldMask', () => {
     ['Geburtsdatum', 'birthdate'],
     ['geburtstag', 'birthdate'],
     ['memberlist_birthday', 'birthdate'],
+    ['age', 'secret'],
+    ['accessKey', 'secret'],
+    ['privateKey', 'secret'],
+    ['signupKey', 'secret'],
+    ['private_key', 'secret'],
+    ['Age', 'secret'],
   ])('reads %s as %s', (name, mask) => {
     expect(fieldMask(name)).toBe(mask);
   });
@@ -71,6 +77,16 @@ describe('fieldMask', () => {
     'name',
     'id',
     'mobileGroups',
+    'page',
+    'ageGroup',
+    'averageMemberAge',
+    'key',
+    'Key',
+    'keyOfArrangement',
+    'monkey',
+    'hotkey',
+    'KEY',
+    'message',
     '',
   ])('asks no mask for %s', (name) => {
     expect(fieldMask(name)).toBeUndefined();
@@ -132,6 +148,22 @@ describe('maskForeignText', () => {
 });
 
 describe('renderForeignJson', () => {
+  it('hides an age entirely, which with the year would date the birthday', () => {
+    expect(
+      render({
+        data: [
+          { birthday: '1985-03-17', age: 41 },
+          { personFields: { birthday: '1985-03-17', age: '41' } },
+        ],
+      }),
+    ).toEqual({
+      data: [
+        { birthday: '1985', age: '[masked]' },
+        { personFields: { birthday: '1985', age: '[masked]' } },
+      ],
+    });
+  });
+
   it('masks fields by name, also in lists and nested objects', () => {
     expect(
       render({

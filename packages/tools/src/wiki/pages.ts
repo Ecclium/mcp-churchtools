@@ -9,11 +9,13 @@
  */
 import {
   classify,
+  dateTimePattern,
   defineTool,
   maxWikiListPage,
   maxWikiTitleLength,
   refersTo,
   type ToolCall,
+  wikiPageGuidPattern,
   wikiPageListLimit,
 } from '@ecclium/mcp-churchtools-plugin-api';
 import { z } from 'zod';
@@ -65,11 +67,17 @@ const output = z.object({
   pages: z
     .array(
       z.object({
-        guid: classify(z.string(), 'none'),
+        // GUID and date in their form also here, so that no other text
+        // passes outside the data envelope even if a layer before let it
+        // through.
+        guid: classify(z.string().regex(wikiPageGuidPattern), 'none'),
         title: classify(z.string().max(maxWikiTitleLength), 'untrusted'),
         isMarkdown: classify(z.boolean(), 'none'),
         version: classify(z.number().int().positive(), 'none'),
-        modifiedDate: classify(z.string(), 'none').nullable(),
+        modifiedDate: classify(
+          z.string().regex(dateTimePattern),
+          'none',
+        ).nullable(),
       }),
     )
     .max(wikiPageListLimit),
