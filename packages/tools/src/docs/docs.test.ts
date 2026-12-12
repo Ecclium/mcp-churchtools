@@ -155,6 +155,10 @@ const unwrap = (value: unknown): string => {
   return match[1] ?? '';
 };
 
+// A result as JSON text without the boundary of its envelopes.
+const withoutBoundary = (value: unknown): string =>
+  JSON.stringify(value).replace(/<<\/?data-[^>]+>>/gu, '<<data>>');
+
 const openApiSource = {
   name: 'OpenAPI document of ChurchTools',
   path: '/system/runtime/swagger/openapi.json',
@@ -185,7 +189,7 @@ const finding = (
   shows: 'necessary' | 'sufficient' | null = null,
 ) => ({
   kind: 'finding',
-  finding: id,
+  finding: enveloped(id),
   churchToolsVersion: '3.137',
   shows,
   where: findingPlace,
@@ -372,13 +376,13 @@ describe('ct_docs_get_operation', () => {
     const open = await data('ct_docs_get_operation', {
       operationId: 'deleteSyntheticThing',
     });
-    // The reason is the project's own text and stands outside the envelope.
+    // The reason is free text of the index and goes into the envelope.
     expect(open['rights']).toEqual({
       status: 'open',
       needs: [],
       notNeeded: [],
       noneEvidence: [],
-      reason: 'Kein Befund und keine Beschreibung nennt ein Recht.',
+      reason: enveloped('Kein Befund und keine Beschreibung nennt ein Recht.'),
       note: rightsNotes.open,
     });
     expect(open['deprecated']).toBe(true);
@@ -551,7 +555,10 @@ describe('ct_docs_get_operation', () => {
         part,
       });
       expect(next['part']).toBe(part);
-      expect(next['rights']).toEqual(first['rights']);
+      // Each call has its own boundary of the envelope.
+      expect(withoutBoundary(next['rights'])).toEqual(
+        withoutBoundary(first['rights']),
+      );
       texts.push(unwrap(next['definition']));
     }
     const fact = docs.getOperation('listSyntheticThings')?.fact;
@@ -587,7 +594,7 @@ describe('ct_docs_search_rights', () => {
             kind: 'finding',
             title: null,
             link: null,
-            finding: 'F2',
+            finding: enveloped('F2'),
             churchToolsVersion: '3.137',
             where: interfacePlace,
           },
@@ -712,7 +719,7 @@ describe('ct_docs_get_right', () => {
       kind: 'finding',
       title: null,
       link: null,
-      finding: 'F2',
+      finding: enveloped('F2'),
       churchToolsVersion: '3.137',
       where: interfacePlace,
     });

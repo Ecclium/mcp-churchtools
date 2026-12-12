@@ -120,9 +120,9 @@ export const rightsOutput = z.object({
     )
     .max(20),
   noneEvidence: z.array(evidenceOutput).max(maxEvidence),
-  // A reason the project writes itself, in German, without brackets
-  // (ADR 0066).
-  reason: classify(z.string().max(500), 'none').nullable(),
+  // A reason in German, as free text of the index: the loader checks only
+  // its form, so it goes into the data envelope like every text (ADR 0066).
+  reason: classify(z.string().max(500), 'untrusted').nullable(),
   note: classify(z.enum(Object.values(rightsNotes)), 'none'),
 });
 

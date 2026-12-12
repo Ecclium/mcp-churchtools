@@ -163,7 +163,7 @@ describe('the acceptance question over the real facts', () => {
       withoutThem: need['withoutThem'],
       evidence: (need['evidence'] as readonly Record<string, unknown>[]).map(
         (item) =>
-          `${String(item['finding'])} ${String(item['churchToolsVersion'])} ${String(item['shows'])}`,
+          `${unwrap(item['finding'])} ${String(item['churchToolsVersion'])} ${String(item['shows'])}`,
       ),
     }));
     expect(answer).toEqual([
