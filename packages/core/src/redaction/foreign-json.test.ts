@@ -61,6 +61,10 @@ describe('fieldMask', () => {
     ['geburtstag', 'birthdate'],
     ['memberlist_birthday', 'birthdate'],
     ['age', 'secret'],
+    ['accessKey', 'secret'],
+    ['privateKey', 'secret'],
+    ['signupKey', 'secret'],
+    ['private_key', 'secret'],
     ['Age', 'secret'],
   ])('reads %s as %s', (name, mask) => {
     expect(fieldMask(name)).toBe(mask);
@@ -76,6 +80,12 @@ describe('fieldMask', () => {
     'page',
     'ageGroup',
     'averageMemberAge',
+    'key',
+    'Key',
+    'keyOfArrangement',
+    'monkey',
+    'hotkey',
+    'KEY',
     'message',
     '',
   ])('asks no mask for %s', (name) => {
