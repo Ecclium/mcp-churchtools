@@ -2,7 +2,7 @@
 
 - Status: Vorgeschlagen
 - Datum: 12.12.2026
-- Fällt vor: Phase 8
+- Fällt vor: Phase 7
 
 ## Kontext
 
