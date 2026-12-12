@@ -212,6 +212,39 @@ describe('the classification of the core', () => {
     }
   });
 
+  it('lets no free text choose or order the fields of an answer', () => {
+    // Names such as personFields[], groupMemberFields[] or orderFields[]
+    // that take any text could ask for or sort by a field the mask hides.
+    // A list of fixed values, such as order_fields[] of the wiki, may go.
+    const sent: string[] = [];
+    for (const operation of generatedOperations) {
+      const found = findReadableOperation(operation.operationId);
+      if (!found.ok) continue;
+      for (const parameter of found.operation.queryParameters) {
+        if (
+          parameter.kind !== 'unsupported' &&
+          parameter.kind !== 'enum' &&
+          /fields(?:\[\])?$/iu.test(parameter.name)
+        ) {
+          sent.push(`${operation.operationId} ${parameter.name}`);
+        }
+      }
+    }
+    expect(sent).toEqual([]);
+    const members = findReadableOperation('get-groups-id-members');
+    expect(
+      members.ok &&
+        members.operation.queryParameters
+          .filter((parameter) => parameter.kind === 'unsupported')
+          .map((parameter) => parameter.name),
+    ).toEqual([
+      'include',
+      'orderDirections[]',
+      'orderFields[]',
+      'personFields[]',
+    ]);
+  });
+
   it('keeps the decisions about the query to allowed operations, frozen', () => {
     for (const operationId of Object.keys(sentQuery)) {
       expect(entryOf(operationId)?.allowed, operationId).toBe(true);

@@ -414,9 +414,10 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
     members_per_role: true,
   },
   'get-groups-groupId-members-statistics': {
-    'groupMemberFields[]': true,
+    // Free text that names fields of a person or a membership (ADR 0081).
+    'groupMemberFields[]': false,
     'group_type_role_ids[]': true,
-    'personFields[]': true,
+    'personFields[]': false,
   },
   'get-groups-groupId-parents': {
     ...groupFilters,
@@ -447,10 +448,12 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
     limit: true,
     member_start_date_after: true,
     member_start_date_before: true,
-    'orderDirections[]': true,
-    'orderFields[]': true,
+    // Free text that names fields of a person to add or to sort by, and
+    // the direction that goes with it (ADR 0081).
+    'orderDirections[]': false,
+    'orderFields[]': false,
     page: true,
-    'personFields[]': true,
+    'personFields[]': false,
     'person_id[]': true,
     query: true,
     'role_ids[]': true,

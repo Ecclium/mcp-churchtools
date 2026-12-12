@@ -61,6 +61,10 @@ const secretNames: readonly string[] = Object.freeze([
   'randomstring',
   'icalsourceurl',
 ]);
+// Fields hidden whole although they hold no secret: an age, which with
+// the year of the birthday says whether it has passed (ADR 0081). The
+// name must match exactly, so that page or averageMemberAge stay.
+const wholeNames: readonly string[] = Object.freeze(['age']);
 const secretParts: readonly string[] = Object.freeze([
   'token',
   'password',
@@ -80,7 +84,8 @@ const birthdateNames: readonly string[] = Object.freeze([
 /**
  * The mask a field name asks for: the whole value hidden for a secret,
  * that is `randomUrl`, `randomString`, `iCalSourceUrl` and every name that
- * holds `token`, `password`, `passwort`, `secret` or `apikey`; e-mail for
+ * holds `token`, `password`, `passwort`, `secret` or `apikey`, and for
+ * exactly `age`; e-mail for
  * a name that ends in `mail`
  * or `mails`, phone for one that holds `phone`, `telefon` or `handy` or
  * ends in `mobile`, `mobiles`, `mobil`, `fax` or `faxes`, and the date of birth for
@@ -101,6 +106,7 @@ export function fieldMask(name: string): FieldMask | undefined {
   const plain = plainName(name);
   if (
     secretNames.includes(plain) ||
+    wholeNames.includes(plain) ||
     secretParts.some((part) => plain.includes(part))
   ) {
     return 'secret';
