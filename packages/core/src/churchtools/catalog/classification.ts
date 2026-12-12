@@ -275,6 +275,10 @@ const groupFilters: SentQuery = Object.freeze({
  * entry is never sent. A test fails while a parameter of the query of an
  * allowed operation, or a value of one of its includes, has no entry, so
  * that a new one from the facts waits for a decision.
+ *
+ * A value of an include is not sent when it reaches into an excluded area
+ * (meeting requests, statistics of posts, tags), hangs persons on an
+ * operation of the sensitivity `none` (resources) or gives an average age.
  */
 export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
   'get-bookings': {
@@ -296,8 +300,8 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
       bookings: true,
       event: true,
       group: true,
-      meetingRequests: true,
-      tags: true,
+      meetingRequests: false,
+      tags: false,
       titleSuffix: true,
     },
     query: true,
@@ -308,8 +312,8 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
       bookings: true,
       event: true,
       group: true,
-      meetingRequests: true,
-      tags: true,
+      meetingRequests: false,
+      tags: false,
       titleSuffix: true,
     },
   },
@@ -319,8 +323,8 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
       bookings: true,
       event: true,
       group: true,
-      meetingRequests: true,
-      tags: true,
+      meetingRequests: false,
+      tags: false,
       titleSuffix: true,
     },
     query: true,
@@ -331,8 +335,8 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
       bookings: true,
       event: true,
       group: true,
-      meetingRequests: true,
-      tags: true,
+      meetingRequests: false,
+      tags: false,
       titleSuffix: true,
     },
   },
@@ -341,8 +345,8 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
       bookings: true,
       event: true,
       group: true,
-      meetingRequests: true,
-      tags: true,
+      meetingRequests: false,
+      tags: false,
       titleSuffix: true,
     },
   },
@@ -350,7 +354,8 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
     canceled: true,
     direction: true,
     from: true,
-    include: true,
+    // A free text could name any include (ADR 0081).
+    include: false,
     limit: true,
     page: true,
     to: true,
@@ -371,14 +376,14 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
     ...groupFilters,
     child_id: true,
     'include[]': {
-      averageMemberAge: true,
+      averageMemberAge: false,
       hasPermissions: true,
       memberStatistics: true,
       places: true,
-      publicPostsStatistic: true,
+      publicPostsStatistic: false,
       roles: true,
       signupConditions: true,
-      tags: true,
+      tags: false,
     },
     order_directions: false,
     order_fields: false,
@@ -386,14 +391,14 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
   },
   'get-groups-groupId': {
     'include[]': {
-      averageMemberAge: true,
+      averageMemberAge: false,
       hasPermissions: true,
       memberStatistics: true,
       places: true,
-      publicPostsStatistic: true,
+      publicPostsStatistic: false,
       roles: true,
       signupConditions: true,
-      tags: true,
+      tags: false,
     },
   },
   'get-groups-groupId-children': {
@@ -533,13 +538,13 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
     only_future: true,
   },
   'get-resource-masterdata': {
-    'include[]': { involvedPersonsDomainObjects: true },
+    'include[]': { involvedPersonsDomainObjects: false },
   },
   'get-resources': {
-    'include[]': { involvedPersonsDomainObjects: true },
+    'include[]': { involvedPersonsDomainObjects: false },
   },
   'get-resources-resourceId': {
-    'include[]': { involvedPersonsDomainObjects: true },
+    'include[]': { involvedPersonsDomainObjects: false },
   },
   'get-search': {
     'domain_types[]': true,

@@ -245,6 +245,58 @@ describe('the classification of the core', () => {
     ]);
   });
 
+  it('sends only the values of an include that stay within the operation', () => {
+    // An include that reaches into an excluded area, hangs persons on an
+    // operation of the sensitivity none or gives an average age is not
+    // sent, nor an include of free text (ADR 0081).
+    const appointment = ['bookings', 'event', 'group', 'titleSuffix'];
+    const group = [
+      'hasPermissions',
+      'memberStatistics',
+      'places',
+      'roles',
+      'signupConditions',
+    ];
+    const booking = ['conflicts', 'involvedPersonsDomainObjects'];
+    const sent: Record<string, readonly string[] | 'not sent'> = {};
+    for (const operation of generatedOperations) {
+      const found = findReadableOperation(operation.operationId);
+      if (!found.ok) continue;
+      for (const parameter of found.operation.queryParameters) {
+        if (!parameter.name.startsWith('include')) continue;
+        sent[`${operation.operationId} ${parameter.name}`] =
+          parameter.kind === 'unsupported'
+            ? 'not sent'
+            : [...(parameter.values ?? [])].sort();
+      }
+    }
+    expect(sent).toEqual({
+      'get-bookings include[]': booking,
+      'get-bookings-id include[]': booking,
+      'get-calendars-appointments include[]': appointment,
+      'get-calendars-appointments-appointmentId-startDate include[]':
+        appointment,
+      'get-calendars-calendarId-appointments include[]': appointment,
+      'get-calendars-calendarId-appointments-appointmentId include[]':
+        appointment,
+      'get-calendars-calendarId-appointments-appointmentId-startDate include[]':
+        appointment,
+      'get-events include': 'not sent',
+      'get-groups include[]': group,
+      'get-groups-groupId include[]': group,
+      'get-groups-id-meetings include': 'not sent',
+      'get-groups-id-members include': 'not sent',
+      'get-permissions-global-auths-authId-persons include': ['origins'],
+      'get-persons include': 'not sent',
+      'get-resource-masterdata include[]': 'not sent',
+      'get-resources include[]': 'not sent',
+      'get-resources-resourceId include[]': 'not sent',
+      'get-songs include': 'not sent',
+      'get-songs-songId include': 'not sent',
+      'get-wiki-pages include[]': ['preview', 'text'],
+    });
+  });
+
   it('keeps the decisions about the query to allowed operations, frozen', () => {
     for (const operationId of Object.keys(sentQuery)) {
       expect(entryOf(operationId)?.allowed, operationId).toBe(true);
