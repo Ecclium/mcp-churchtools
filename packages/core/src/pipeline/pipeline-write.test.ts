@@ -1906,3 +1906,82 @@ describe('the echo', () => {
     expect(confirmed.ok && confirmed.data).toMatchObject({ state: 'verified' });
   });
 });
+
+describe('the text of a confirmation in strict', () => {
+  // A page whose title and two removed lines hold an address and a phone
+  // number; the second line starts with the number (synthetic values).
+  const mail = 'max.mustermann@example.org';
+  const phone = '+41 000 000 00 00';
+  const snapshots: WriteSnapshots = {
+    save: () => Promise.resolve(),
+    load: () => Promise.resolve({ kind: 'missing' }),
+  };
+  const tool = customTool('ct_test_strict_confirm', (write) =>
+    write.plan(update),
+  );
+  const reads = (double: ReturnType<typeof setup>['double']) => {
+    double
+      .intercept({ path: '/api/permissions/global', method: 'GET' })
+      .reply(200, rights, json);
+    double.intercept({ path: pagePath, method: 'GET' }).reply(
+      200,
+      JSON.stringify({
+        data: {
+          title: `Kontakt ${mail}`,
+          isMarkdown: true,
+          version: 3,
+          text: `# Plan\nKontakt: ${mail}\n${phone}\n`,
+          wikiCategory: { id: 12 },
+        },
+      }),
+      json,
+    );
+  };
+  const asked = async (redaction: 'standard' | 'strict'): Promise<string> => {
+    const { double, pipeline } = setup({ coreTools: [tool] });
+    reads(double);
+    const outcome = await pipeline.call(
+      tool.name,
+      { text: 'x' },
+      request({ redaction, elicitation: true }),
+    );
+    if (outcome.ok || outcome.question === undefined) {
+      throw new Error('no question');
+    }
+    assertOnlyReads(double);
+    return outcome.question.message;
+  };
+
+  it('masks summary and diff of a question as the echo does, and keeps the marks of the diff', async () => {
+    const message = await asked('strict');
+    expect(message).not.toContain(mail);
+    expect(message).not.toContain('000 00 00');
+    expect(message).toContain('«Kontakt [email masked]');
+    expect(message).toContain('-Kontakt: [email masked]');
+    expect(message).toContain('\n-[phone masked]\n');
+
+    const { double, pipeline } = setup({
+      snapshots,
+      echo: true,
+      coreTools: [tool],
+    });
+    reads(double);
+    const echo = await pipeline.call(
+      tool.name,
+      { text: 'x' },
+      request({ redaction: 'strict' }),
+    );
+    if (!echo.ok) throw new Error(echo.error.message);
+    const shown = JSON.stringify(echo.data);
+    expect(shown).not.toContain(mail);
+    expect(shown).not.toContain('000 00 00');
+    expect(shown).toContain('-Kontakt: [email masked]');
+    expect(shown).toContain('>>-[phone masked]<<');
+  });
+
+  it('leaves the question as it is in standard', async () => {
+    const message = await asked('standard');
+    expect(message).toContain(`«Kontakt ${mail}»`);
+    expect(message).toContain(`\n-${phone}\n`);
+  });
+});

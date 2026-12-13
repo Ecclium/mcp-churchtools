@@ -1374,6 +1374,28 @@ const plannedResult = (
     }),
   });
 
+// The text of a confirmation as the client gets it, in a question or the
+// echo alike: the summary, the title and each line of the diff masked as a
+// field of the class `untrusted` at the level of the call (ADR 0069). A
+// line is masked behind its mark of the diff, so that a value at the start
+// of its text leaves the mark standing.
+const maskedConfirmation = (
+  text: ConfirmationText,
+  level: RedactionLevel,
+): ConfirmationText =>
+  Object.freeze({
+    ...text,
+    summary: maskFreeTextAt(text.summary, level),
+    ...(text.title === undefined
+      ? {}
+      : { title: maskFreeTextAt(text.title, level) }),
+    diff: Object.freeze(
+      text.diff.map(
+        (line) => line.slice(0, 1) + maskFreeTextAt(line.slice(1), level),
+      ),
+    ),
+  });
+
 // The result of a write that waits in the queue of approvals: its entry is
 // named by the ID of the audit line of the call (ADR 0031).
 const queuedResult = (
@@ -2145,10 +2167,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     if (route.way === 'echo' && confirmations !== undefined) {
       // The model reads the summary masked at the level of the call and
       // sends it back so; the token names the summary as it reads it.
-      const shown = Object.freeze({
-        ...text,
-        summary: maskFreeTextAt(text.summary, call.redaction),
-      });
+      const shown = maskedConfirmation(text, call.redaction);
       const echo = await confirmations.echo(ctx, outcome.plan, shown);
       if (echo.kind === 'refused') {
         return { ok: false, failure: writeFailure(run, echo.error, false) };
@@ -2166,7 +2185,15 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         ),
       };
     }
-    const asked = await confirmations.ask(ctx, outcome.plan, call.input, text);
+    // The person may read the question in a client that hands it on, to a
+    // hook or a log, so it shows no more than the echo would; the state of
+    // the question hashes no text (ADR 0069).
+    const asked = await confirmations.ask(
+      ctx,
+      outcome.plan,
+      call.input,
+      maskedConfirmation(text, call.redaction),
+    );
     if (asked.kind === 'refused') {
       return { ok: false, failure: writeFailure(run, asked.error, false) };
     }

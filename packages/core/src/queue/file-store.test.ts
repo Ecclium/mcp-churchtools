@@ -151,7 +151,53 @@ describe('the queue of approvals in files', () => {
     expect(Object.isFrozen(item?.decision)).toBe(true);
   });
 
-  it('destroys the entry left by a stop between the decision and the destruction when it is decided again, and rejects', async () => {
+  it('destroys the entry left by a stop between the decision and the destruction when it looks at the item, unread, and gives the decision alone', async () => {
+    const approved = JSON.stringify({
+      v: 1,
+      decision: 'approved',
+      decidedAt: '2026-11-03T17:00:00.000Z',
+    });
+    // A sound rest, and a rest of zeros as the destruction leaves it when
+    // the process ends between the zeros and the removal of the name.
+    for (const rest of ['sound', 'zeros'] as const) {
+      for (const look of ['get', 'list'] as const) {
+        const stateDir = freshDir();
+        const queue = createFileApprovalQueue({ stateDir, pid });
+        await queue.put(ctx, entry());
+        const file = fileOf(stateDir, day);
+        if (rest === 'zeros') {
+          const size = readFileSync(file).length;
+          rmSync(file);
+          writeFileSync(file, new Uint8Array(size), { mode: 0o600 });
+        }
+        writeFileSync(fileOf(stateDir, day, 'decision'), approved, {
+          mode: 0o600,
+        });
+        const item =
+          look === 'get'
+            ? await queue.get(ctx, id)
+            : (await queue.list(ctx))[0];
+        expect(item).toEqual({
+          id,
+          day,
+          decision: {
+            id,
+            day,
+            decision: 'approved',
+            decidedAt: '2026-11-03T17:00:00.000Z',
+          },
+        });
+        expect(readdirSync(join(stateDir, queueFolderName, day))).toEqual([
+          `demo-tenant.${id}.decision`,
+        ]);
+        await expect(queue.decide(ctx, decision())).rejects.toThrow(
+          'The entry is decided already.',
+        );
+      }
+    }
+  });
+
+  it('destroys the entry left beside its decision when it is decided again before a look, and rejects', async () => {
     const stateDir = freshDir();
     const queue = createFileApprovalQueue({ stateDir, pid });
     await queue.put(ctx, entry());
@@ -160,13 +206,10 @@ describe('the queue of approvals in files', () => {
       JSON.stringify({
         v: 1,
         decision: 'approved',
-        decidedAt: '2026-11-03T17:00:00.000Z',
+        decidedAt: decision().decidedAt,
       }),
       { mode: 0o600 },
     );
-    const both = await queue.get(ctx, id);
-    expect(both?.entry).toEqual(entry());
-    expect(both?.decision?.decision).toBe('approved');
     await expect(queue.decide(ctx, decision())).rejects.toThrow(
       'The entry is decided already.',
     );
@@ -174,6 +217,79 @@ describe('the queue of approvals in files', () => {
       `demo-tenant.${id}.decision`,
     ]);
     expect((await queue.get(ctx, id))?.decision?.decision).toBe('approved');
+  });
+
+  it('beside a decision removes a link without following it, and leaves a folder it cannot remove without failing the look', async () => {
+    const stateDir = freshDir();
+    const queue = createFileApprovalQueue({ stateDir, pid });
+    await queue.put(ctx, entry());
+    const file = fileOf(stateDir, day);
+    const decided = JSON.stringify({
+      v: 1,
+      decision: 'rejected',
+      decidedAt: decision().decidedAt,
+    });
+    const target = join(stateDir, 'target');
+    writeFileSync(target, 'kept', { mode: 0o600 });
+    rmSync(file);
+    symlinkSync(target, file);
+    writeFileSync(fileOf(stateDir, day, 'decision'), decided, { mode: 0o600 });
+    expect(
+      (await queue.list(ctx)).map((item) => item.decision?.decision),
+    ).toEqual(['rejected']);
+    expect(readdirSync(join(stateDir, queueFolderName, day))).toEqual([
+      `demo-tenant.${id}.decision`,
+    ]);
+    expect(readFileSync(target, 'utf8')).toBe('kept');
+    mkdirSync(file, { mode: 0o700 });
+    expect((await queue.get(ctx, id))?.decision?.decision).toBe('rejected');
+    expect(readdirSync(join(stateDir, queueFolderName, day))).toHaveLength(2);
+  });
+
+  it('passes over an entry that goes between the listing and the reading', async () => {
+    const stateDir = freshDir();
+    await createFileApprovalQueue({ stateDir, pid }).put(ctx, entry());
+    const going: PrivateFileSystem = Object.freeze({
+      ...nodePrivateFileSystem,
+      openSync: (path: string, flags: number, mode?: number) => {
+        if (path.endsWith(`${id}.entry`)) {
+          throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+        }
+        return nodePrivateFileSystem.openSync(path, flags, mode);
+      },
+    });
+    expect(
+      await createFileApprovalQueue({ stateDir, pid, fs: going }).list(ctx),
+    ).toEqual([]);
+  });
+
+  it('gives the decision when the rest beside it cannot be destroyed, and tries again at the next look', async () => {
+    const stateDir = freshDir();
+    await createFileApprovalQueue({ stateDir, pid }).put(ctx, entry());
+    writeFileSync(
+      fileOf(stateDir, day, 'decision'),
+      JSON.stringify({
+        v: 1,
+        decision: 'rejected',
+        decidedAt: decision().decidedAt,
+      }),
+      { mode: 0o600 },
+    );
+    const refusing: PrivateFileSystem = Object.freeze({
+      ...nodePrivateFileSystem,
+      unlinkSync: () => {
+        throw Object.assign(new Error('stopped'), { code: 'EIO' });
+      },
+    });
+    const stuck = createFileApprovalQueue({ stateDir, pid, fs: refusing });
+    expect(
+      (await stuck.list(ctx)).map((item) => item.decision?.decision),
+    ).toEqual(['rejected']);
+    expect(readdirSync(join(stateDir, queueFolderName, day))).toHaveLength(2);
+    await createFileApprovalQueue({ stateDir, pid }).get(ctx, id);
+    expect(readdirSync(join(stateDir, queueFolderName, day))).toEqual([
+      `demo-tenant.${id}.decision`,
+    ]);
   });
 
   it('refuses a decision on a day without its folder and makes none', async () => {
@@ -242,30 +358,49 @@ describe('the queue of approvals in files', () => {
     ]);
   });
 
-  it('refuses a file that holds no sealed entry', async () => {
+  it('gives a file that holds no sealed entry as an item with neither entry nor decision, beside the sound ones', async () => {
     const stateDir = freshDir();
     const queue = createFileApprovalQueue({ stateDir, pid });
+    const sound = '0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0c';
     await queue.put(ctx, entry());
+    await queue.put(ctx, entry(day, 'v1.sealed-entry_B', sound));
     const file = fileOf(stateDir, day);
-    for (const damaged of ['', 'a+b', 'ä', 'v1\n']) {
+    const size = readFileSync(file).length;
+    for (const damaged of [
+      '',
+      'a+b',
+      'ä',
+      'v1\n',
+      // A byte that is no sign of a sealed entry in any reading.
+      Uint8Array.of(0x61, 0xad, 0x62),
+      // The zeros a destruction leaves when it stops before the removal.
+      new Uint8Array(size),
+    ]) {
       rmSync(file);
       writeFileSync(file, damaged, { mode: 0o600 });
-      const refusal = await queue.get(ctx, id).catch((error: unknown) => error);
-      expect(refusal).toEqual(new Error('An entry of the queue is damaged.'));
-      expectNoPath(refusal);
-      await expect(queue.list(ctx)).rejects.toThrow(
-        'An entry of the queue is damaged.',
-      );
+      expect(await queue.get(ctx, id)).toEqual({ id, day });
+      expect(await queue.list(ctx)).toEqual([
+        { id, day },
+        {
+          id: sound,
+          day,
+          actor,
+          entry: entry(day, 'v1.sealed-entry_B', sound),
+        },
+      ]);
     }
-    // A byte that is no sign of a sealed entry in any reading.
-    rmSync(file);
-    writeFileSync(file, Uint8Array.of(0x61, 0xad, 0x62), { mode: 0o600 });
-    await expect(queue.get(ctx, id)).rejects.toThrow(
-      'An entry of the queue is damaged.',
+    // A further entry is kept, and the damaged one is decided and
+    // destroyed without being read.
+    const third = '0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0d';
+    await queue.put(ctx, entry(day, 'v1.sealed-entry_C', third));
+    await queue.decide(ctx, decision());
+    expect((await queue.get(ctx, id))?.decision?.decision).toBe('rejected');
+    expect(readdirSync(join(stateDir, queueFolderName, day))).not.toContain(
+      `demo-tenant.${id}.entry`,
     );
   });
 
-  it('refuses a line of an actor in any other form than its own', async () => {
+  it('takes a line of an actor in no other form than its own, and gives such a file as damaged', async () => {
     const stateDir = freshDir();
     const queue = createFileApprovalQueue({ stateDir, pid });
     await queue.put(ctx, entry());
@@ -293,12 +428,8 @@ describe('the queue of approvals in files', () => {
     ]) {
       rmSync(file);
       writeFileSync(file, damaged, { mode: 0o600 });
-      const refusal = await queue.get(ctx, id).catch((error: unknown) => error);
-      expect(refusal).toEqual(new Error('An entry of the queue is damaged.'));
-      expectNoPath(refusal);
-      await expect(queue.list(ctx)).rejects.toThrow(
-        'An entry of the queue is damaged.',
-      );
+      expect(await queue.get(ctx, id)).toEqual({ id, day });
+      expect(await queue.list(ctx)).toEqual([{ id, day }]);
     }
   });
 
@@ -371,10 +502,11 @@ describe('the queue of approvals in files', () => {
     expect(readdirSync(join(stateDir, queueFolderName))).toEqual([]);
   });
 
-  it('refuses a file that holds no decision', async () => {
+  it('gives a file that holds no decision as an item with neither, and destroys the entry beside it unread', async () => {
     const stateDir = freshDir();
     const queue = createFileApprovalQueue({ stateDir, pid });
     await queue.put(ctx, entry());
+    const kept = readFileSync(fileOf(stateDir, day));
     await queue.decide(ctx, decision());
     const file = fileOf(stateDir, day, 'decision');
     const good = {
@@ -395,10 +527,22 @@ describe('the queue of approvals in files', () => {
     ]) {
       rmSync(file);
       writeFileSync(file, damaged, { mode: 0o600 });
-      const refusal = await queue.get(ctx, id).catch((error: unknown) => error);
-      expect(refusal).toEqual(new Error('A decision of the queue is damaged.'));
-      expectNoPath(refusal);
+      // A sound entry beside it, as if the decision had stopped before
+      // its destruction: never offered, and gone after the look.
+      writeFileSync(fileOf(stateDir, day), kept, { mode: 0o600 });
+      expect(await queue.get(ctx, id)).toEqual({ id, day });
+      expect(await queue.list(ctx)).toEqual([{ id, day }]);
+      expect(readdirSync(join(stateDir, queueFolderName, day))).toEqual([
+        `demo-tenant.${id}.decision`,
+      ]);
     }
+    // No entry comes under its ID again, and no second decision.
+    await expect(queue.put(ctx, entry())).rejects.toThrow(
+      'The entry is decided already.',
+    );
+    await expect(queue.decide(ctx, decision())).rejects.toThrow(
+      'The entry is decided already.',
+    );
     // A decision too large to be one is no private file of this queue.
     rmSync(file);
     writeFileSync(file, JSON.stringify({ ...good, pad: 'x'.repeat(300) }), {

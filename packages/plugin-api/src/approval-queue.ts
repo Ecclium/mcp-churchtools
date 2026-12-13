@@ -80,6 +80,10 @@ export interface QueueDecision {
  * decision once there is one. After a decision the entry is destroyed, so
  * as a rule only one of the two is there; both are there only when a
  * store stopped between keeping the decision and destroying the entry.
+ * An item with neither is one whose entry or decision the store keeps but
+ * cannot read, as after a damage on the disk: the core lists it as
+ * damaged and never approves it, and the other items of the tenant are
+ * given as always, so that one damaged item stops no listing.
  */
 export interface QueueItem {
   /** The ID of the entry. */
