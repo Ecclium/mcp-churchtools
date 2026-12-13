@@ -26,7 +26,10 @@
  * the first gets its name, also in two processes (ADR 0031). Entries and
  * decisions of a day before the retention are destroyed with zeros over
  * the file and the removal of its name, then the empty folder of the day
- * goes. Nothing here names a path in what it throws.
+ * goes. A file that holds no entry or decision of the form written here
+ * is given as damaged, and an entry left beside its decision is destroyed
+ * unread, so that one bad file never stops the listing of its tenant.
+ * Nothing here names a path in what it throws.
  *
  * Only the composition root builds it, through the subpath `./composition`
  * of core.
@@ -98,6 +101,10 @@ const maxEntryBytes = maxActorLineBytes + maxSealedQueueEntryLength;
 // checked first, so that the pattern never runs over a huge string.
 const sealedPattern = /^[A-Za-z0-9_.-]+$/;
 
+// What the readers give for a file that holds nothing of the form this
+// store writes.
+const damaged = 'damaged';
+
 const isSealed = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length > 0 &&
@@ -153,20 +160,19 @@ const actorLineOf = (actor: Actor): string =>
 // Reads the text of an entry file: the line of the actor and the sealed
 // entry, or, kept before the store kept actors, the sealed entry alone. A
 // line counts only in the very form the store writes, so that nothing of
-// another form is taken for an actor.
+// another form is taken for an actor; a text of any other form gives
+// nothing.
 const entryTextOf = (
   text: string,
-): { readonly actor?: Actor; readonly sealed: string } => {
+): { readonly actor?: Actor; readonly sealed: string } | undefined => {
   if (!text.startsWith('{')) return { sealed: text };
   const end = text.indexOf('\n');
-  if (end < 0 || end >= maxActorLineBytes) {
-    throw new Error('An entry of the queue is damaged.');
-  }
+  if (end < 0 || end >= maxActorLineBytes) return undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text.slice(0, end));
   } catch {
-    throw new Error('An entry of the queue is damaged.');
+    return undefined;
   }
   const actor = ownData(parsed, 'actor');
   const kind = ownData(actor, 'kind');
@@ -176,7 +182,7 @@ const entryTextOf = (
     !isActorId(id) ||
     actorLineOf({ kind, id }) !== text.slice(0, end + 1)
   ) {
-    throw new Error('An entry of the queue is damaged.');
+    return undefined;
   }
   return { actor: Object.freeze({ kind, id }), sealed: text.slice(end + 1) };
 };
@@ -262,9 +268,10 @@ export function prepareQueueFolder(
  * Every promise rejects with a `TypeError` for a tenant, ID, day, sealed
  * entry or decision that does not fit, with a `PrivateFileError` when a
  * folder or a file cannot be used, `put` with an `Error` for an entry that
- * is kept or decided already, `decide` with an `Error` for an entry that
- * is decided already or not there, and `list` and `get` with an `Error`
- * for a file that holds no sealed entry or no decision.
+ * is kept or decided already, and `decide` with an `Error` for an entry
+ * that is decided already or not there. `list` and `get` give a file that
+ * holds no sealed entry or no decision as an item with neither, and
+ * destroy an entry beside its decision without reading it.
  *
  * @param options - The folder of state, the ID of the process and, for
  *   tests, the file functions.
@@ -295,12 +302,15 @@ export function createFileApprovalQueue(
   // folder of this store and stays as it is.
   const days = (): IsoDate[] => listPrivateFolder(folder, fs).filter(isIsoDate);
 
+  // An entry, nothing when its file is not there, or `damaged` when the
+  // file holds no entry of the form this store writes.
   const readEntry = (
     tenant: string,
     id: string,
     day: IsoDate,
   ):
     | { readonly entry: SealedQueueEntry; readonly actor?: Actor }
+    | typeof damaged
     | undefined => {
     const bytes = readPrivateFile(
       dayFolderOf(day),
@@ -309,17 +319,19 @@ export function createFileApprovalQueue(
       fs,
     );
     if (bytes === undefined) return undefined;
-    const { actor, sealed } = entryTextOf(latin1(bytes));
-    if (!isSealed(sealed)) throw new Error('An entry of the queue is damaged.');
-    const entry = Object.freeze({ id, day, sealed });
-    return actor === undefined ? { entry } : { entry, actor };
+    const text = entryTextOf(latin1(bytes));
+    if (text === undefined || !isSealed(text.sealed)) return damaged;
+    const entry = Object.freeze({ id, day, sealed: text.sealed });
+    return text.actor === undefined ? { entry } : { entry, actor: text.actor };
   };
 
+  // A decision, nothing when its file is not there, or `damaged` when the
+  // file holds no decision of the form this store writes.
   const readDecision = (
     tenant: string,
     id: string,
     day: IsoDate,
-  ): QueueDecision | undefined => {
+  ): QueueDecision | typeof damaged | undefined => {
     const bytes = readPrivateFile(
       dayFolderOf(day),
       decisionName(tenant, id),
@@ -331,7 +343,7 @@ export function createFileApprovalQueue(
     try {
       parsed = JSON.parse(latin1(bytes));
     } catch {
-      throw new Error('A decision of the queue is damaged.');
+      return damaged;
     }
     const keys =
       typeof parsed === 'object' && parsed !== null
@@ -345,7 +357,7 @@ export function createFileApprovalQueue(
       !(queueDecisionKinds as readonly unknown[]).includes(kind) ||
       !isTime(decidedAt)
     ) {
-      throw new Error('A decision of the queue is damaged.');
+      return damaged;
     }
     return Object.freeze({
       id,
@@ -355,20 +367,41 @@ export function createFileApprovalQueue(
     });
   };
 
+  // One item. An entry beside its decision is what a stop between the two
+  // left: it goes here, unread, so that neither a damaged rest nor a sound
+  // one stops a listing; when that fails, the next look tries again (ADR
+  // 0031). A file that holds no entry or no decision of this store's form
+  // gives an item with neither, which the keeper lists as damaged and
+  // nobody can approve; one damaged file stops no other item.
   const itemOf = (
     tenant: string,
     id: string,
     day: IsoDate,
   ): QueueItem | undefined => {
-    const kept = readEntry(tenant, id, day);
     const decision = readDecision(tenant, id, day);
-    if (kept === undefined && decision === undefined) return undefined;
+    if (decision !== undefined) {
+      try {
+        destroyPrivateFile(
+          dayFolderOf(day),
+          entryName(tenant, id),
+          maxEntryBytes,
+          fs,
+        );
+      } catch {
+        // The rest stays until the next look or the retention.
+      }
+      return Object.freeze(
+        decision === damaged ? { id, day } : { id, day, decision },
+      );
+    }
+    const kept = readEntry(tenant, id, day);
+    if (kept === undefined) return undefined;
+    if (kept === damaged) return Object.freeze({ id, day });
     return Object.freeze({
       id,
       day,
-      ...(kept?.actor === undefined ? {} : { actor: kept.actor }),
-      ...(kept === undefined ? {} : { entry: kept.entry }),
-      ...(decision === undefined ? {} : { decision }),
+      ...(kept.actor === undefined ? {} : { actor: kept.actor }),
+      entry: kept.entry,
     });
   };
 
@@ -433,8 +466,11 @@ export function createFileApprovalQueue(
     }
     const dayFolder = dayFolderOf(decision.day);
     const name = entryName(tenant, decision.id);
-    const entry = readEntry(tenant, decision.id, decision.day);
-    if (entry === undefined) {
+    // Whether the entry is there, not what it holds: a damaged entry is
+    // destroyed all the same.
+    const there =
+      readPrivateFile(dayFolder, name, maxEntryBytes, fs) !== undefined;
+    if (!there) {
       throw new Error(
         readDecision(tenant, decision.id, decision.day) === undefined
           ? 'There is no entry to decide.'

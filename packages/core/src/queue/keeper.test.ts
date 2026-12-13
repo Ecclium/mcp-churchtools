@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -22,6 +23,7 @@ import {
 } from '@ecclium/mcp-churchtools-testkit';
 import { describe, expect, it } from 'vitest';
 
+import { nodePrivateFileSystem, PrivateFileError } from '../files/index.js';
 import { createFileKeyProvider } from '../keys/file-provider.js';
 import {
   createFileApprovalQueue,
@@ -219,6 +221,126 @@ describe('createQueueKeeper', () => {
     expect(await keeper.enqueue(ctx, { id: idOf(3), day, content })).toBe(
       'full',
     );
+  });
+
+  it('lists an item a store gives with neither entry nor decision as damaged, counts it for the tenant only, and loads it not', async () => {
+    const memory = createMemoryApprovalQueue();
+    // A store that cannot read the file of the entry `second`.
+    const store: ApprovalQueue = {
+      ...memory,
+      list: async (c) => [
+        ...(await memory.list(c)),
+        Object.freeze({ id: second, day }),
+      ],
+      get: async (c, i) =>
+        i === second ? Object.freeze({ id: second, day }) : memory.get(c, i),
+    };
+    const { keeper } = setup(store, { perTenant: 3, perActor: 1 });
+    expect(await keeper.enqueue(ctx, { id, day, content })).toBe('queued');
+    expect(await keeper.list(ctx)).toEqual([
+      { state: 'open', id, day, content },
+      { state: 'damaged', id: second, day },
+    ]);
+    await expect(keeper.load(ctx, second)).rejects.toThrow('does not open');
+    // It counts for the tenant, not for the share of an actor.
+    const other = token('other');
+    expect(
+      await keeper.enqueue(actorCtx(other), {
+        id: idOf(3),
+        day,
+        content: contentOf(other),
+      }),
+    ).toBe('queued');
+    expect(
+      await keeper.enqueue(actorCtx(token('third')), {
+        id: idOf(4),
+        day,
+        content: contentOf(token('third')),
+      }),
+    ).toBe('full');
+  });
+
+  it('keeps listing and queueing beside a file of the store that a stopped destruction left, alone or beside its decision', async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), 'ecclium-keeper-damaged-'));
+    try {
+      chmodSync(stateDir, 0o700);
+      prepareQueueFolder(stateDir);
+      const { keys, clock, keeper } = setup(
+        createFileApprovalQueue({ stateDir, pid: process.pid }),
+      );
+      const fileOf = (entryId: string, kind: 'entry' | 'decision') =>
+        join(stateDir, queueFolderName, day, `demo-tenant.${entryId}.${kind}`);
+      expect(await keeper.enqueue(ctx, { id, day, content })).toBe('queued');
+      expect(await keeper.enqueue(ctx, { id: second, day, content })).toBe(
+        'queued',
+      );
+      // A decision whose destruction stops between the zeros and the
+      // removal of the name: a file of zeros beside its decision.
+      const stopping = createFileApprovalQueue({
+        stateDir,
+        pid: process.pid,
+        fs: Object.freeze({
+          ...nodePrivateFileSystem,
+          unlinkSync: (path: string) => {
+            if (path.endsWith(`${id}.entry`)) {
+              throw Object.assign(new Error('stopped'), { code: 'EIO' });
+            }
+            nodePrivateFileSystem.unlinkSync(path);
+          },
+        }),
+      });
+      await expect(
+        stopping.decide(ctx, {
+          id,
+          day,
+          decision: 'rejected',
+          decidedAt: '2026-11-03T12:00:00.000Z',
+        }),
+      ).rejects.toBeInstanceOf(PrivateFileError);
+      expect(readFileSync(fileOf(id, 'entry')).every((b) => b === 0)).toBe(
+        true,
+      );
+      // A new process over the same folder.
+      const next = createQueueKeeper({
+        keys,
+        store: createFileApprovalQueue({ stateDir, pid: process.pid }),
+        clock,
+      });
+      expect((await next.list(ctx)).map((item) => item.state)).toEqual([
+        'rejected',
+        'open',
+      ]);
+      expect(existsSync(fileOf(id, 'entry'))).toBe(false);
+      expect(await next.load(ctx, id)).toMatchObject({ kind: 'decided' });
+      expect(await next.load(ctx, second)).toMatchObject({ kind: 'found' });
+      // A file of zeros alone, without a decision.
+      const third = idOf(7);
+      expect(await next.enqueue(ctx, { id: third, day, content })).toBe(
+        'queued',
+      );
+      const size = readFileSync(fileOf(third, 'entry')).length;
+      rmSync(fileOf(third, 'entry'));
+      writeFileSync(fileOf(third, 'entry'), new Uint8Array(size), {
+        mode: 0o600,
+      });
+      expect(
+        (await next.list(ctx)).map((item) => [item.id, item.state]),
+      ).toEqual([
+        [third, 'damaged'],
+        [id, 'rejected'],
+        [second, 'open'],
+      ]);
+      await expect(next.load(ctx, third)).rejects.toThrow('does not open');
+      expect(await next.enqueue(ctx, { id: idOf(8), day, content })).toBe(
+        'queued',
+      );
+      // Another tenant is not touched.
+      expect(await next.list(actorCtx(content.actor, 'other-tenant'))).toEqual(
+        [],
+      );
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 
   it('counts every entry as expired and queues none with a clock that fails', async () => {

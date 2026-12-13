@@ -350,7 +350,8 @@ export function createQueueKeeper(ports: {
           );
           continue;
         }
-        // A store gives an item with an entry or a decision.
+        // An item without an entry here is one the store cannot read, and
+        // `named` finds it damaged before anything opens it.
         const entry = item.entry as NonNullable<typeof item.entry>;
         let content: QueueEntryContent | undefined;
         let damaged = !named(item, id);
@@ -391,7 +392,7 @@ export function createQueueKeeper(ports: {
       const expired = Object.freeze({ kind: 'expired', day } as const);
       if (!valid(day, cut())) return expired;
       if (!named(item, id)) throw new Error('The entry does not open.');
-      // A store gives an item with an entry or a decision.
+      // `named` refused an item without an entry above.
       const content = await openQueueEntry(
         keys,
         ctx,
