@@ -212,12 +212,6 @@ const objectOf = (
 // that ask for more data in the answer, such as include[] (ADR 0081).
 const isInclude = (name: string): boolean => name.startsWith('include');
 
-// The decision by hand about a parameter of the query, own properties only,
-// so that a name such as toString never reaches the prototype. A parameter
-// without one is never sent.
-const decisionOf = (sent: SentQuery, name: string): QueryDecision =>
-  Object.hasOwn(sent, name) ? (sent[name] ?? false) : false;
-
 // The readable form of an allowed operation, or the reason it is not.
 const readable = (
   operation: GeneratedOperation,
@@ -270,11 +264,15 @@ const readable = (
   }
   // Every decision about the query names a parameter of the query, and a
   // decision value by value only values of an include the document names.
+  // Own entries only, so that a name such as toString never reaches the
+  // prototype.
+  const decisions = new Map<string, QueryDecision>();
   for (const [name, decision] of Object.entries(sent)) {
     const declared = operation.parameters.find(
       (parameter) => parameter.in === 'query' && parameter.name === name,
     );
     if (declared === undefined) return refuse('kind');
+    decisions.set(name, decision);
     if (typeof decision === 'boolean') continue;
     if (
       !isInclude(name) ||
@@ -303,7 +301,8 @@ const readable = (
     // that Ecclium does not send it; a withheld value drops out of the
     // values, so that neither the check of a request nor the list for the
     // model knows it.
-    const decision = decisionOf(sent, parameter.name);
+    // A parameter without a decision is never sent.
+    const decision = decisions.get(parameter.name) ?? false;
     const values =
       typeof decision === 'object'
         ? Object.freeze(

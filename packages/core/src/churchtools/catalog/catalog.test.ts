@@ -488,6 +488,48 @@ describe('lookupOperation', () => {
     }
   });
 
+  it('sends nothing for a decision or a table that is missing at run time', () => {
+    const op = operation({
+      parameters: [
+        path('thingId'),
+        { name: 'limit', in: 'query', required: false, kind: 'integer' },
+        // An include of the kind enum whose values the document left out.
+        { name: 'include[]', in: 'query', required: false, kind: 'enum' },
+      ],
+    });
+    const unsent = {
+      ok: true,
+      operation: {
+        queryParameters: [
+          { name: 'limit', kind: 'unsupported' },
+          { name: 'include[]', kind: 'unsupported', values: [] },
+        ],
+      },
+    };
+    expect(
+      lookup(op, allowed('none'), undefined, { 'include[]': {} }),
+    ).toMatchObject(unsent);
+    expect(
+      lookup(op, allowed('none'), undefined, {
+        limit: undefined as unknown as boolean,
+      }),
+    ).toEqual({ ok: false, reason: 'kind' });
+    expect(
+      lookup(op, allowed('none'), undefined, { 'include[]': { owner: true } }),
+    ).toEqual({ ok: false, reason: 'kind' });
+    const empty = lookupOperation(
+      op.operationId,
+      frozenOperations([op]),
+      { [op.operationId]: allowed('none') },
+      undefined,
+      { [op.operationId]: undefined as unknown as SentQuery },
+    );
+    expect(empty).toMatchObject({
+      ok: true,
+      operation: { queryParameters: [{ kind: 'unsupported' }, {}] },
+    });
+  });
+
   it('reads no kind of object from the prototype of the table', () => {
     const op = operation({
       path: '/api/things/{toString}',
