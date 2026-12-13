@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import { objectDomains } from '../../audit/index.js';
+import { fieldMask } from '../../redaction/foreign-json.js';
+import { listReadableOperations } from '../operation-list.js';
 import {
   classification,
   findReadableOperation,
   generatedOperations,
   isFixedExclusion,
   objectParameters,
+  sentQuery,
 } from './index.js';
+import { buildOperationUrl } from './parameters.js';
 import { exclusionReasons } from './types.js';
 
 // The classification by hand against the generated part (ADR 0067): every
@@ -117,17 +121,199 @@ describe('the classification of the core', () => {
     }
   });
 
-  it('never sends the filters by birthday, which would reveal the day', () => {
+  it('never sends the filters of persons on fields the mask hides', () => {
     const found = findReadableOperation('get-persons');
+    if (!found.ok) throw new Error('get-persons is not readable');
+    const withheld = [
+      'birthday_after',
+      'birthday_before',
+      'email',
+      'email-exact',
+    ];
     expect(
-      found.ok &&
-        found.operation.queryParameters
-          .filter((parameter) => parameter.name.startsWith('birthday'))
-          .map((parameter) => [parameter.name, parameter.kind]),
+      found.operation.queryParameters
+        .filter((parameter) => withheld.includes(parameter.name))
+        .map((parameter) => [parameter.name, parameter.kind]),
+    ).toEqual(withheld.map((name) => [name, 'unsupported']));
+    for (const [name, value] of [
+      ['email', 'max.mustermann@example'],
+      ['email', 'm'],
+      ['birthday_after', '2000-01-01'],
+    ] as const) {
+      expect(
+        buildOperationUrl('https://example.church.tools', found.operation, {
+          query: { [name]: value },
+        }),
+        name,
+      ).toEqual({
+        ok: false,
+        message: `The parameter ${name} has a form that Ecclium does not send.`,
+      });
+    }
+    const listed = listReadableOperations()
+      .find((entry) => entry.operationId === 'get-persons')
+      ?.queryParameters.map((parameter) => parameter.name);
+    expect(listed).toContain('lastName');
+    for (const name of withheld) expect(listed).not.toContain(name);
+  });
+
+  it('decides about every parameter of the query and every value of an include of an allowed operation', () => {
+    const missing: string[] = [];
+    for (const operation of generatedOperations) {
+      if (entryOf(operation.operationId)?.allowed !== true) continue;
+      const table = Object.hasOwn(sentQuery, operation.operationId)
+        ? sentQuery[operation.operationId]
+        : undefined;
+      for (const parameter of operation.parameters) {
+        if (parameter.in !== 'query') continue;
+        const id = `${operation.operationId} ${parameter.name}`;
+        const decision =
+          table !== undefined && Object.hasOwn(table, parameter.name)
+            ? table[parameter.name]
+            : undefined;
+        if (decision === undefined) {
+          missing.push(id);
+          continue;
+        }
+        // An include of the kind enum is decided value by value, so that a
+        // new value of the facts waits for a decision as well.
+        const byValue =
+          parameter.name.startsWith('include') && parameter.kind === 'enum';
+        expect(typeof decision === 'object', id).toBe(byValue);
+        if (typeof decision !== 'object') continue;
+        for (const value of parameter.values ?? []) {
+          if (!Object.hasOwn(decision, value)) missing.push(`${id}=${value}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it('sends no filter or order on a field the mask hides', () => {
+    // fieldMask reads whole names, so a part such as birthday in
+    // birthday_after needs the pattern as well.
+    const masked = (name: string): boolean =>
+      fieldMask(name.replace(/\[\]$/u, '')) !== undefined ||
+      /mail|phone|telefon|handy|mobil|fax|birth|geburt/iu.test(name);
+    const sent: string[] = [];
+    for (const operation of generatedOperations) {
+      const found = findReadableOperation(operation.operationId);
+      if (!found.ok) continue;
+      for (const parameter of found.operation.queryParameters) {
+        if (parameter.kind === 'unsupported') continue;
+        // A fixed value can name a field as well, such as a field to sort by.
+        for (const name of [parameter.name, ...(parameter.values ?? [])]) {
+          if (masked(name)) {
+            sent.push(`${operation.operationId} ${parameter.name} ${name}`);
+          }
+        }
+      }
+    }
+    expect(sent).toEqual([]);
+    // The pattern finds the names it must.
+    for (const name of ['email', 'birthday_after', 'phonePrivate', 'apikey']) {
+      expect(masked(name), name).toBe(true);
+    }
+  });
+
+  it('lets no free text choose or order the fields of an answer', () => {
+    // Names such as personFields[], groupMemberFields[] or orderFields[]
+    // that take any text could ask for or sort by a field the mask hides.
+    // A list of fixed values, such as order_fields[] of the wiki, may go.
+    const sent: string[] = [];
+    for (const operation of generatedOperations) {
+      const found = findReadableOperation(operation.operationId);
+      if (!found.ok) continue;
+      for (const parameter of found.operation.queryParameters) {
+        if (
+          parameter.kind !== 'unsupported' &&
+          parameter.kind !== 'enum' &&
+          /fields(?:\[\])?$/iu.test(parameter.name)
+        ) {
+          sent.push(`${operation.operationId} ${parameter.name}`);
+        }
+      }
+    }
+    expect(sent).toEqual([]);
+    const members = findReadableOperation('get-groups-id-members');
+    expect(
+      members.ok &&
+        members.operation.queryParameters
+          .filter((parameter) => parameter.kind === 'unsupported')
+          .map((parameter) => parameter.name),
     ).toEqual([
-      ['birthday_after', 'unsupported'],
-      ['birthday_before', 'unsupported'],
+      'include',
+      'orderDirections[]',
+      'orderFields[]',
+      'personFields[]',
     ]);
+  });
+
+  it('sends only the values of an include that stay within the operation', () => {
+    // An include that reaches into an excluded area, hangs persons on an
+    // operation of the sensitivity none or gives an average age is not
+    // sent, nor an include of free text (ADR 0081).
+    const appointment = ['bookings', 'event', 'group', 'titleSuffix'];
+    const group = [
+      'hasPermissions',
+      'memberStatistics',
+      'places',
+      'roles',
+      'signupConditions',
+    ];
+    const booking = ['conflicts', 'involvedPersonsDomainObjects'];
+    const sent: Record<string, readonly string[] | 'not sent'> = {};
+    for (const operation of generatedOperations) {
+      const found = findReadableOperation(operation.operationId);
+      if (!found.ok) continue;
+      for (const parameter of found.operation.queryParameters) {
+        if (!parameter.name.startsWith('include')) continue;
+        sent[`${operation.operationId} ${parameter.name}`] =
+          parameter.kind === 'unsupported'
+            ? 'not sent'
+            : [...(parameter.values ?? [])].sort();
+      }
+    }
+    expect(sent).toEqual({
+      'get-bookings include[]': booking,
+      'get-bookings-id include[]': booking,
+      'get-calendars-appointments include[]': appointment,
+      'get-calendars-appointments-appointmentId-startDate include[]':
+        appointment,
+      'get-calendars-calendarId-appointments include[]': appointment,
+      'get-calendars-calendarId-appointments-appointmentId include[]':
+        appointment,
+      'get-calendars-calendarId-appointments-appointmentId-startDate include[]':
+        appointment,
+      'get-events include': 'not sent',
+      'get-groups include[]': group,
+      'get-groups-groupId include[]': group,
+      'get-groups-id-meetings include': 'not sent',
+      'get-groups-id-members include': 'not sent',
+      'get-permissions-global-auths-authId-persons include': ['origins'],
+      'get-persons include': 'not sent',
+      'get-resource-masterdata include[]': 'not sent',
+      'get-resources include[]': 'not sent',
+      'get-resources-resourceId include[]': 'not sent',
+      'get-songs include': 'not sent',
+      'get-songs-songId include': 'not sent',
+      'get-wiki-pages include[]': ['preview', 'text'],
+    });
+  });
+
+  it('keeps the decisions about the query to allowed operations, frozen', () => {
+    for (const operationId of Object.keys(sentQuery)) {
+      expect(entryOf(operationId)?.allowed, operationId).toBe(true);
+    }
+    expect(Object.isFrozen(sentQuery)).toBe(true);
+    for (const table of Object.values(sentQuery)) {
+      expect(Object.isFrozen(table)).toBe(true);
+      for (const decision of Object.values(table)) {
+        if (typeof decision === 'object') {
+          expect(Object.isFrozen(decision)).toBe(true);
+        }
+      }
+    }
   });
 
   it('names a kind of object or none for every parameter that looks like an ID', () => {

@@ -353,9 +353,9 @@ export const withoutThem = (
  */
 export const evidenceOutput = z.object({
   kind: classify(z.enum(['finding', 'openapi', 'academy']), 'none'),
-  // The number, such as F29, or the title of a further finding, which the
-  // project writes itself without brackets (ADR 0066).
-  finding: classify(z.string().max(120), 'none').nullable(),
+  // The number, such as F29, or the title of a further finding: free text
+  // of the index, so in the data envelope (ADR 0066).
+  finding: classify(z.string().max(120), 'untrusted').nullable(),
   churchToolsVersion: classify(version, 'none').nullable(),
   shows: classify(z.enum(['necessary', 'sufficient']), 'none').nullable(),
   where: classify(z.enum([findingPlace, openApiPlace]), 'none').nullable(),
@@ -421,7 +421,7 @@ export const labelSourceOutput = z.object({
   kind: classify(z.enum(['academy', 'finding']), 'none'),
   title: classify(z.string().max(300), 'untrusted').nullable(),
   link: academyLinkOutput.nullable(),
-  finding: classify(z.string().max(120), 'none').nullable(),
+  finding: classify(z.string().max(120), 'untrusted').nullable(),
   churchToolsVersion: classify(version, 'none').nullable(),
   where: classify(z.literal(interfacePlace), 'none').nullable(),
 });

@@ -71,7 +71,8 @@ const input = z.strictObject({
 // GUID, format, version and the numbers of the parts describe the page.
 const output = z.object({
   categoryId: classify(z.number().int().positive(), 'none'),
-  guid: classify(z.string(), 'none'),
+  // The form of a GUID also here, as in the list (see pages.ts).
+  guid: classify(z.string().regex(wikiPageGuidPattern), 'none'),
   title: classify(z.string().max(maxWikiTitleLength), 'untrusted'),
   isMarkdown: classify(z.boolean(), 'none'),
   version: classify(z.number().int().positive(), 'none'),

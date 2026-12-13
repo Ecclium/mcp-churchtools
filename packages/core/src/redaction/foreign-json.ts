@@ -54,13 +54,20 @@ const plainName = (name: string): string => {
 };
 
 // Fields that carry a secret: the parts of the subscription link of a
-// calendar, which the read tools never pass on (ADR 0064), and names that
-// say token, password, secret or key.
+// calendar, which the read tools never pass on (ADR 0064), names that say
+// token, password, passwort, secret or apikey, and names that end in the
+// word key, such as accessKey or private_key. A key alone, such as the key
+// of a song or keyOfArrangement, is no secret.
 const secretNames: readonly string[] = Object.freeze([
   'randomurl',
   'randomstring',
   'icalsourceurl',
 ]);
+// Fields hidden whole although they hold no secret: an age, which with
+// the year of the birthday says whether it has passed (ADR 0081). The
+// name must match exactly, so that page or averageMemberAge stay.
+const wholeNames: readonly string[] = Object.freeze(['age']);
+const endsInWordKey = /(?:[a-z0-9]Key|[a-z0-9][_-][Kk]ey)$/u;
 const secretParts: readonly string[] = Object.freeze([
   'token',
   'password',
@@ -80,7 +87,8 @@ const birthdateNames: readonly string[] = Object.freeze([
 /**
  * The mask a field name asks for: the whole value hidden for a secret,
  * that is `randomUrl`, `randomString`, `iCalSourceUrl` and every name that
- * holds `token`, `password`, `passwort`, `secret` or `apikey`; e-mail for
+ * holds `token`, `password`, `passwort`, `secret` or `apikey` or ends in
+ * the word `Key`, `_key` or `-key`, and for exactly `age`; e-mail for
  * a name that ends in `mail`
  * or `mails`, phone for one that holds `phone`, `telefon` or `handy` or
  * ends in `mobile`, `mobiles`, `mobil`, `fax` or `faxes`, and the date of birth for
@@ -101,6 +109,8 @@ export function fieldMask(name: string): FieldMask | undefined {
   const plain = plainName(name);
   if (
     secretNames.includes(plain) ||
+    wholeNames.includes(plain) ||
+    endsInWordKey.test(name.normalize('NFKC')) ||
     secretParts.some((part) => plain.includes(part))
   ) {
     return 'secret';

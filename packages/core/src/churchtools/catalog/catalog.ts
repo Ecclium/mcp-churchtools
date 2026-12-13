@@ -18,6 +18,8 @@ import type {
   GeneratedOperation,
   ObjectParameters,
   ParameterKind,
+  QueryDecision,
+  SentQuery,
 } from './types.js';
 
 /** The kinds of a path parameter the core fills: each has a closed form. */
@@ -206,13 +208,17 @@ const objectOf = (
   return value === null ? undefined : value;
 };
 
+// Whether a parameter of the query takes a decision value by value: those
+// that ask for more data in the answer, such as include[] (ADR 0081).
+const isInclude = (name: string): boolean => name.startsWith('include');
+
 // The readable form of an allowed operation, or the reason it is not.
 const readable = (
   operation: GeneratedOperation,
   sensitivity: Sensitivity,
   pathKinds: Readonly<Record<string, string>>,
-  withoutQuery: readonly string[],
   objects: ObjectParameters,
+  sent: SentQuery,
 ): LookupResult => {
   const refuse = (reason: RefusalReason): LookupResult =>
     Object.freeze({ ok: false, reason });
@@ -256,12 +262,27 @@ const readable = (
     if (checked === undefined) return refuse('kind');
     pathParameters.push(checked);
   }
-  // Every parameter the classification withholds is one of the query.
-  for (const name of withoutQuery) {
-    const declared = operation.parameters.some(
+  // Every decision about the query names a parameter of the query, and a
+  // decision value by value only values of an include the document names.
+  // Own entries only, so that a name such as toString never reaches the
+  // prototype.
+  const decisions = new Map<string, QueryDecision>();
+  for (const [name, decision] of Object.entries(sent)) {
+    const declared = operation.parameters.find(
       (parameter) => parameter.in === 'query' && parameter.name === name,
     );
-    if (!declared) return refuse('kind');
+    if (declared === undefined) return refuse('kind');
+    decisions.set(name, decision);
+    if (typeof decision === 'boolean') continue;
+    if (
+      !isInclude(name) ||
+      declared.kind !== 'enum' ||
+      !Object.keys(decision).every((value) =>
+        (declared.values ?? []).includes(value),
+      )
+    ) {
+      return refuse('kind');
+    }
   }
   const queryParameters: QueryParameter[] = [];
   for (const parameter of operation.parameters) {
@@ -275,11 +296,25 @@ const readable = (
       if (parameter.required) return refuse('kind');
       continue;
     }
-    // A withheld parameter stays declared, so that a request with it gets
-    // the message that Ecclium does not send it.
-    const kind = withoutQuery.includes(parameter.name)
-      ? 'unsupported'
-      : parameter.kind;
+    // Only what the decisions by hand name is sent (ADR 0081). A withheld
+    // parameter stays declared, so that a request with it gets the message
+    // that Ecclium does not send it; a withheld value drops out of the
+    // values, so that neither the check of a request nor the list for the
+    // model knows it.
+    // A parameter without a decision is never sent.
+    const decision = decisions.get(parameter.name) ?? false;
+    const values =
+      typeof decision === 'object'
+        ? Object.freeze(
+            (parameter.values ?? []).filter(
+              (value) => Object.hasOwn(decision, value) && decision[value],
+            ),
+          )
+        : parameter.values;
+    const kind =
+      decision === false || values?.length === 0
+        ? 'unsupported'
+        : parameter.kind;
     if (parameter.required && kind === 'unsupported') {
       return refuse('kind');
     }
@@ -290,7 +325,7 @@ const readable = (
         required: parameter.required,
         kind,
         ...(parameter.list === true ? { list: true as const } : {}),
-        ...(parameter.values === undefined ? {} : { values: parameter.values }),
+        ...(values === undefined ? {} : { values }),
         ...(object === undefined ? {} : { object }),
       }),
     );
@@ -315,6 +350,8 @@ const readable = (
  * @param operations - The generated part.
  * @param classification - The classification by hand, keyed by ID.
  * @param objects - The parameters with IDs of each operation, keyed by ID.
+ * @param sentQuery - The decisions about the query of each operation,
+ *   keyed by ID; a parameter without one is never sent.
  * @returns The readable operation, `unknown` for an ID the generated part
  *   does not know, or the reason the core refuses it.
  * @example
@@ -328,6 +365,7 @@ export function lookupOperation(
   operations: readonly GeneratedOperation[],
   classification: Readonly<Record<string, Classification>>,
   objects: Readonly<Record<string, ObjectParameters>> = {},
+  sentQuery: Readonly<Record<string, SentQuery>> = {},
 ): LookupResult {
   const operation =
     typeof operationId === 'string'
@@ -349,9 +387,11 @@ export function lookupOperation(
     operation,
     entry.sensitivity,
     entry.pathKinds ?? {},
-    entry.withoutQuery ?? [],
     Object.hasOwn(objects, operation.operationId)
       ? (objects[operation.operationId] ?? {})
+      : {},
+    Object.hasOwn(sentQuery, operation.operationId)
+      ? (sentQuery[operation.operationId] ?? {})
       : {},
   );
 }
