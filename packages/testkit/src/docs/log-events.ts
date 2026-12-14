@@ -229,7 +229,7 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
     write_refused:
       'Der Write-Guard plant oder schreibt nicht: Schreiben ist gesperrt oder nicht zu prüfen, die Art des Schreibvorgangs läuft nicht, die Rechte des Kontos sind nicht zu lesen, oder die Uhr weicht mehr als fünf Minuten von ChurchTools ab. `code` nennt den Fehler.',
     write_conflict:
-      'Das Ziel eines Schreibvorgangs hat sich seit dem Plan oder seit dem Einreihen in die Freigabe-Warteschlange geändert oder liest sich nach dem Schreiben nicht wie geplant. `code` ist `conflict`.',
+      'Das Ziel eines Schreibvorgangs hat sich seit dem Plan oder seit dem Einreihen in die Freigabe-Warteschlange geändert, bei einer Freigabe auch nur, was seine Zusammenfassung über das Ziel sagt, oder es liest sich nach dem Schreiben nicht wie geplant. `code` ist `conflict`.',
     write_outcome_unknown:
       'Nach einem Fehler beim Schreiben ist offen, ob die Änderung ChurchTools erreicht hat, und das Lesen danach konnte es nicht klären. Das Ziel ist von Hand zu prüfen.',
     write_audit_failed:
