@@ -1243,6 +1243,39 @@ describe('an approval of the operator (ADR 0029)', () => {
     assertOnlyReads(setupped.double);
   });
 
+  it('writes and decides nothing when the summary of now is another, names it, and the entry waits', async () => {
+    const setupped = setup();
+    const id = await queueNote(setupped);
+    // The same version under another title.
+    setupped.double
+      .intercept({ path: '/api/permissions/global', method: 'GET' })
+      .reply(200, rights, json);
+    const renamed = JSON.parse(page(3, '# Plan\n')) as {
+      data: { title: string };
+    };
+    renamed.data.title = 'Dienstplan alt';
+    setupped.double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, JSON.stringify(renamed), json);
+    const outcome = await setupped.pipeline.approve(
+      { queueId: id },
+      operator(),
+    );
+    expect(outcome).toMatchObject({
+      kind: 'failed',
+      code: 'conflict',
+      reason: 'changedSinceQueued',
+      used: false,
+      sent: false,
+    });
+    if (outcome.kind !== 'failed') throw new Error('expected a failure');
+    expect(outcome.summary).toContain('«Dienstplan alt»');
+    expect(await setupped.keeper.load(ctxOf, id)).toMatchObject({
+      kind: 'found',
+    });
+    assertOnlyReads(setupped.double);
+  });
+
   it('writes once when two processes approve the same entry at the same time', async () => {
     const store = createMemoryApprovalQueue();
     const first = setup({ store });
