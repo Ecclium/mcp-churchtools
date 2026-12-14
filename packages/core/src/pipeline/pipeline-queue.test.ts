@@ -1243,6 +1243,50 @@ describe('an approval of the operator (ADR 0029)', () => {
     assertOnlyReads(setupped.double);
   });
 
+  // The summary of the entry and the one of now come from the same text of
+  // the guard, raw on both sides: a title with a backslash and a control
+  // character is no change.
+  it('writes an entry whose title holds a backslash and a control character, unchanged since', async () => {
+    const setupped = setup();
+    const titled = (version: number, text: string): string => {
+      const body = JSON.parse(page(version, text)) as {
+        data: { title: string };
+      };
+      body.data.title = 'Plan C:\\Pfad \u001b[31m\u200b';
+      return JSON.stringify(body);
+    };
+    const reads = (version: number, text: string) => {
+      setupped.double
+        .intercept({ path: '/api/permissions/global', method: 'GET' })
+        .reply(200, rights, json);
+      setupped.double
+        .intercept({ path: pagePath, method: 'GET' })
+        .reply(200, titled(version, text), json);
+    };
+    reads(3, '# Plan');
+    const queued = await setupped.pipeline.call(
+      'ct_example_note_write',
+      note,
+      request(),
+    );
+    if (!queued.ok) throw new Error(queued.error.message);
+    const id = (queued.data as unknown as { queueId: string }).queueId;
+    reads(3, '# Plan\n');
+    setupped.double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, titled(3, '# Plan'), json);
+    setupped.double
+      .intercept({ path: pagePath, method: 'PATCH' })
+      .reply(200, '{}', json);
+    setupped.double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, titled(4, written), json);
+    expect(
+      await setupped.pipeline.approve({ queueId: id }, operator()),
+    ).toMatchObject({ kind: 'approved', version: 4 });
+    expect(writes(setupped)).toBe(1);
+  });
+
   it('writes and decides nothing when the summary of now is another, names it, and the entry waits', async () => {
     const setupped = setup();
     const id = await queueNote(setupped);
