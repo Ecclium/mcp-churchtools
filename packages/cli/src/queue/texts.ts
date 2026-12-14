@@ -32,6 +32,10 @@ const ending = (text: string, code: ExitCode): QueueEnding =>
 /** The problems that end `ecclium queue` before it reads the queue. */
 export type QueueProblem =
   | 'id_invalid'
+  | 'no_terminal'
+  | 'confirm_missing'
+  | 'confirm_invalid'
+  | 'confirm_mismatch'
   | 'read_only'
   | 'state_dir_missing'
   | 'keys_dir_missing'
@@ -44,6 +48,22 @@ export const queueProblems: Readonly<Record<QueueProblem, QueueEnding>> =
     id_invalid: ending(
       'Die Kennung ist keine Kennung eines Eintrags der Freigabe-Warteschlange, Ecclium nennt sie nicht. Nehmen Sie die ‹queueId› aus dem Ergebnis des Schreib-Tools oder die Kennung aus ‹ecclium queue list›, eine UUID in Kleinbuchstaben.',
       exitCodes.usage,
+    ),
+    no_terminal: ending(
+      'Eine Freigabe geben Sie selbst, in einem Terminal. Die Eingabe dieses Aufrufs ist kein Terminal, etwa weil ein Skript oder ein KI-Assistent den Befehl aufruft. Ecclium hat nichts entschieden. Rufen Sie ‹ecclium queue approve› in Ihrem eigenen Terminal auf.',
+      exitCodes.usage,
+    ),
+    confirm_missing: ending(
+      'Eine Freigabe verlangt den Prüfwert des Eintrags. Lesen Sie den Eintrag mit ‹ecclium queue show <Kennung>› und rufen Sie dann ‹ecclium queue approve <Kennung> --confirm <Prüfwert>› auf.',
+      exitCodes.usage,
+    ),
+    confirm_invalid: ending(
+      'Der Prüfwert hat nicht die Form aus ‹ecclium queue show›: 16 Zeichen aus 0 bis 9 und a bis f.',
+      exitCodes.usage,
+    ),
+    confirm_mismatch: ending(
+      'Der Prüfwert passt nicht zu diesem Eintrag. Ecclium hat nichts geschrieben und nicht entschieden. Lesen Sie den Eintrag mit ‹ecclium queue show <Kennung>› und nehmen Sie den Prüfwert von dort.',
+      exitCodes.dataError,
     ),
     read_only: ending(
       'Eine Freigabe schreibt, und ‹ECCLIUM_READ_ONLY› steht nicht auf ‹false›. Setzen Sie ‹ECCLIUM_READ_ONLY=false› für den Aufruf, wenn Sie freigeben wollen.',
@@ -178,7 +198,7 @@ export const listEmpty = 'Es wartet kein Eintrag auf Ihre Freigabe.';
 
 /** The line after a list with entries that wait. */
 export const listFooter =
-  'Was ein Eintrag schreiben würde, zeigt ‹ecclium queue show <Kennung>›. Freigeben lässt er sich mit ‹ecclium queue approve <Kennung>›, abweisen mit ‹ecclium queue reject <Kennung>›, einen Eintrag aus einem Lauf einer Routine jeweils mit ‹--runner›. Nach 14 Tagen verfällt jeder Eintrag.';
+  'Was ein Eintrag schreiben würde, zeigt ‹ecclium queue show <Kennung>› mit seinem Prüfwert. Freigeben lässt er sich mit ‹ecclium queue approve <Kennung> --confirm <Prüfwert>› in Ihrem Terminal, abweisen mit ‹ecclium queue reject <Kennung>›, einen Eintrag aus einem Lauf einer Routine jeweils mit ‹--runner›. Nach 14 Tagen verfällt jeder Eintrag.';
 
 /** How an entry reads in a list whose decision was counted but not kept. */
 export const usedWords =
@@ -189,20 +209,28 @@ export const diffHeading =
   'Der Schreibvorgang würde so ändern, mit ‹-› für Zeilen davor und ‹+› für Zeilen danach, wie Ecclium das Ziel beim Einreihen las:';
 
 /**
- * The line after an entry that waits.
+ * The lines after an entry that waits: its check value, and how to decide
+ * it.
  *
  * @param fromRun - Whether a run of a routine queued the entry: it is then
  *   decided with `--runner` and the configuration of the runner.
- * @returns The line, for stdout.
+ * @param check - The check value of the entry, 16 hex digits of the core.
+ * @returns The lines, for stdout.
  * @example
  * ```ts
- * showFooterOf(true);
+ * showFooterOf(true, '0123456789abcdef');
  * ```
  */
-export const showFooterOf = (fromRun: boolean): string =>
+export const showFooterOf = (fromRun: boolean, check: string): string[] => [
+  `Prüfwert: ${check}`,
   fromRun
-    ? 'Der Eintrag stammt aus einem Lauf einer Routine. Freigeben lässt er sich mit ‹ecclium queue approve --runner›, abweisen mit ‹ecclium queue reject --runner›, jeweils mit seiner Kennung und der Konfiguration des Runners. Die Freigabe plant den Schreibvorgang auf dem Stand des Ziels von dann neu und schreibt sofort, mit dem Konto der Routine.'
-    : 'Freigeben lässt sich der Eintrag mit ‹ecclium queue approve›, abweisen mit ‹ecclium queue reject›, jeweils mit seiner Kennung. Die Freigabe plant den Schreibvorgang auf dem Stand des Ziels von dann neu und schreibt sofort.';
+    ? 'Der Eintrag stammt aus einem Lauf einer Routine. Freigeben lässt er sich mit ‹ecclium queue approve --runner <Kennung> --confirm <Prüfwert>› in Ihrem Terminal, abweisen mit ‹ecclium queue reject --runner <Kennung>›, jeweils mit der Konfiguration des Runners. Die Freigabe plant den Schreibvorgang auf dem Stand des Ziels von dann neu und schreibt sofort, mit dem Konto der Routine, aber nur, wenn die Zusammenfassung dann dieselbe ist.'
+    : 'Freigeben lässt sich der Eintrag mit ‹ecclium queue approve <Kennung> --confirm <Prüfwert>› in Ihrem Terminal, abweisen mit ‹ecclium queue reject <Kennung>›. Die Freigabe plant den Schreibvorgang auf dem Stand des Ziels von dann neu und schreibt sofort, aber nur, wenn die Zusammenfassung dann dieselbe ist.',
+];
+
+/** The line before the summary of an entry as it reads now. */
+export const summaryNowHeading =
+  'Die Zusammenfassung lautet auf dem Stand von jetzt anders:';
 
 /** The line when a text did not reach stdout whole. */
 export const outputCutText =
@@ -371,7 +399,7 @@ const approveReasons: Readonly<
     code: exitCodes.dataError,
   },
   changedSinceQueued: {
-    text: 'Das Ziel hat sich seit dem Einreihen geändert, darum hat Ecclium nichts geschrieben und nicht entschieden. Freigeben lässt sich der Eintrag nicht mehr: Weisen Sie ihn mit ‹ecclium queue reject› ab, mit denselben Angaben wie eben, und lassen Sie den Schreibvorgang neu planen.',
+    text: 'Das Ziel oder was die Zusammenfassung darüber sagt, hat sich seit dem Einreihen geändert, darum hat Ecclium nichts geschrieben und nicht entschieden. Freigeben lässt sich der Eintrag nicht mehr: Weisen Sie ihn mit ‹ecclium queue reject› ab, mit denselben Angaben wie eben, und lassen Sie den Schreibvorgang neu planen.',
     code: exitCodes.dataError,
   },
   clock: {

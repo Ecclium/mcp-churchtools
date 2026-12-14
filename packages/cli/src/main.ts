@@ -86,7 +86,10 @@ export interface RunOptions {
     'load' | 'writeSync' | 'createTransport' | 'clock'
   >;
   /** Replacements for `queue`, such as the test double of ChurchTools. */
-  readonly queue?: Pick<QueueOptions, 'load' | 'writeSync' | 'createTransport'>;
+  readonly queue?: Pick<
+    QueueOptions,
+    'load' | 'writeSync' | 'createTransport' | 'isTerminal'
+  >;
   /** Replacements for `run-once`, such as the doubles of ChurchTools and a model. */
   readonly runOnce?: Omit<
     RunOnceOptions,
@@ -165,7 +168,12 @@ const commands: readonly Command[] = Object.freeze(
     // With --runner the configuration of the runner, for an entry of a run.
     { words: ['queue', 'list'], options: ['runner'] },
     { words: ['queue', 'show'], options: ['runner'], argument: true },
-    { words: ['queue', 'approve'], options: ['runner'], argument: true },
+    // --confirm with the check value that queue show gave (ADR 0029).
+    {
+      words: ['queue', 'approve'],
+      options: ['runner', 'confirm'],
+      argument: true,
+    },
     { words: ['queue', 'reject'], options: ['runner'], argument: true },
     // Without a routine only with --due, with one by hand or as a preview.
     { words: ['run-once'], options: ['due'] },
@@ -261,6 +269,8 @@ type Call =
       readonly queueId: string | undefined;
       /** Whether `--runner` was given. */
       readonly runner: boolean;
+      /** The check value given with `--confirm`, only for `approve`. */
+      readonly confirm?: string | undefined;
     }
   | { readonly kind: 'run'; readonly mode: RunOnceOptions['mode'] }
   | { readonly kind: 'daemon' }
@@ -426,6 +436,7 @@ const readCall = (args: readonly string[]): Call => {
         action: 'approve',
         queueId: positionals[2],
         runner: values.runner === true,
+        confirm: values.confirm,
       };
     case 'queue reject':
       return {
@@ -670,6 +681,7 @@ export function run(
               execArgv,
               action: call.action,
               ...(call.queueId === undefined ? {} : { queueId: call.queueId }),
+              ...(call.confirm === undefined ? {} : { confirm: call.confirm }),
               runner: call.runner,
               output: out,
               ...runOptions.queue,

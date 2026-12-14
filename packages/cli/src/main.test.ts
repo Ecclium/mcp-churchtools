@@ -927,7 +927,14 @@ describe('ecclium queue in the command line', () => {
     [['queue', 'list', '--runner'], 'runner'],
     [['queue', 'show', '11111111-2222-4333-8444-555555555555'], 'stdio'],
     [
-      ['queue', 'approve', '--runner', '11111111-2222-4333-8444-555555555555'],
+      [
+        'queue',
+        'approve',
+        '--runner',
+        '11111111-2222-4333-8444-555555555555',
+        '--confirm',
+        '0123456789abcdef',
+      ],
       'runner',
     ],
     [
@@ -938,6 +945,7 @@ describe('ecclium queue in the command line', () => {
     const kinds: string[] = [];
     await runQueue(args, {
       queue: {
+        isTerminal: () => true,
         load: (sources) => {
           kinds.push(sources.transport);
           throw new Error(plain());
@@ -950,12 +958,21 @@ describe('ecclium queue in the command line', () => {
   it.each([
     [['queue', 'list']],
     [['queue', 'show', '11111111-2222-4333-8444-555555555555']],
-    [['queue', 'approve', '11111111-2222-4333-8444-555555555555']],
+    [
+      [
+        'queue',
+        'approve',
+        '11111111-2222-4333-8444-555555555555',
+        '--confirm',
+        '0123456789abcdef',
+      ],
+    ],
   ])(
     'turns a failure of the command %j into the internal error',
     async (args) => {
       const result = await runQueue(args, {
         queue: {
+          isTerminal: () => true,
           load: () => {
             throw new Error(plain());
           },

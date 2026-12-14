@@ -138,6 +138,7 @@ import {
   type ConfirmationText,
   createConfirmations,
   queueEntryOf,
+  queueApprovalCheckOf,
   questionSentence,
   writeSentences,
   ContentRefusal,
@@ -621,6 +622,11 @@ export type QueueShowOutcome =
       readonly kind: 'found';
       readonly day: IsoDate;
       readonly content: QueueEntryContent;
+      /**
+       * The check value `ecclium queue approve` asks for, made of the ID,
+       * the hash of the plan and the summary of the entry (ADR 0029).
+       */
+      readonly check: string;
     }
   /**
    * No entry: none under this ID, past its retention, or no queue. Used:
@@ -3671,6 +3677,11 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
                 kind: 'found',
                 day: loaded.day,
                 content: loaded.content,
+                check: queueApprovalCheckOf({
+                  queueId: call.queueId,
+                  planHash: loaded.content.planHash,
+                  summary: loaded.content.summary,
+                }),
               });
       }
     } catch {

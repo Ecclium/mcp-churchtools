@@ -685,12 +685,35 @@ const setup = (options: SetupOptions = {}) => {
     // The command opens the audit file of the day itself, with the clock
     // and the process of the test, so the writer of the runs closes first.
     audit.writer.close();
+    // The check value as the operator reads it with `queue show`.
+    const shown: string[] = [];
+    await runQueue({
+      environment: stdio ? environment : runnerEnvironment,
+      execArgv: [],
+      action: 'show',
+      queueId,
+      runner: !stdio,
+      output: {
+        stdout: (line) => shown.push(line) > 0,
+        stderr: () => true,
+      },
+      writeSync: (_fd, _buffer, _offset, length) => length,
+      createTransport: recording,
+      clock,
+    });
+    const check = shown
+      .find((line) => line.startsWith('Prüfwert: '))
+      ?.slice('Prüfwert: '.length);
     const code = await runQueue({
       environment: stdio ? environment : runnerEnvironment,
       execArgv: [],
       action: 'approve',
       queueId,
       runner: !stdio,
+      // A configuration `show` refuses gives no value; one of the right
+      // form lets the approval reach the same refusal.
+      confirm: check ?? '0'.repeat(16),
+      isTerminal: () => true,
       output: {
         stdout: (line) => stdout.push(line) > 0,
         stderr: (line) => stderr.push(line) > 0,

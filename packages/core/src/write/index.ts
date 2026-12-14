@@ -53,7 +53,7 @@ export {
   type WriteSnapshots,
   writeSentences,
 } from './guard.js';
-export { approvalKeyOf } from './plan-hash.js';
+export { approvalKeyOf, queueApprovalCheckOf } from './plan-hash.js';
 export type { AdoptionUnclear } from './adopt.js';
 export { checkRunKillSwitches, routineKillSwitchOf } from './kill-switch.js';
 export {

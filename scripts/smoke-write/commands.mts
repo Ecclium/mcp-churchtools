@@ -41,21 +41,26 @@ export const commandDeadline = 120_000;
  * @param start - How to start `ecclium`.
  * @param args - The command and its arguments, such as `['undo', id]`.
  * @param env - The whole environment of the child.
- * @param input - Text for stdin, such as the log for `audit verify --log -`.
+ * @param input - Text for stdin, such as the log for `audit verify --log -`,
+ *   or `null` for the terminal of the smoke test, which `queue approve`
+ *   asks for (ADR 0029); the guard of the smoke test checked that there is
+ *   one.
  * @returns Exit code and output.
  */
 export function runCommand(
   start: CommandStart,
   args: readonly string[],
   env: Readonly<Record<string, string>>,
-  input = '',
+  input: string | null = '',
 ): CommandRun {
   const result = spawnSync(
     start.executable,
     [...start.preArgs, start.entry, ...args],
     {
       env: { ...env },
-      input,
+      ...(input === null
+        ? { stdio: ['inherit', 'pipe', 'pipe'] as const }
+        : { input }),
       encoding: 'utf8',
       timeout: commandDeadline,
       maxBuffer: 4 * 1_048_576,

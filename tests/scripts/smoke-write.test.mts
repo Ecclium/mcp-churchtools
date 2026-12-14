@@ -74,7 +74,8 @@ afterAll(() => {
 
 // The real `ecclium` from source, as in tests/scripts/smoke.test.mts: the
 // resolution hook, the network guard in NODE_OPTIONS, the preload that
-// sends demo.example to 127.0.0.1 and the certificate of the stand-in.
+// sends demo.example to 127.0.0.1, the preload that gives stdin a
+// terminal for `queue approve` and the certificate of the stand-in.
 // These variables come only from the seam of the test.
 const realServer = (): WriteServerStart => ({
   executable: process.execPath,
@@ -82,6 +83,7 @@ const realServer = (): WriteServerStart => ({
     '--conditions=@ecclium/source',
     `--import=${new URL('../fixtures/stdio/hooks.mts', import.meta.url).href}`,
     `--import=${new URL('../fixtures/start/redirect.mts', import.meta.url).href}`,
+    `--import=${new URL('../fixtures/start/terminal.mts', import.meta.url).href}`,
   ],
   entry: fileURLToPath(
     new URL('../../packages/cli/src/bin.ts', import.meta.url),
