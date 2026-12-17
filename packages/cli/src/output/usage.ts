@@ -8,7 +8,7 @@
 
 /** The short form of the call. */
 export const usageLine =
-  'Aufruf: ecclium stdio | ecclium serve-http | ecclium config check [Optionen] | ecclium audit verify [Optionen] | ecclium audit show [Optionen] | ecclium policy init --interactive | ecclium policy init --routine <Routine> --credential <Alias> | ecclium init --public-name <Name> [--http-port <Port>] | ecclium init egress | ecclium doctor [--http | --runner] [--show-values] | ecclium undo <Kennung> [--overwrite] [--runner] | ecclium undo --run <Lauf> [--overwrite] | ecclium marker adopt --run <Lauf> [--confirm <Prüfwert>] | ecclium queue list [--runner] | ecclium queue show <Kennung> [--runner] | ecclium queue approve <Kennung> --confirm <Prüfwert> [--runner] | ecclium queue reject <Kennung> [--runner] | ecclium run-once --due | ecclium run-once <Routine> [--preview] | ecclium runner | ecclium token create <Name> [--write] [--days <Tage>] | ecclium token rotate <Name> [--days <Tage>] | ecclium token revoke <Name> | ecclium token list | ecclium health http | ecclium health runner | ecclium --version';
+  'Aufruf: ecclium stdio | ecclium serve-http | ecclium config check [Optionen] | ecclium audit verify [Optionen] | ecclium audit show [Optionen] | ecclium policy init --interactive | ecclium policy init --routine <Routine> --credential <Alias> | ecclium init --public-name <Name> [--http-port <Port>] | ecclium init egress | ecclium doctor [--http | --runner] [--show-values] | ecclium undo <Kennung> [--overwrite] [--runner | --server] | ecclium undo --run <Lauf> [--overwrite] | ecclium marker adopt --run <Lauf> [--confirm <Prüfwert>] | ecclium queue list [--runner] | ecclium queue show <Kennung> [--runner] | ecclium queue approve <Kennung> --confirm <Prüfwert> [--runner] | ecclium queue reject <Kennung> [--runner] | ecclium run-once --due | ecclium run-once <Routine> [--preview] | ecclium runner | ecclium token create <Name> [--write] [--days <Tage>] | ecclium token rotate <Name> [--days <Tage>] | ecclium token revoke <Name> | ecclium token list | ecclium health http | ecclium health runner | ecclium --version';
 
 /** The help, for `--help` and `-h`. */
 export const helpLines: readonly string[] = Object.freeze([
@@ -40,6 +40,7 @@ export const helpLines: readonly string[] = Object.freeze([
   '  undo <Kennung>        nimmt einen Schreibvorgang aus seinem Snapshot zurück, die Kennung steht im Audit',
   '    --overwrite         schreibt auch, wenn jemand die Seite seither geändert hat',
   '    --runner            nimmt den Schreibvorgang eines Laufs zurück, mit der Konfiguration des Runners',
+  '    --server            nimmt einen Schreibvorgang des Servers zurück, den keine Zeile im Audit nennt',
   '  undo --run <Lauf>     nimmt jeden Schreibvorgang eines Laufs zurück, auch aus Freigaben, den neuesten zuerst, mit der Konfiguration des Runners',
   '  marker adopt --run <Lauf> zeigt den Abschnitt der Periode eines Laufs, den ein Snapshot belegt, zum neuen Signieren nach einem verlorenen Schlüssel, mit der Konfiguration des Runners',
   '    --confirm <Prüfwert> signiert ihn mit dem Prüfwert der Vorschau neu, wenn die Seite noch so steht',

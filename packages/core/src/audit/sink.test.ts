@@ -106,6 +106,7 @@ function makeWithFile(): ReturnType<typeof make> & {
         return true;
       },
       ready: () => true,
+      sync: () => true,
     },
   });
   return { ...made, file: () => [...fileLines] };
@@ -704,6 +705,7 @@ describe('the anchor after a write', () => {
     const file = {
       write: () => true,
       ready: () => true,
+      sync: () => true,
       anchor: () => {
         asked += 1;
       },
@@ -712,7 +714,9 @@ describe('the anchor after a write', () => {
     expect(asked).toBe(1);
     expect(() => make().sink.anchor?.()).not.toThrow();
     expect(() =>
-      make({ file: { write: () => true, ready: () => true } }).sink.anchor?.(),
+      make({
+        file: { write: () => true, ready: () => true, sync: () => true },
+      }).sink.anchor?.(),
     ).not.toThrow();
   });
 
@@ -720,6 +724,7 @@ describe('the anchor after a write', () => {
     const file = {
       write: () => true,
       ready: () => true,
+      sync: () => true,
       anchor: () => {
         throw new Error('EIO');
       },
@@ -728,8 +733,58 @@ describe('the anchor after a write', () => {
   });
 });
 
+describe('a line that must be on the disk', () => {
+  const started: AuditDraft = { ...base, writeState: 'started' };
+  const withSync = (write: boolean, sync: () => boolean) => {
+    let synced = 0;
+    const made = make({
+      file: {
+        write: () => write,
+        ready: () => true,
+        sync: () => {
+          synced += 1;
+          return sync();
+        },
+      },
+    });
+    return { ...made, synced: () => synced };
+  };
+
+  it('counts only once the file is flushed', () => {
+    const flushed = withSync(true, () => true);
+    expect(flushed.sink.record(started, firstId, { durable: true })).toBe(true);
+    expect(flushed.synced()).toBe(1);
+    expect(
+      withSync(true, () => false).sink.record(started, firstId, {
+        durable: true,
+      }),
+    ).toBe(false);
+    const throwing = withSync(true, () => {
+      throw new Error('EIO');
+    });
+    expect(throwing.sink.record(started, firstId, { durable: true })).toBe(
+      false,
+    );
+    expect(throwing.sink.failures()).toBe(0);
+  });
+
+  it('flushes nothing for a line that did not reach the file, or one not durable', () => {
+    const lost = withSync(false, () => true);
+    expect(lost.sink.record(started, firstId, { durable: true })).toBe(false);
+    expect(lost.synced()).toBe(0);
+    const plain = withSync(true, () => true);
+    expect(plain.sink.record(started, firstId)).toBe(true);
+    expect(plain.synced()).toBe(0);
+  });
+
+  it('never counts without an audit file', () => {
+    expect(make().sink.record(started, firstId, { durable: true })).toBe(false);
+  });
+});
+
 describe('the state of a write', () => {
   it.each([
+    ['started', 'ok', undefined],
     ['planned', 'ok', undefined],
     ['queued', 'ok', undefined],
     ['verified', 'ok', undefined],
@@ -2239,6 +2294,7 @@ describe('with an audit file', () => {
           return fileWrite(line);
         },
         ready,
+        sync: () => true,
       },
       writer: {
         write: (line) => {
@@ -2510,7 +2566,7 @@ describe('IDs and the other fields only for the file', () => {
           return true;
         },
       },
-      file: { write: () => false, ready: () => true },
+      file: { write: () => false, ready: () => true, sync: () => true },
       clock: { now: () => now },
       isKnownTool: (name) => name === 'ct_group_search',
       newId: () => firstId,

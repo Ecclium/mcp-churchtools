@@ -74,6 +74,7 @@ import {
 } from '@ecclium/mcp-churchtools-plugin-api';
 
 import {
+  type AuditDraft,
   type AuditSink,
   auditPlaceholders,
   createObjectRefCollector,
@@ -150,6 +151,7 @@ import {
   type RunWrites,
   type AdoptionShown,
   type AdoptionUnclear,
+  type BeforeSend,
   type SnapshotToUndo,
   type UndoSubject,
   undoSubjectOf,
@@ -1254,6 +1256,13 @@ interface Run {
    */
   transient?: boolean;
 }
+
+// The line `started` of a write without what the pipeline adds when the
+// guard calls it (ADR 0029).
+type StartedLine = Omit<
+  AuditDraft,
+  'outcome' | 'writeState' | 'objectRefs' | 'durationMs'
+>;
 
 // The ID of a routine, as the policy names it.
 const routineIdPattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -2362,7 +2371,13 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     run.detach?.();
     // The ID of the audit event names the snapshot of the write, so that
     // `ecclium undo` finds it from the line of the audit (ADR 0031).
-    const committed = await guard.commit(ctx, plan, proof, run.eventId);
+    const committed = await guard.commit(
+      ctx,
+      plan,
+      proof,
+      run.eventId,
+      beforeSendOf(run.eventId as string, callStarted(run, ctx)),
+    );
     if (!committed.ok) {
       addTarget(refs, committed.target);
       return {
@@ -2522,6 +2537,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       outcome.plan,
       runWrites,
       run.eventId,
+      beforeSendOf(run.eventId as string, callStarted(run, ctx)),
     );
     addTarget(refs, committed.target);
     if (!committed.ok) {
@@ -2640,6 +2656,54 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       for (const [domain, value] of found) refs.add(domain, value);
     }
     return refs.list();
+  };
+
+  // The line `started` of a write, written and flushed right before its one
+  // send under the event ID of the line that ends the call, so that a write
+  // whose process ends before that line still shows in the audit (ADR
+  // 0029). It holds no content: the type, the tenant, the actor, the mode,
+  // the tool or the decision, the run and the target.
+  const beforeSendOf =
+    (eventId: string, line: StartedLine): BeforeSend =>
+    (target) => {
+      const refs = createObjectRefCollector();
+      addTarget(refs, target);
+      // Only true counts, also from a sink without types.
+      return (
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-boolean-literal-compare -- see above
+        audit.record(
+          {
+            ...line,
+            outcome: 'ok',
+            writeState: 'started',
+            objectRefs: refs.list().refs,
+            durationMs: 0,
+          },
+          eventId,
+          { durable: true },
+        ) === true
+      );
+    };
+
+  // The line `started` of the write of a tool call, from its context.
+  const callStarted = (run: Run, ctx: TenantContext): StartedLine => {
+    const tag = run.forWrite?.tag;
+    return {
+      type: 'tool_call',
+      tenantId: ctx.tenantId,
+      actor: ctx.actor,
+      mode: ctx.mode,
+      // A call that commits a write found its tool in the catalog.
+      tool: (run.entry as CatalogEntry).name,
+      policyHash,
+      ...(tag === undefined
+        ? {}
+        : {
+            runId: tag.runId,
+            routineId: tag.routineId,
+            ...(tag.provider === undefined ? {} : { provider: tag.provider }),
+          }),
+    };
   };
 
   // A clock that throws must not cost the audit of the call.
@@ -3113,6 +3177,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     assignment: TenantAssignment | undefined,
     eventId: string,
     refs: ObjectRefCollector,
+    run: UndoRun | undefined,
   ): Promise<UndoEnd> => {
     // Only the command line of the operator takes a write back, never a
     // client of the model, whatever mode its mount passes (ADR 0024).
@@ -3131,7 +3196,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       logging,
       eventId,
     });
-    const end = await undoWith(ctx, undo, eventId, refs);
+    const end = await undoWith(ctx, undo, eventId, refs, run);
     return { ...end, ctx };
   };
 
@@ -3140,6 +3205,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     undo: UndoCall,
     eventId: string,
     refs: ObjectRefCollector,
+    run: UndoRun | undefined,
   ): Promise<UndoEnd> => {
     // As for every write, nothing runs while the audit file cannot take
     // its line (ADR 0028, ADR 0029).
@@ -3170,6 +3236,16 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         day: loaded.day,
       },
       overwrite: undo.overwrite,
+      beforeSend: beforeSendOf(eventId, {
+        type: 'undo',
+        tenantId: ctx.tenantId,
+        actor: ctx.actor,
+        mode: ctx.mode,
+        undoes: undo.eventId as string,
+        ...(run === undefined
+          ? {}
+          : { runId: run.runId, routineId: run.routineId }),
+      }),
     });
     switch (result.kind) {
       case 'unchanged':
@@ -3281,6 +3357,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
               assignment,
               eventId,
               refs,
+              run,
             );
     } catch {
       end = undoRefused('internal');
@@ -3520,6 +3597,14 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       page: call.page,
       snapshots: found,
       confirm: call.confirm,
+      beforeSend: beforeSendOf(eventId, {
+        type: 'adoption',
+        tenantId: ctx.tenantId,
+        actor: ctx.actor,
+        mode: ctx.mode,
+        runId: run.runId,
+        routineId: run.routineId,
+      }),
     });
     if (result.kind === 'refused') {
       return adoptRefused(result.error.code, reasonOf(result.error));
@@ -4055,6 +4140,17 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         );
         return decided.kind === 'kept';
       },
+      // The line of the approval names the operator who decided, not the
+      // actor whose write it is (ADR 0029).
+      beforeSend: beforeSendOf(eventId, {
+        type: 'approval',
+        tenantId: ctx.tenantId,
+        actor: ctx.actor,
+        mode: ctx.mode,
+        queueId,
+        decision: 'approved',
+        policyHash,
+      }),
     });
     switch (result.kind) {
       case 'refused': {

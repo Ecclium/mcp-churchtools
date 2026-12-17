@@ -111,6 +111,7 @@ const keep = async (): Promise<void> => {
       dayKeys: createFileDayKeys({ keysDir, pid: process.pid }),
     }),
     store: createFileSnapshotStore({ stateDir, pid: process.pid }),
+    clock: { now: () => Date.now() },
   });
   await keeper.save(
     { tenantId: 'default', instance: doubleOrigin } as unknown as TenantContext,
@@ -200,6 +201,8 @@ const run = async (
     readonly answer?: (double: MockedHttpTransport) => void;
     /** Whether the command runs with --runner. */
     readonly runner?: boolean;
+    /** Whether the command runs with --server. */
+    readonly server?: boolean;
   } = {},
 ): Promise<Run> => {
   const stdout: string[] = [];
@@ -242,6 +245,7 @@ const run = async (
     eventId: options.eventId ?? written,
     overwrite: options.overwrite ?? false,
     runner: options.runner === true,
+    server: options.server === true,
     output,
     writeSync: (_fd, _buffer, _offset, length) => length,
     createTransport,
@@ -395,7 +399,15 @@ describe('ecclium undo', () => {
     const unchanged = await run({ answer: answer([[5, before]]) });
     expect(unchanged.code).toBe(0);
     expect(unchanged.stdout).toEqual([undoUnchangedOf('page').text]);
+    // The undo left the folder audit, in which no line names the write: it
+    // may be one of a run whose line was lost, so only --server takes it
+    // back with the token of the server (ADR 0033).
+    const unnamed = await run({ answer: answer([[5, before]]) });
+    expect(unnamed.code).toBe(66);
+    expect(unnamed.stderr).toEqual([undoProblems.no_line.text]);
+    expect(unnamed.transports).toBe(0);
     const overwritten = await run({
+      server: true,
       overwrite: true,
       answer: answer(
         [

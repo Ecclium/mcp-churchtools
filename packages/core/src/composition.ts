@@ -93,9 +93,11 @@ export {
   createFileSnapshotStore,
   createSnapshotKeeper,
   type FileSnapshotStoreOptions,
+  firstKeptSnapshotDay,
   prepareSnapshotFolder,
   type SnapshotKeeper,
   type SnapshotPurge,
+  snapshotRetentionDays,
 } from './snapshots/index.js';
 // The locks of the routines, which the composition root of the runner
 // makes once per process and asks before each run (ADR 0034).

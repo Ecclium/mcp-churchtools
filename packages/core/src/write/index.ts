@@ -38,6 +38,7 @@ export {
   type ApprovedEntry,
   type ApproveRequest,
   type ApproveResult,
+  type BeforeSend,
   type CommitResult,
   createWriteGuard,
   type PlanQueueReason,

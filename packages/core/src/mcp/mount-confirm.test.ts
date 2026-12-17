@@ -158,7 +158,8 @@ const setup = (
   });
   const auditLines: string[] = [];
   const write = (line: string): boolean => {
-    auditLines.push(line);
+    // The line before a send has tests of its own (ADR 0029).
+    if (!line.includes('"writeState":"started"')) auditLines.push(line);
     return true;
   };
   const pipeline = createToolPipeline({
@@ -167,7 +168,12 @@ const setup = (
     catalog,
     audit: createAuditSink({
       writer: { write: () => true },
-      file: { write, ready: () => true, anchor: () => undefined },
+      file: {
+        write,
+        ready: () => true,
+        sync: () => true,
+        anchor: () => undefined,
+      },
       clock,
       isKnownTool: catalog.has,
     }),

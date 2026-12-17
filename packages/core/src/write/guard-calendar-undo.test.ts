@@ -20,6 +20,7 @@ import { defaultPolicy } from '../policy/check.js';
 import type { SnapshotState, SnapshotToSeal } from '../snapshots/seal.js';
 import { calendarSentences } from './calendar-plan.js';
 import {
+  type BeforeSend,
   createWriteGuard,
   type UndoResult,
   type WriteClient,
@@ -282,7 +283,11 @@ const keeper = (
 const undo = (
   fake: Fake,
   snapshot: Omit<SnapshotToUndo, 'day'>,
-  options: { overwrite?: boolean; snapshots?: WriteSnapshots } = {},
+  options: {
+    overwrite?: boolean;
+    snapshots?: WriteSnapshots;
+    beforeSend?: BeforeSend;
+  } = {},
 ): Promise<UndoResult> =>
   createWriteGuard({
     client: {
@@ -300,6 +305,9 @@ const undo = (
     eventId: undoId,
     snapshot: { ...snapshot, day },
     overwrite: options.overwrite ?? false,
+    ...(options.beforeSend === undefined
+      ? {}
+      : { beforeSend: options.beforeSend }),
   });
 
 // The snapshot of a change of the title from «Gottesdienst» and of the
@@ -571,6 +579,33 @@ describe('taking back the change of an appointment', () => {
     });
     expect(fake.sent).toEqual([]);
     expect(logged).toContain('snapshot_failed');
+  });
+
+  it('sends nothing when the line before the send is not on the disk', async () => {
+    const asked: unknown[] = [];
+    for (const beforeSend of [
+      (target: unknown) => {
+        asked.push(target);
+        return false;
+      },
+      () => {
+        throw new Error('EIO');
+      },
+    ]) {
+      const fake = fakeOf();
+      expect(await undo(fake, changed(), { beforeSend })).toMatchObject({
+        kind: 'committed',
+        result: {
+          ok: false,
+          state: 'failed',
+          sent: false,
+          error: { message: writeSentences.blocked },
+        },
+      });
+      expect(fake.sent).toEqual([]);
+    }
+    expect(asked).toEqual([{ kind: 'appointment', key: '8/21' }]);
+    expect(logged).toContain('write_audit_failed');
   });
 
   it('names an outcome that is not known', async () => {

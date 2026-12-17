@@ -1332,6 +1332,33 @@ describe('the flush of the writer', () => {
     expect(closed).toEqual([folderFd, fileFd]);
     expect(anchors).toHaveLength(1);
   });
+  it('flushes the open file when asked, for the line before a write', () => {
+    let lost = false;
+    const { writer, calls } = opened({
+      fstat: (fd) => {
+        if (lost && fd === fileFd) throw fsError('EIO');
+        return undefined;
+      },
+    });
+    writer.write('{"v":1}');
+    expect(writer.sync()).toBe(true);
+    expect(syncs(calls)).toEqual([`fsync ${String(fileFd)}`]);
+    // A file it gives up, or a writer closed, flushes nothing.
+    lost = true;
+    expect(writer.sync()).toBe(false);
+    writer.close();
+    expect(writer.sync()).toBe(false);
+  });
+
+  it('says so when the flush asked for fails', () => {
+    const { writer } = opened({
+      fsync: () => {
+        throw fsError('EIO');
+      },
+    });
+    writer.write('{"v":1}');
+    expect(writer.sync()).toBe(false);
+  });
 });
 
 describe('the anchors of the writer', () => {

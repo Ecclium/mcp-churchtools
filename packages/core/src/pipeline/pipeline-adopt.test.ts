@@ -164,15 +164,27 @@ const setup = (
   });
   const auditLines: string[] = [];
   const logLines: string[] = [];
-  const file = { ok: true, ready: true, anchors: 0 };
+  const file = { ok: true, started: true, ready: true, anchors: 0 };
+  const startedLines: { line: string; sentBefore: number }[] = [];
   const audit = createAuditSink({
     writer: { write: () => true },
     file: {
       write: (line: string) => {
+        // The line before a send goes apart, with the writes sent by then,
+        // so that a test can check it came first (ADR 0029).
+        if (line.includes('"writeState":"started"')) {
+          startedLines.push({
+            line,
+            sentBefore: double.calls().filter((call) => call.method !== 'GET')
+              .length,
+          });
+          return file.started;
+        }
         auditLines.push(line);
         return file.ok;
       },
       ready: () => file.ready,
+      sync: () => true,
       anchor: () => {
         file.anchors += 1;
       },
@@ -183,6 +195,7 @@ const setup = (
   const keeper = createSnapshotKeeper({
     keys: createFileKeyProvider({ dayKeys: createMemoryDayKeys() }),
     store: createMemorySnapshotStore(),
+    clock,
   });
   const pipeline = createToolPipeline({
     policy: defaultPolicy,
@@ -249,10 +262,16 @@ const setup = (
   };
   const events = () =>
     auditLines.map((line) => JSON.parse(line) as Record<string, unknown>);
+  const started = () =>
+    startedLines.map(({ line, sentBefore }) => ({
+      event: JSON.parse(line) as Record<string, unknown>,
+      sentBefore,
+    }));
   return {
     double,
     pipeline,
     keeper,
+    started,
     keep,
     reads,
     commits,
@@ -305,6 +324,20 @@ describe('the adoption of the pipeline (ADR 0032)', () => {
       eventId: done.undoId,
     });
     expect(wrote).not.toHaveProperty('tool');
+    // Only the adoption that writes has a line before its send (ADR 0029).
+    expect(run.started()).toMatchObject([
+      {
+        event: {
+          type: 'adoption',
+          runId,
+          routineId: routine,
+          writeState: 'started',
+          eventId: done.undoId,
+          objectRefs: ['wiki_category:12', `wiki_page:${guid}`],
+        },
+        sentBefore: 0,
+      },
+    ]);
     // The adoption kept the page it wrote over, so `ecclium undo` takes it
     // back.
     expect((await run.keeper.load(ctxOf, done.undoId as string)).kind).toBe(

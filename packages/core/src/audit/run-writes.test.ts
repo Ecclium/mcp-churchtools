@@ -282,6 +282,67 @@ describe('findRunWrites', () => {
     expect(found.period).toBeUndefined();
   });
 
+  it('counts a write by its line before the send only when no line ended it, also of an approval (ADR 0029)', () => {
+    // The line before the send of a write, under its ID, without an end.
+    const started = (line: string): string =>
+      JSON.stringify({
+        ...(JSON.parse(line) as Record<string, unknown>),
+        outcome: 'ok',
+        errorCode: undefined,
+        writeState: 'started',
+        durationMs: 0,
+      });
+    const unsent = (fields: Record<string, unknown>) =>
+      write({ ts: '2026-11-09T05:00:08.000Z', ...fields });
+    const ended = unsent({});
+    const open = unsent({ writeState: 'failed', outcome: 'error' });
+    const queued = write({ writeState: 'queued', confirmation: undefined });
+    const approved = decision(idIn(queued));
+    const found = findRunWrites({
+      folder: folderOf({
+        // The end of a write sorts into a file before its line started.
+        [nameOf('2026-11-09', 0)]: [ended, approved],
+        [nameOf('2026-11-09', 1)]: [
+          started(ended),
+          started(open),
+          queued,
+          started(approved),
+        ],
+      }),
+      runId,
+    });
+    expect(
+      found.written.map(({ eventId, way, writeState }) => ({
+        eventId,
+        way,
+        writeState,
+      })),
+    ).toEqual([
+      { eventId: idIn(approved), way: 'approval', writeState: 'verified' },
+      { eventId: idIn(open), way: 'run', writeState: 'started' },
+      { eventId: idIn(ended), way: 'run', writeState: 'verified' },
+    ]);
+    // Every line that names the run counts, its line before a send too.
+    expect(found.lines).toBe(4);
+
+    // An approval whose end is lost counts by its line before the send.
+    const lost = findRunWrites({
+      folder: folderOf({
+        [nameOf('2026-11-09', 1)]: [queued, started(approved)],
+      }),
+      runId,
+    });
+    expect(lost.written).toEqual([
+      {
+        eventId: idIn(approved),
+        ts: '2026-11-10T08:00:00.000Z',
+        way: 'approval',
+        writeState: 'started',
+      },
+    ]);
+    expect(lost.undecided).toEqual([]);
+  });
+
   it('passes over a failed sign-in between the lines of the run (ADR 0074)', () => {
     const failedSignIn = (): string =>
       event({
@@ -628,9 +689,11 @@ describe('findRunOfWrite', () => {
     const none = findRunOfWrite({ folder, eventId: idIn(client) });
     expect(none).toEqual({ kind: 'none' });
     expect(Object.isFrozen(none)).toBe(true);
-    // No line names the write, and every line was read.
+    // No line names the write, and every line was read: that proves no
+    // run, as the line of a write of a run may be lost.
     expect(findRunOfWrite({ folder, eventId: idOf(999_997) })).toEqual({
-      kind: 'none',
+      kind: 'unknown',
+      reason: 'no_line',
     });
   });
 
@@ -736,7 +799,7 @@ describe('findRunOfWrite', () => {
     );
     expect(
       findRunOfWrite({ folder, eventId: idIn(old), since: '2026-11-09' }),
-    ).toEqual({ kind: 'none' });
+    ).toEqual({ kind: 'unknown', reason: 'no_line' });
     expect(opened).toEqual([
       nameOf('2026-11-09', 1),
       nameOf('2026-11-09', 2),

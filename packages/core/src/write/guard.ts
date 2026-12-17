@@ -315,6 +315,18 @@ export interface WriteGuardOptions {
 }
 
 /**
+ * Records that a write is about to be sent, right before its one send
+ * (ADR 0029): the pipeline writes the line `started` of the call into the
+ * audit file and flushes it, so that a write whose process ends before the
+ * line of its end is still found. Anything but true stops the write as not
+ * sent and halts writing, as a lost line of a write does.
+ *
+ * @param target - What the write changes, for the IDs of the line.
+ * @returns Whether the line is on the disk.
+ */
+export type BeforeSend = (target: WriteTarget) => boolean;
+
+/**
  * How the core keeps snapshots (ADR 0031): the write guard seals a part of
  * the snapshot of a write and keeps it, or rejects, and the undo of the
  * pipeline loads one.
@@ -357,6 +369,11 @@ export interface UndoRequest {
   readonly snapshot: SnapshotToUndo;
   /** Whether to write also over a page someone changed since the write. */
   readonly overwrite: boolean;
+  /**
+   * Records the line before the send, from the pipeline (ADR 0029);
+   * without it the write is sent without one.
+   */
+  readonly beforeSend?: BeforeSend | undefined;
 }
 
 /**
@@ -464,6 +481,11 @@ export interface ApproveRequest {
    * rejection included, ends it without a write.
    */
   readonly decide: () => Promise<boolean>;
+  /**
+   * Records the line before the send, from the pipeline (ADR 0029);
+   * without it the write is sent without one.
+   */
+  readonly beforeSend?: BeforeSend | undefined;
 }
 
 /** How an approval ended. */
@@ -503,6 +525,11 @@ export interface AdoptRequest {
   readonly routine: string;
   /** The period of the section, such as `2026-W46`. */
   readonly period: string;
+  /**
+   * Records the line before the send, from the pipeline (ADR 0029);
+   * without it the write is sent without one.
+   */
+  readonly beforeSend?: BeforeSend | undefined;
   /**
    * The page from the entry of the routine in the policy, with the name it
    * is expected to have, as for a run.
@@ -710,6 +737,7 @@ export interface WriteGuard {
    * @param eventId - The ID of the audit event of the call, under which the
    *   snapshot of the write is kept; without it no write runs while
    *   snapshots are on.
+   * @param beforeSend - Records the line before the send.
    * @returns How the commit ended; it never rejects.
    */
   commit(
@@ -717,6 +745,7 @@ export interface WriteGuard {
     plan: unknown,
     proof: unknown,
     eventId?: string,
+    beforeSend?: BeforeSend,
   ): Promise<CommitResult>;
   /**
    * Commits a plan of a run of a routine that the policy covers, with a
@@ -727,6 +756,7 @@ export interface WriteGuard {
    * @param plan - The plan of the run.
    * @param runWrites - The counter of the writes of the run.
    * @param eventId - The ID of the audit event, for the snapshot.
+   * @param beforeSend - Records the line before the send.
    * @returns How the commit ended; it never rejects.
    */
   commitForRun(
@@ -734,6 +764,7 @@ export interface WriteGuard {
     plan: unknown,
     runWrites: RunWrites,
     eventId?: string,
+    beforeSend?: BeforeSend,
   ): Promise<CommitResult>;
   /**
    * Takes back a write from its snapshot, for the operator (ADR 0031).
@@ -1570,6 +1601,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     value: unknown,
     proof: unknown,
     eventId?: string,
+    beforeSend?: BeforeSend,
   ): Promise<CommitResult> => {
     const view = readPlan(value);
     if (
@@ -1588,7 +1620,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     }
     const stop = stopped(ctx);
     if (stop !== undefined) return denied(stop, target);
-    return commitPlan(ctx, view, proof, eventId, 'tool');
+    return commitPlan(ctx, view, proof, eventId, 'tool', beforeSend);
   };
 
   // The commit of a write of a run of a routine (ADR 0029, ADR 0032): the
@@ -1603,6 +1635,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     value: unknown,
     runWrites: RunWrites,
     eventId?: string,
+    beforeSend?: BeforeSend,
   ): Promise<CommitResult> => {
     const view = readPlan(value);
     if (
@@ -1624,7 +1657,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       ctx.log.warn('write_refused', { code: 'policy_denied' });
       return denied(refuse('policy_denied', writeSentences.notForRun), target);
     }
-    return commitPlan(ctx, view, proof, eventId, 'tool', runWrites);
+    return commitPlan(ctx, view, proof, eventId, 'tool', beforeSend, runWrites);
   };
 
   // An undo and an adoption of the operator skip the policy, which judges
@@ -1637,6 +1670,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     proof: unknown,
     eventId: string | undefined,
     by: CommitBy,
+    beforeSend: BeforeSend | undefined,
     runWrites?: RunWrites,
   ): Promise<CommitResult> => {
     // The routine of a run, whose kill switch and entries count as well.
@@ -1767,6 +1801,8 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     // sends with snapshots on can be taken back (ADR 0031).
     const undo = await saveBefore(ctx, eventId, now, derived.before);
     if (undo === 'failed') return noSnapshot(ctx, target, path);
+    const untraced = trace(ctx, beforeSend, target, path);
+    if (untraced !== undefined) return untraced;
     return derived.send(path, undo);
   };
 
@@ -1805,6 +1841,36 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       target,
       path,
     );
+
+  // The line before the send (ADR 0029): a line that is not on the disk
+  // stops the write before it is sent and halts writing, as a lost line of
+  // a write does, since the audit file takes no line now.
+  const trace = (
+    ctx: TenantContext,
+    beforeSend: BeforeSend | undefined,
+    target: WriteTarget,
+    path: ConfirmationPath,
+  ): CommitResult | undefined => {
+    if (beforeSend === undefined) return undefined;
+    let recorded: boolean;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-boolean-literal-compare -- only true counts
+      recorded = beforeSend(target) === true;
+    } catch {
+      recorded = false;
+    }
+    if (recorded) return undefined;
+    haltWrites(halt);
+    ctx.log.error('write_audit_failed');
+    return ended(
+      ctx,
+      'failed',
+      refuse('policy_denied', writeSentences.blocked),
+      false,
+      target,
+      path,
+    );
+  };
 
   // What a commit rests on, read right before the send: the hash, the time
   // of ChurchTools, the facts the policy names, what the snapshot keeps and
@@ -2266,6 +2332,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       proof,
       eventId,
       'undo',
+      request.beforeSend,
     );
     return Object.freeze({ kind: 'committed', target, result, change });
   };
@@ -2341,6 +2408,8 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       if (saved === 'failed') return committed(noSnapshot(ctx, target, path));
       undo = saved;
     }
+    const untraced = trace(ctx, request.beforeSend, target, path);
+    if (untraced !== undefined) return committed(untraced);
     const outcome = await planned.send();
     if (outcome.kind === 'deleted') {
       ctx.log.info('write_committed');
@@ -2490,6 +2559,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       proof,
       eventId,
       'adopt',
+      request.beforeSend,
     );
     return Object.freeze({ kind: 'committed', target, shown, result });
   };
@@ -2606,7 +2676,14 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     // The operator approved this plan on the command line, so the core
     // confirms it itself, on the way of the operator (proof.ts).
     const proof = issueProof(sealed, 'operator', clock.now());
-    const result = await commitPlan(ctx, view, proof, eventId, 'approve');
+    const result = await commitPlan(
+      ctx,
+      view,
+      proof,
+      eventId,
+      'approve',
+      request.beforeSend,
+    );
     return Object.freeze({ kind: 'committed', target, result, change });
   };
 

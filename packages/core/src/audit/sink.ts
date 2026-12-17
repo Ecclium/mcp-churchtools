@@ -64,6 +64,13 @@ export interface AuditFileTarget extends LineWriter {
    * after a write. A target without it gives no anchor.
    */
   anchor?(): void;
+  /**
+   * Flushes the lines written so far to the disk, for the line before a
+   * write (ADR 0029).
+   *
+   * @returns Whether the lines are on the disk.
+   */
+  sync(): boolean;
 }
 
 /** Options of `record` of {@link AuditSink}. */
@@ -75,6 +82,13 @@ export interface RecordOptions {
    * with `policy_denied` instead (ADR 0028).
    */
   readonly required?: boolean;
+  /**
+   * Whether the line must be on the disk before the call goes on, as the
+   * line `started` right before a write (ADR 0029). Only a line that
+   * reached the audit file whole and was flushed then counts as recorded;
+   * without a file none does.
+   */
+  readonly durable?: boolean;
 }
 
 /** Options of {@link createAuditSink}. */
@@ -114,10 +128,12 @@ export interface AuditSink {
    *   sink checks a given ID like one of its own and also refuses the nil
    *   UUID, the placeholder of a failed ID. When the ID is missing, the
    *   sink draws one with `newId`.
-   * @param options - Whether the result of the call needs its line.
+   * @param options - Whether the result of the call needs its line, and
+   *   whether the line must be on the disk.
    * @returns Whether the whole line reached its target, the audit file if
-   *   there is one, and the sink had nothing to report. A lost copy on the
-   *   stream of the logger changes nothing when there is a file.
+   *   there is one, and the sink had nothing to report; for a durable line
+   *   also whether the file was flushed. A lost copy on the stream of the
+   *   logger changes nothing when there is a file.
    */
   record(draft: AuditDraft, eventId?: string, options?: RecordOptions): boolean;
   /** Whether the sink writes into an audit file. */
@@ -925,6 +941,13 @@ export function createAuditSink(options: AuditSinkOptions): AuditSink {
       send(writer, toJson(copy));
     }
     if (!recorded) failures += 1;
+    if (recordOptions?.durable === true && recorded) {
+      try {
+        recorded = file?.sync() === true;
+      } catch {
+        recorded = false;
+      }
+    }
 
     if (reports.length === 0) return recorded;
     try {

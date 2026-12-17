@@ -11,7 +11,9 @@
  * run on the line of an approval.
  *
  * A write counts when it may have changed ChurchTools: `verified`, and
- * `conflict` or `failed`, which may have reached ChurchTools or not. Only
+ * `conflict` or `failed`, which may have reached ChurchTools or not, and
+ * `started` when no line ended it, as its process may have ended between
+ * the send and the line of its end. Only
  * the snapshot under its ID tells; a write that sent nothing has none,
  * because the core keeps it right before the one send. Only whole lines
  * that fit the schema of an audit event count, and the chain is not
@@ -31,6 +33,7 @@
  */
 import type { WriteState } from '@ecclium/mcp-churchtools-plugin-api';
 
+import { holdBegun } from './begun.js';
 import type { AuditFolder } from './reader.js';
 import { dayOfAuditFile } from './retention.js';
 import { runIdFromText } from './run-summary.js';
@@ -51,7 +54,10 @@ export interface AuditRunWrite {
   readonly ts: string;
   /** Whether the run wrote itself or an approval of its entry did. */
   readonly way: AuditRunWriteWay;
-  /** How the write ended: `verified`, `conflict` or `failed`. */
+  /**
+   * How the write ended: `verified`, `conflict` or `failed`, or `started`
+   * for one whose end is not in the audit.
+   */
   readonly writeState: WriteState;
 }
 
@@ -108,6 +114,7 @@ const mayHaveWritten: readonly WriteState[] = Object.freeze([
   'verified',
   'conflict',
   'failed',
+  'started',
 ]);
 
 const parse = (text: string | undefined): unknown => {
@@ -138,12 +145,15 @@ interface RangeRead {
 // Reads every whole line of the files from a day on that fits the schema,
 // in the order of the folder, and counts what it could not read. A piece
 // of a line too long for Ecclium counts as a line that could not be read:
-// it may be what is left of a write.
+// it may be what is left of a write. A line `started` comes last, and only
+// when no line ended its write (ADR 0029); `seen` takes every line at once.
 const readRange = (
   folder: AuditFolder,
   since: string | undefined,
-  visit: (event: AuditEventV1Parsed) => void,
+  each: (event: AuditEventV1Parsed) => void,
+  seen?: (event: AuditEventV1Parsed) => void,
 ): RangeRead => {
+  const { visit, finish } = holdBegun(each);
   let read = 0;
   let unread = 0;
   let moved = false;
@@ -160,6 +170,7 @@ const readRange = (
         return;
       }
       if (since !== undefined && parsed.data.ts.slice(0, 10) < since) return;
+      seen?.(parsed.data);
       visit(parsed.data);
     });
     if (outcome === 'moved') {
@@ -169,6 +180,7 @@ const readRange = (
     if (outcome === 'read') read += 1;
     else if (outcome !== 'gone') unread += 1;
   }
+  finish();
   return { read, unread, moved, skipped };
 };
 
@@ -241,14 +253,13 @@ export function findRunWrites(
   let ended: string | undefined;
   let period: string | undefined;
 
-  const { read, unread, moved, skipped } = readRange(folder, since, (event) => {
+  const take = (event: AuditEventV1Parsed): void => {
     if (event.type === 'approval') {
       noteApproval(event, approvals, decided);
       return;
     }
     if (event.runId !== runId) return;
     const { eventId, ts, writeState } = event;
-    lines += 1;
     if (begin === undefined || ts < begin) begin = ts;
     routineId ??= event.routineId;
     if (event.type === 'run') {
@@ -265,7 +276,15 @@ export function findRunWrites(
     } else if (mayHaveWritten.includes(writeState)) {
       written.push(Object.freeze({ eventId, ts, way: 'run', writeState }));
     }
-  });
+  };
+  const { read, unread, moved, skipped } = readRange(
+    folder,
+    since,
+    take,
+    (event) => {
+      if (event.runId === runId) lines += 1;
+    },
+  );
 
   const undecided: string[] = [];
   for (const queueId of inQueueOrder(queued)) {
@@ -450,18 +469,20 @@ export type AuditRunOfWrite =
   | { readonly kind: 'run'; readonly run: AuditRunRef }
   /**
    * The write belongs to no run: its own line names none, and for an
-   * approval the line that queued its entry names none either; or no line
-   * of the range names the write while every line was read.
+   * approval the line that queued its entry names none either.
    */
   | { readonly kind: 'none' }
   /**
    * The files cannot tell: the line of the write is not found while a
-   * file or a line could not be read (`incomplete`), or an approval names
-   * an entry whose queueing line is not in the range (`queued_missing`).
+   * file or a line could not be read (`incomplete`), no line of the range
+   * names the write while every line was read (`no_line`), or an approval
+   * names an entry whose queueing line is not in the range
+   * (`queued_missing`). A write without a line may be one of a run whose
+   * line was lost, so no line proves no run.
    */
   | {
       readonly kind: 'unknown';
-      readonly reason: 'incomplete' | 'queued_missing';
+      readonly reason: 'incomplete' | 'no_line' | 'queued_missing';
     };
 
 /** Options of {@link findRunOfWrite}. */
@@ -543,12 +564,15 @@ export function findRunOfWrite(
     if (outcome !== 'read' && outcome !== 'gone') complete = false;
   }
   const none: AuditRunOfWrite = Object.freeze({ kind: 'none' });
-  const unknown = (reason: 'incomplete' | 'queued_missing'): AuditRunOfWrite =>
-    Object.freeze({ kind: 'unknown', reason });
+  const unknown = (
+    reason: 'incomplete' | 'no_line' | 'queued_missing',
+  ): AuditRunOfWrite => Object.freeze({ kind: 'unknown', reason });
   const runOf = (run: AuditRunRef): AuditRunOfWrite =>
     Object.freeze({ kind: 'run', run });
   const found = own;
-  if (found === undefined) return complete ? none : unknown('incomplete');
+  if (found === undefined) {
+    return unknown(complete ? 'no_line' : 'incomplete');
+  }
   if (found.ref !== undefined) return runOf(found.ref);
   if (found.queueId === undefined) return none;
   const queued = queuedBy.get(found.queueId);

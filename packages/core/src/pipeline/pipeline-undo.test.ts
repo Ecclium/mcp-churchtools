@@ -123,15 +123,27 @@ const setup = (
   });
   const auditLines: string[] = [];
   const logLines: string[] = [];
-  const file = { ok: true, ready: true, anchors: 0 };
+  const file = { ok: true, started: true, ready: true, anchors: 0 };
+  const startedLines: { line: string; sentBefore: number }[] = [];
   const audit = createAuditSink({
     writer: { write: () => true },
     file: {
       write: (line: string) => {
+        // The line before a send goes apart, with the writes sent by then,
+        // so that a test can check it came first (ADR 0029).
+        if (line.includes('"writeState":"started"')) {
+          startedLines.push({
+            line,
+            sentBefore: double.calls().filter((call) => call.method !== 'GET')
+              .length,
+          });
+          return file.started;
+        }
         auditLines.push(line);
         return file.ok;
       },
       ready: () => file.ready,
+      sync: () => true,
       anchor: () => {
         file.anchors += 1;
       },
@@ -142,6 +154,7 @@ const setup = (
   const keeper = createSnapshotKeeper({
     keys: createFileKeyProvider({ dayKeys: createMemoryDayKeys() }),
     store: createMemorySnapshotStore(),
+    clock,
   });
   const pipeline = createToolPipeline({
     policy: defaultPolicy,
@@ -217,10 +230,16 @@ const setup = (
   };
   const events = () =>
     auditLines.map((line) => JSON.parse(line) as Record<string, unknown>);
+  const started = () =>
+    startedLines.map(({ line, sentBefore }) => ({
+      event: JSON.parse(line) as Record<string, unknown>,
+      sentBefore,
+    }));
   return {
     double,
     pipeline,
     keeper,
+    started,
     keep,
     keepCreate,
     reads,
@@ -242,6 +261,7 @@ describe('the undo of the pipeline (ADR 0031)', () => {
       events,
       auditLines,
       logLines,
+      started,
     } = setup();
     await keep();
     reads();
@@ -275,6 +295,21 @@ describe('the undo of the pipeline (ADR 0031)', () => {
       eventId: outcome.undoId,
     });
     expect(line).not.toHaveProperty('tool');
+    // The line before the send, under the ID of the undo (ADR 0029).
+    expect(started()).toMatchObject([
+      {
+        event: {
+          type: 'undo',
+          mode: 'operator',
+          outcome: 'ok',
+          writeState: 'started',
+          undoes: written,
+          eventId: outcome.undoId,
+          objectRefs: ['wiki_category:12', `wiki_page:${guid}`],
+        },
+        sentBefore: 0,
+      },
+    ]);
     // The undo kept the state it wrote over, so it can be taken back too.
     expect((await keeper.load(ctxOf, outcome.undoId as string)).kind).toBe(
       'found',
@@ -283,6 +318,47 @@ describe('the undo of the pipeline (ADR 0031)', () => {
       assertNoCanary(text, canaries, 'log');
     }
     expect(logLines.some((entry) => entry.includes('"undo_call"'))).toBe(true);
+  });
+
+  it('takes its own undo back, which writes the text of the first write again', async () => {
+    const { double, pipeline, keep, reads, events } = setup();
+    await keep();
+    // The undo: from the text of the write back to the text before it.
+    const writeBack = (from: number, text: string, to: string) => {
+      double
+        .intercept({ path: pagePath, method: 'GET' })
+        .reply(200, page(from, text), json);
+      double
+        .intercept({ path: pagePath, method: 'PATCH' })
+        .reply(200, '{}', json);
+      double
+        .intercept({ path: pagePath, method: 'GET' })
+        .reply(200, page(from + 1, to), json);
+    };
+    reads();
+    writeBack(4, after, before);
+    const undone = await pipeline.undo(
+      { eventId: written, overwrite: false },
+      request(),
+    );
+    if (undone.kind !== 'done') throw new Error('not done');
+    // The undo of the undo, from its own snapshot.
+    reads(5, before);
+    writeBack(5, before, after);
+    const redone = await pipeline.undo(
+      { eventId: undone.undoId, overwrite: false },
+      request(),
+    );
+    expect(redone).toMatchObject({ kind: 'done', version: 6 });
+    const sent = double
+      .calls()
+      .filter((call) => call.method === 'PATCH')
+      .map((call) => (JSON.parse(call.body ?? '{}') as { text?: string }).text);
+    expect(sent).toEqual([before, after]);
+    expect(events()).toMatchObject([
+      { type: 'undo', undoes: written, writeState: 'verified' },
+      { type: 'undo', undoes: undone.undoId, writeState: 'verified' },
+    ]);
   });
 
   it('shows the change and writes nothing over a page changed since', async () => {
@@ -682,7 +758,7 @@ describe('the undo of the pipeline (ADR 0031)', () => {
   it('deletes a new appointment as its write left it, and names what it took back', async () => {
     // The zone of the operator reaches the write guard, whose lines show
     // the times in it.
-    const { double, pipeline, keeper, events } = setup({
+    const { double, pipeline, keeper, events, started } = setup({
       timeZone: 'Europe/Zurich',
     });
     await keepAppointment(keeper);
@@ -715,6 +791,19 @@ describe('the undo of the pipeline (ADR 0031)', () => {
         confirmation: 'operator',
         undoes: written,
         objectRefs: ['calendar:8', 'appointment:21'],
+      },
+    ]);
+    // A delete keeps no snapshot, but its line comes before the send all
+    // the same (ADR 0029).
+    expect(started()).toMatchObject([
+      {
+        event: {
+          type: 'undo',
+          writeState: 'started',
+          undoes: written,
+          objectRefs: ['calendar:8', 'appointment:21'],
+        },
+        sentBefore: 0,
       },
     ]);
   });

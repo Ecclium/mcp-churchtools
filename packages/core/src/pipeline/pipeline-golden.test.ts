@@ -226,7 +226,7 @@ const call = async (name: string, level: RedactionLevel) => {
     catalog,
     audit: createAuditSink({
       writer: silent,
-      file: { write: () => true, ready: () => true },
+      file: { write: () => true, ready: () => true, sync: () => true },
       clock,
       isKnownTool: catalog.has,
     }),

@@ -21,8 +21,12 @@ import type {
   QueueDecisionKind,
 } from '@ecclium/mcp-churchtools-plugin-api';
 
+import { holdBegun } from './begun.js';
 import type { AuditFolder } from './reader.js';
 import { auditEventV1Schema, auditFieldSchemas, auditTypes } from './schema.js';
+
+/** A line of the audit as the schema reads it. */
+type AuditEventV1Parsed = ReturnType<typeof auditEventV1Schema.parse>;
 
 /**
  * Calls of one tool on one UTC day, or the undos or the decisions of one
@@ -105,6 +109,13 @@ export interface AuditSummary {
    * range of days (ADR 0031).
    */
   readonly queued: number;
+  /**
+   * The writes whose line `started` no line ends, in the range of days:
+   * their process may have ended between the send and the line of their
+   * end, so they may have changed ChurchTools (ADR 0029). Each counts as a
+   * call as well.
+   */
+  readonly unended: number;
   /**
    * The calls per day and tool, sorted by day, then tool, with the undos
    * and then the decisions about the queue of a day after its calls,
@@ -249,9 +260,67 @@ export function summarizeAuditFiles(
   let skipped = 0;
   let echoConfirmed = 0;
   let queued = 0;
+  let unended = 0;
   let read = 0;
   let unread = 0;
   let moved = false;
+
+  // Counts one line; a line `started` comes at the end, and only when no
+  // line ended its write (ADR 0029).
+  const count = (event: AuditEventV1Parsed): void => {
+    const day = event.ts.slice(0, 10);
+    if (event.writeState === 'started') unended += 1;
+    if (event.confirmation === 'echo' && event.writeState === 'verified') {
+      echoConfirmed += 1;
+    }
+    if (event.type === 'tool_call' && event.writeState === 'queued') {
+      queued += 1;
+    }
+    const withheld = event.withheldAfterRead === true;
+    const { decision } = event;
+    // A type, a decision and a tool name hold no space, so the key is
+    // unique per day, type, decision and tool. An undo and a decision
+    // have no tool and get rows of their own (ADR 0031).
+    const key = `${day} ${event.type} ${decision ?? ''} ${event.tool ?? ''}`;
+    let row = counts.get(key);
+    if (row === undefined) {
+      row = {
+        day,
+        type: event.type,
+        ...(decision === undefined ? {} : { decision }),
+        tool: event.tool,
+        calls: 0,
+        ok: 0,
+        error: 0,
+        denied: 0,
+        withheld: 0,
+      };
+      counts.set(key, row);
+    }
+    row.calls += 1;
+    row[event.outcome] += 1;
+    if (withheld) row.withheld += 1;
+    if (object === undefined) return;
+    if (event.objectRefs.includes(object)) {
+      hitCount += 1;
+      if (hits.length < maxKeptHits) {
+        hits.push(
+          Object.freeze({
+            ts: event.ts,
+            type: event.type,
+            ...(decision === undefined ? {} : { decision }),
+            tool: event.tool,
+            actorId: event.actor.id,
+            outcome: event.outcome,
+            withheld,
+          }),
+        );
+      }
+    } else if (event.objectRefsOmitted !== undefined) {
+      partial += 1;
+    }
+  };
+  const begun = holdBegun(count);
 
   for (const name of folder.names) {
     const outcome = folder.read(name, (line) => {
@@ -270,55 +339,7 @@ export function summarizeAuditFiles(
         return;
       }
       lines += 1;
-      if (event.confirmation === 'echo' && event.writeState === 'verified') {
-        echoConfirmed += 1;
-      }
-      if (event.type === 'tool_call' && event.writeState === 'queued') {
-        queued += 1;
-      }
-      const withheld = event.withheldAfterRead === true;
-      const { decision } = event;
-      // A type, a decision and a tool name hold no space, so the key is
-      // unique per day, type, decision and tool. An undo and a decision
-      // have no tool and get rows of their own (ADR 0031).
-      const key = `${day} ${event.type} ${decision ?? ''} ${event.tool ?? ''}`;
-      let row = counts.get(key);
-      if (row === undefined) {
-        row = {
-          day,
-          type: event.type,
-          ...(decision === undefined ? {} : { decision }),
-          tool: event.tool,
-          calls: 0,
-          ok: 0,
-          error: 0,
-          denied: 0,
-          withheld: 0,
-        };
-        counts.set(key, row);
-      }
-      row.calls += 1;
-      row[event.outcome] += 1;
-      if (withheld) row.withheld += 1;
-      if (object === undefined) return;
-      if (event.objectRefs.includes(object)) {
-        hitCount += 1;
-        if (hits.length < maxKeptHits) {
-          hits.push(
-            Object.freeze({
-              ts: event.ts,
-              type: event.type,
-              ...(decision === undefined ? {} : { decision }),
-              tool: event.tool,
-              actorId: event.actor.id,
-              outcome: event.outcome,
-              withheld,
-            }),
-          );
-        }
-      } else if (event.objectRefsOmitted !== undefined) {
-        partial += 1;
-      }
+      begun.visit(event);
     });
     if (outcome === 'moved') {
       moved = true;
@@ -327,6 +348,7 @@ export function summarizeAuditFiles(
     if (outcome === 'read') read += 1;
     else if (outcome !== 'gone') unread += 1;
   }
+  begun.finish();
 
   const rows = [...counts.values()]
     .map((row): AuditDayToolCounts => Object.freeze(row))
@@ -351,6 +373,7 @@ export function summarizeAuditFiles(
     skipped,
     echoConfirmed,
     queued,
+    unended,
     rows: Object.freeze(rows),
     hits: Object.freeze(shown),
     hitsOmitted: hitCount - shown.length,

@@ -41,7 +41,9 @@
  * command takes back only a write that its audit files tie to a run, with
  * the account of the routine, and never falls back on the own account
  * of the runner; over stdio it takes back only a write of the server and points
- * the operator to `--runner` for one of a run.
+ * the operator to `--runner` for one of a run. A write that no line of the
+ * audit files names may be one of a run whose line was lost, so it goes back
+ * only with `--server`, by which the operator says it was the server's.
  *
  * Its exit code follows sysexits, as `texts.ts` maps each case: 0 when
  * the write is taken back or nothing is left to do; 64 for a wrong call;
@@ -58,8 +60,9 @@
  * did not create it, or the clock differs; and 78 for an invalid
  * configuration or a folder that cannot be used. For a run besides: 64
  * for the write of a run without `--runner`; 66 when no line in the range
- * names the run or it wrote nothing in ChurchTools, and with `--runner`
- * for a write the audit files tie to no run; 74 when an audit file cannot
+ * names the run or it wrote nothing in ChurchTools, when no line names the
+ * write and `--server` is missing, and with `--runner` for a write the
+ * audit files tie to no run; 74 when an audit file cannot
  * be read whole and a write of a run may stand in it; 75 while a run of
  * the routine holds its lock; and 78 when the account of the routine has
  * no token Ecclium accepts.
@@ -101,6 +104,7 @@ import {
   prepareQuotaFolder,
   prepareSnapshotFolder,
   queueRetentionDays,
+  snapshotRetentionDays,
   systemClock,
 } from '@ecclium/mcp-churchtools-core/composition';
 import type {
@@ -114,7 +118,6 @@ import { folderExitCodes } from '../commands/audit-verify.js';
 import { commandCatalogOf } from '../compose/catalog.js';
 import { composeToolPipeline } from '../compose/pipeline.js';
 import { privateFileCodeOf } from '../compose/private-file-code.js';
-import { snapshotRetentionDays } from '../compose/retention.js';
 import { composeRunPipeline } from '../compose/run-pipeline.js';
 import { type ExitCode, exitCodes } from '../exit-codes.js';
 import {
@@ -172,6 +175,12 @@ export interface UndoOptions {
    * run. `runId` loads it always.
    */
   readonly runner?: boolean | undefined;
+  /**
+   * Whether `--server` was given with the ID of one write: the operator
+   * says it was a write of the server, which counts only when no line of
+   * the audit files names the write (ADR 0033).
+   */
+  readonly server?: boolean | undefined;
   /** Whether `--overwrite` was given. */
   readonly overwrite: boolean;
   readonly output: Output;
@@ -421,6 +430,12 @@ export async function undoWrite(options: UndoOptions): Promise<ExitCode> {
   // is written: its write is taken back with the account of its routine
   // (ADR 0033). Only the days whose writes can have a snapshot are read.
   const since = firstUndoDay(clock.now());
+  // The problem of each case in which the files cannot tell the run.
+  const unknownProblems = {
+    incomplete: 'audit_incomplete',
+    no_line: 'no_line',
+    queued_missing: 'queued_missing',
+  } as const;
   let target: UndoTarget;
   if (runId !== undefined) {
     const found = runTargetOf(output, stateDir, runId, since);
@@ -435,12 +450,16 @@ export async function undoWrite(options: UndoOptions): Promise<ExitCode> {
     if (opened.ok) {
       const found = findRunOfWrite({ folder: opened.folder, eventId, since });
       // A write of a run never goes back with the token of the server: when
-      // the files cannot tell, nothing is taken back (ADR 0033).
-      if (found.kind === 'unknown') {
-        return refuse(
-          output,
-          found.reason === 'incomplete' ? 'audit_incomplete' : 'queued_missing',
-        );
+      // the files cannot tell, nothing is taken back (ADR 0033). A write no
+      // line names may be one of a run whose line was lost; only the
+      // operator can say with --server that it was the server's.
+      const serverSaid =
+        found.kind === 'unknown' &&
+        found.reason === 'no_line' &&
+        options.server === true &&
+        !runner;
+      if (found.kind === 'unknown' && !serverSaid) {
+        return refuse(output, unknownProblems[found.reason]);
       }
       run = found.kind === 'run' ? found.run : undefined;
     } else if (opened.code !== 'audit_folder_missing') {

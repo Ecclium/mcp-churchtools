@@ -20,6 +20,8 @@ const ctx = {
 } as unknown as TenantContext;
 const eventId = '11111111-2222-4333-8444-555555555555';
 const day = '2026-11-03' as IsoDate;
+// The time of the tests: the day of the write, while it still opens.
+const clock = { now: () => Date.UTC(2026, 10, 5, 12) };
 const guid = '00000000-0000-4000-8000-0000000000ab';
 const state: SnapshotState = {
   kind: 'wikiPageCreate',
@@ -33,7 +35,7 @@ const setup = () => {
   const dayKeys = createMemoryDayKeys();
   const keys = createFileKeyProvider({ dayKeys });
   const store = createMemorySnapshotStore();
-  return { keys, store, keeper: createSnapshotKeeper({ keys, store }) };
+  return { keys, store, keeper: createSnapshotKeeper({ keys, store, clock }) };
 };
 
 describe('createSnapshotKeeper', () => {
@@ -125,8 +127,39 @@ describe('createSnapshotKeeper', () => {
       get: () => Promise.resolve([{ ...sealed, part: 'before' }]),
     };
     await expect(
-      createSnapshotKeeper({ keys, store: lying }).load(ctx, eventId),
+      createSnapshotKeeper({ keys, store: lying, clock }).load(ctx, eventId),
     ).rejects.toThrow('does not open');
+  });
+
+  // The day key may outlive its retention, when the deletion has not run
+  // yet: the keeper counts the days itself (ADR 0031).
+  it('says expired past the retention, also while the day key is still there', async () => {
+    const { keys, store } = setup();
+    const at = (now: number) =>
+      createSnapshotKeeper({ keys, store, clock: { now: () => now } });
+    await at(clock.now()).save(ctx, {
+      eventId,
+      part: 'before',
+      day,
+      content: state,
+    });
+    // 2026-11-03 opens through 2026-12-03 and no more from 2026-12-04 on.
+    expect((await at(Date.UTC(2026, 11, 3, 23)).load(ctx, eventId)).kind).toBe(
+      'found',
+    );
+    expect(await at(Date.UTC(2026, 11, 4, 0)).load(ctx, eventId)).toEqual({
+      kind: 'expired',
+    });
+    const broken = createSnapshotKeeper({
+      keys,
+      store,
+      clock: {
+        now: () => {
+          throw new Error('no time');
+        },
+      },
+    });
+    expect(await broken.load(ctx, eventId)).toEqual({ kind: 'expired' });
   });
 
   it('leaves out a part after whose day key is gone', async () => {
@@ -166,6 +199,7 @@ describe('createSnapshotKeeper', () => {
       await createSnapshotKeeper({
         keys: counting,
         store: failing,
+        clock,
       }).purgeBefore(day),
     ).toEqual({ records: 0, dayKeys: 2, complete: false });
   });
@@ -178,7 +212,7 @@ describe('createSnapshotKeeper', () => {
       destroyBefore: () => Promise.reject(new Error('stays')),
     };
     expect(
-      await createSnapshotKeeper({ keys: failing, store }).purgeBefore(
+      await createSnapshotKeeper({ keys: failing, store, clock }).purgeBefore(
         '2026-11-04' as IsoDate,
       ),
     ).toEqual({ records: 1, dayKeys: 0, complete: false });

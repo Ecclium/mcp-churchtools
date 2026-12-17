@@ -636,6 +636,15 @@ describe('ecclium audit show', () => {
     );
   });
 
+  it('names the writes begun whose end the audit does not show, only when there are some', () => {
+    const begun =
+      'Begonnen, ohne Ende im Audit: 2 Schreibvorgänge. Ecclium endete womöglich nach dem Senden. Prüfen Sie die Ziele in ChurchTools.';
+    expect(renderSummary(summary({ unended: 2 }), {})).toContain(begun);
+    expect(
+      renderSummary(summary(), {}).some((line) => line.startsWith('Begonnen')),
+    ).toBe(false);
+  });
+
   it('names the row and the hit of a run in the texts of the summary', () => {
     expect(renderSummary(summary(), {})).toContain(
       "  Läufe von Routinen: 1'002 Aufrufe, 1'000 ausgeführt, 1 mit Fehler, 1 abgelehnt",
@@ -735,6 +744,7 @@ const verifyReport = (
 const summary = (changes: Partial<AuditSummary> = {}): AuditSummary => ({
   echoConfirmed: 0,
   queued: 3,
+  unended: 0,
   files: 1_234,
   read: 1_230,
   unread: 4,
@@ -902,6 +912,7 @@ const rendered = (): readonly (readonly [string, readonly string[]])[] => [
     ),
   ],
   ['a summary', renderSummary(summary(), { since: '2026-10-01' })],
+  ['a summary with writes begun', renderSummary(summary({ unended: 2 }), {})],
   [
     'an empty summary in a range',
     renderSummary(summary({ rows: [], skipped: 1, unread: 1 }), {

@@ -69,6 +69,7 @@ import {
   checkRunnerTokensDir,
   checkStateDir,
   isNormalizedAbsolutePath,
+  resolvedPath,
   type StateDirFileSystem,
   stateFolders,
 } from './state-dir.js';
@@ -1536,21 +1537,37 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     const value = keysDirRead.value;
     const stateDirValue =
       stateDirRead.state === 'set' ? stateDirRead.value : undefined;
-    const checked =
+    const files = stateDirFiles as StateDirFileSystem | undefined;
+    const both =
       isNormalizedAbsolutePath(value) &&
       stateDirValue !== undefined &&
-      isNormalizedAbsolutePath(stateDirValue) &&
-      liesWithin(value, stateDirValue)
-        ? ({ ok: false, code: 'keys_dir_in_state_dir' } as const)
-        : isNormalizedAbsolutePath(value) &&
-            stateDirValue !== undefined &&
-            isNormalizedAbsolutePath(stateDirValue) &&
-            liesWithin(stateDirValue, value)
-          ? ({ ok: false, code: 'state_dir_in_keys_dir' } as const)
-          : checkKeysDir(
-              value,
-              stateDirFiles as StateDirFileSystem | undefined,
-            );
+      isNormalizedAbsolutePath(stateDirValue)
+        ? { keys: value, state: stateDirValue }
+        : undefined;
+    // As written first, without looking at the disk; then with the links
+    // resolved, as a link above one folder may lead into the other.
+    type Folders = { readonly keys: string; readonly state: string };
+    const codeOf = (paths: Folders | undefined) =>
+      paths === undefined
+        ? undefined
+        : liesWithin(paths.keys, paths.state)
+          ? ('keys_dir_in_state_dir' as const)
+          : liesWithin(paths.state, paths.keys)
+            ? ('state_dir_in_keys_dir' as const)
+            : undefined;
+    const resolved = (): Folders | undefined => {
+      if (both === undefined) return undefined;
+      const keys = resolvedPath(both.keys, files);
+      const state = resolvedPath(both.state, files);
+      return keys === undefined || state === undefined
+        ? undefined
+        : { keys, state };
+    };
+    const code = codeOf(both) ?? codeOf(resolved());
+    const checked =
+      code === undefined
+        ? checkKeysDir(value, files)
+        : ({ ok: false, code } as const);
     if (checked.ok) {
       keysDir = value;
       setting(

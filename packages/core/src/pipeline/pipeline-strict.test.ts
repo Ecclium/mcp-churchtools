@@ -278,6 +278,7 @@ const setup = (options: { readonly keys?: KeyProvider | 'none' } = {}) => {
         return true;
       },
       ready: () => true,
+      sync: () => true,
     },
     clock,
     isKnownTool: catalog.has,

@@ -120,6 +120,7 @@
     "writeState": {
       "type": "string",
       "enum": [
+        "started",
         "planned",
         "queued",
         "verified",

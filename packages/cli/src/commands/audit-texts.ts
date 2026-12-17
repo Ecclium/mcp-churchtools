@@ -329,6 +329,13 @@ const footer = (summary: AuditSummary): string[] => {
       `In die Freigabe-Warteschlange gestellt: ${count(summary.queued, 'Schreibvorgang', 'Schreibvorgänge')}. Was noch wartet, zeigt ‹ecclium queue list›.`,
     );
   }
+  // A write begun whose end the audit does not show may have changed
+  // ChurchTools, so it is named whenever there is one (ADR 0029).
+  if (summary.unended > 0) {
+    lines.push(
+      `Begonnen, ohne Ende im Audit: ${count(summary.unended, 'Schreibvorgang', 'Schreibvorgänge')}. Ecclium endete womöglich nach dem Senden. Prüfen Sie die Ziele in ChurchTools.`,
+    );
+  }
   if (summary.skipped > 0) {
     lines.push(
       `${count(summary.skipped, 'Zeile passt', 'Zeilen passen')} nicht zum Schema der Ereignisse und ${summary.skipped === 1 ? 'fehlt' : 'fehlen'} in der Auswertung.`,
@@ -457,6 +464,7 @@ const pathWords = Object.freeze({
 });
 
 const stateWords = Object.freeze({
+  started: 'begonnen, ohne Ende im Audit',
   planned: 'geplant, wartet auf Bestätigung',
   queued: 'in die Freigabe-Warteschlange gestellt',
   verified: 'geschrieben und zurückgelesen',

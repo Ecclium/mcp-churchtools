@@ -158,8 +158,13 @@ const commands: readonly Command[] = Object.freeze(
     // HTTP, with --runner of the runner and its outbound path (ADR 0080).
     { words: ['doctor'], options: ['show-values', 'http', 'runner'] },
     // With --runner the configuration of the runner, for a write of a run
-    // (ADR 0036).
-    { words: ['undo'], options: ['overwrite', 'runner'], argument: true },
+    // (ADR 0036); with --server a write of the server that no line of the
+    // audit names (ADR 0033).
+    {
+      words: ['undo'],
+      options: ['overwrite', 'runner', 'server'],
+      argument: true,
+    },
     // Without the ID of a write only with --run, for every write of a run;
     // a run always takes the configuration of the runner.
     { words: ['undo'], options: ['run', 'overwrite'] },
@@ -214,6 +219,7 @@ const options = Object.freeze({
   overwrite: Object.freeze({ type: 'boolean' }),
   confirm: Object.freeze({ type: 'string' }),
   runner: Object.freeze({ type: 'boolean' }),
+  server: Object.freeze({ type: 'boolean' }),
   http: Object.freeze({ type: 'boolean' }),
   due: Object.freeze({ type: 'boolean' }),
   preview: Object.freeze({ type: 'boolean' }),
@@ -257,6 +263,8 @@ type Call =
       readonly overwrite: boolean;
       /** Whether `--runner` was given with the ID of one write. */
       readonly runner: boolean;
+      /** Whether `--server` was given with the ID of one write. */
+      readonly server: boolean;
     }
   | {
       readonly kind: 'adopt';
@@ -394,11 +402,16 @@ const readCall = (args: readonly string[]): Call => {
     case 'undo': {
       const eventId = positionals[1];
       if (eventId !== undefined) {
+        // A write of a run or one of the server, never both.
+        if (values.runner === true && values.server === true) {
+          return { kind: 'wrong', problem: 'option' };
+        }
         return {
           kind: 'undo',
           target: { eventId },
           overwrite: values.overwrite === true,
           runner: values.runner === true,
+          server: values.server === true,
         };
       }
       // Without the ID of a write, a run must be named.
@@ -409,6 +422,7 @@ const readCall = (args: readonly string[]): Call => {
             target: { runId: values.run },
             overwrite: values.overwrite === true,
             runner: false,
+            server: false,
           };
     }
     case 'marker adopt':
@@ -640,6 +654,7 @@ export function run(
               ...call.target,
               overwrite: call.overwrite,
               runner: call.runner,
+              server: call.server,
               output: out,
               ...runOptions.undo,
             }),

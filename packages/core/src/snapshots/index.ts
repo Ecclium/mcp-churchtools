@@ -13,7 +13,9 @@ export {
 } from './file-store.js';
 export {
   createSnapshotKeeper,
+  firstKeptSnapshotDay,
   type LoadedSnapshot,
   type SnapshotKeeper,
   type SnapshotPurge,
+  snapshotRetentionDays,
 } from './keeper.js';

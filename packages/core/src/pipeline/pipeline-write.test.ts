@@ -310,15 +310,27 @@ const setup = (
   });
   const auditLines: string[] = [];
   const logLines: string[] = [];
-  const file = { ok: true, ready: true, anchors: 0 };
+  const file = { ok: true, started: true, ready: true, anchors: 0 };
+  const startedLines: { line: string; sentBefore: number }[] = [];
   const audit = createAuditSink({
     writer: { write: () => true },
     file: {
       write: (line: string) => {
+        // The line before a send goes apart, with the writes sent by then,
+        // so that a test can check it came first (ADR 0029).
+        if (line.includes('"writeState":"started"')) {
+          startedLines.push({
+            line,
+            sentBefore: double.calls().filter((call) => call.method !== 'GET')
+              .length,
+          });
+          return file.started;
+        }
         auditLines.push(line);
         return file.ok;
       },
       ready: () => file.ready,
+      sync: () => true,
       anchor: () => {
         file.anchors += 1;
       },
@@ -377,7 +389,12 @@ const setup = (
       .intercept({ path: pagePath, method: 'GET' })
       .reply(200, page(version, text), json);
   };
-  return { double, pipeline, events, logs, file, planReads };
+  const started = () =>
+    startedLines.map(({ line, sentBefore }) => ({
+      event: JSON.parse(line) as Record<string, unknown>,
+      sentBefore,
+    }));
+  return { double, pipeline, events, logs, file, planReads, started };
 };
 
 describe('a write tool in the pipeline', () => {
@@ -406,7 +423,8 @@ describe('a write tool in the pipeline', () => {
   });
 
   it('commits after a yes, reads the change back and gives the fixed result', async () => {
-    const { double, pipeline, events, file, logs, planReads } = setup();
+    const { double, pipeline, events, file, logs, planReads, started } =
+      setup();
     planReads();
     double
       .intercept({ path: pagePath, method: 'GET' })
@@ -435,6 +453,50 @@ describe('a write tool in the pipeline', () => {
     });
     expect(file.anchors).toBe(1);
     expect(logs()).toContain('write_committed');
+    // Before the send, a line of its own under the same event, without
+    // content, flushed before ChurchTools got the write (ADR 0029).
+    expect(started()).toEqual([
+      {
+        event: {
+          v: 1,
+          eventId: events()[1]?.['eventId'],
+          ts: expect.any(String) as unknown,
+          type: 'tool_call',
+          tenantId: events()[1]?.['tenantId'],
+          actor: events()[1]?.['actor'],
+          mode: 'interactive',
+          tool: 'ct_example_note_write',
+          outcome: 'ok',
+          writeState: 'started',
+          policyHash: policyHashOf(marking(defaultPolicy)),
+          objectRefs: ['wiki_category:12', `wiki_page:${guid}`],
+          durationMs: 0,
+        },
+        sentBefore: 0,
+      },
+    ]);
+  });
+
+  it('sends nothing when the line before the send does not reach the disk, and then writes no more', async () => {
+    const { double, pipeline, events, file, logs, planReads } = setup();
+    planReads();
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(3, '# Plan'), json);
+    file.started = false;
+    const outcome = await confirmed(pipeline, 'ct_example_note_write', note);
+    expect(!outcome.ok && outcome.error.message).toBe(writeSentences.blocked);
+    expect(double.calls().filter((call) => call.method !== 'GET')).toEqual([]);
+    expect(events()[1]).toMatchObject({
+      outcome: 'error',
+      writeState: 'failed',
+      sent: false,
+      errorCode: 'policy_denied',
+    });
+    expect(logs()).toContain('write_audit_failed');
+    file.started = true;
+    const next = await pipeline.call('ct_example_note_write', note, request());
+    expect(!next.ok && next.error.message).toBe(writeSentences.blocked);
   });
 
   // The clock of the test stands, so the throttle never fills up again.

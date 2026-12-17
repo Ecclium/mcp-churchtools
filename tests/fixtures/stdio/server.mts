@@ -119,6 +119,7 @@ if (opened !== undefined && !opened.ok) throw new Error(opened.code);
 const file = opened?.writer ?? {
   write: (): boolean => true,
   ready: (): boolean => true,
+  sync: (): boolean => true,
 };
 
 const catalog = createToolCatalog({

@@ -174,7 +174,7 @@ const setup = (
     // ct_example_profile names a person, so its result needs its line in
     // an audit file and counts against the read budget (ADR 0064). A file
     // in memory takes every line.
-    file: { write: () => true, ready: () => true },
+    file: { write: () => true, ready: () => true, sync: () => true },
     clock,
     isKnownTool: catalog.has,
   });

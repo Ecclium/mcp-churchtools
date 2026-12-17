@@ -179,6 +179,7 @@ const setup = (
                 return taken;
               },
               ready: () => file.ready(),
+              sync: () => true,
             },
           }),
       clock: options.sinkClock ?? clock,

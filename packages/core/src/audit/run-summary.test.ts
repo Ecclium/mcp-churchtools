@@ -380,6 +380,57 @@ describe('summarizeRun', () => {
     expect(Object.isFrozen(summary.adoptions[0])).toBe(true);
   });
 
+  it('counts a write and an undo by the line of its end, and by the line before its send only without one (ADR 0029)', () => {
+    const started = (line: string): string =>
+      JSON.stringify({
+        ...(JSON.parse(line) as Record<string, unknown>),
+        outcome: 'ok',
+        errorCode: undefined,
+        writeState: 'started',
+        durationMs: 0,
+      });
+    const ended = write();
+    const open = write();
+    const undo = event({
+      ts: '2026-11-11T08:00:00.000Z',
+      type: 'undo',
+      actor: { kind: 'operator', id: 'local-stdio' },
+      mode: 'operator',
+      tool: undefined,
+      undoes: (JSON.parse(ended) as { eventId: string }).eventId,
+      writeState: 'started',
+      durationMs: 0,
+    });
+    const summary = summarizeRun({
+      folder: folderOf({
+        [nameOf('2026-11-09', 1)]: [
+          started(ended),
+          ended,
+          started(open),
+          runEnd(),
+        ],
+        [nameOf('2026-11-11', 1)]: [undo],
+      }),
+      runId,
+    });
+    expect(summary.writeRows).toEqual([
+      {
+        tool: 'ct_wiki_page_append_section',
+        confirmation: 'policy',
+        writeState: 'started',
+        count: 1,
+      },
+      {
+        tool: 'ct_wiki_page_append_section',
+        confirmation: 'policy',
+        writeState: 'verified',
+        count: 1,
+      },
+    ]);
+    expect(summary.undos).toEqual([{ writeState: 'started', count: 1 }]);
+    expect(summary.lines).toBe(5);
+  });
+
   it('joins the decisions about the entries the run queued, and counts the undos of its writes', () => {
     const idIn = (text: string): string =>
       (JSON.parse(text) as { eventId: string }).eventId;

@@ -282,6 +282,8 @@ describe('collectWriteTargets', () => {
           write('verified'),
           write('planned', { objectRefs: ['wiki_category:13'] }),
           write('denied', { objectRefs: ['wiki_category:13'] }),
+          // The line before a send counts never, its end does.
+          write('started', { objectRefs: ['wiki_category:13'] }),
         ],
       }),
     );

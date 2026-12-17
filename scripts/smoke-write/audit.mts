@@ -9,6 +9,9 @@
  *   course expects: tool, outcome, error code, state of the write and way
  *   of the confirmation, each only where expected, so that every write
  *   attempt has exactly one line and says how it was confirmed (ADR 0029);
+ * - that each line `started`, which a write leaves right before its send,
+ *   has the line of its end under the same ID, which is the line the
+ *   comparison takes (ADR 0029);
  * - one line of the type `undo` for each run of undo that looked for its
  *   snapshot, naming the write it takes back, with the outcome its exit
  *   code says: 0 a write back or a delete confirmed by the operator, 65 a
@@ -175,14 +178,20 @@ export function checkAudit(
   banned: readonly string[],
   tools: readonly string[],
 ): AuditCheck {
-  const lines = readAuditLines(stateDir);
-  if (lines === undefined) {
+  const all = readAuditLines(stateDir);
+  if (all === undefined) {
     return { calls: false, operator: false, clean: false, differences: [] };
   }
+  const lines = all.filter((line) => line['writeState'] !== 'started');
+  const ends = new Set(lines.map((line) => line['eventId']));
+  const begunEnded = all.every(
+    (line) => line['writeState'] !== 'started' || ends.has(line['eventId']),
+  );
   const calls = lines.filter((line) => line['type'] === 'tool_call');
   const undoLines = lines.filter((line) => line['type'] === 'undo');
   const approvalLines = lines.filter((line) => line['type'] === 'approval');
   const callsFit =
+    begunEnded &&
     calls.length === expected.length &&
     calls.every((line, index) => {
       const entry = expected[index];
@@ -259,7 +268,7 @@ export function checkAudit(
   return {
     calls: callsFit,
     operator: operatorFits,
-    clean: !holdsAny(lines, banned),
+    clean: !holdsAny(all, banned),
     differences,
   };
 }

@@ -136,6 +136,7 @@ export const confirmationPaths: readonly ConfirmationPath[] = Object.freeze([
 export const writeStateOutcomes: Readonly<Record<WriteState, AuditOutcome>> =
   Object.freeze({
     __proto__: null,
+    started: 'ok',
     planned: 'ok',
     queued: 'ok',
     verified: 'ok',
