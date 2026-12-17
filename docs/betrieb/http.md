@@ -100,7 +100,7 @@ Im OAuth-Modus antwortet der Server ohne Anmeldung unter `/.well-known/oauth-pro
 
 ### Beenden
 
-SIGTERM oder Ctrl+C schliessen den Server: Er nimmt keine neue Verbindung mehr an, laufende Anfragen enden noch, höchstens zehn Sekunden lang, dann schliesst er die Audit-Datei mit dem Anker ihrer Kette. Der Befehl endet mit 143 nach SIGTERM und 130 nach SIGINT. Ein zweites Signal beendet ihn sofort. SIGHUP behandelt der Server nicht selbst, so dass ein Start mit `nohup` das Schliessen des Terminals übersteht.
+SIGTERM oder Ctrl+C schliessen den Server: Er nimmt keine neue Verbindung mehr an, laufende Anfragen enden noch, höchstens zehn Sekunden lang. Ein Schreibvorgang, der schon gesendet wird, läuft auch nach dem Ende seiner Verbindung zu Ende, damit er nachgelesen wird und seine Zeile die Audit-Datei erreicht. Darauf wartet der Server bis eine Sekunde vor der Frist von 15 Sekunden, dann schliesst er die Audit-Datei mit dem Anker ihrer Kette. Der Befehl endet mit 143 nach SIGTERM und 130 nach SIGINT. Ein zweites Signal beendet ihn sofort. SIGHUP behandelt der Server nicht selbst, so dass ein Start mit `nohup` das Schliessen des Terminals übersteht.
 
 ## Claude Code
 

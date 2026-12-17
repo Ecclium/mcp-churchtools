@@ -164,6 +164,7 @@ const writesOf = (fake: Fake): ChurchToolsWrites => {
       : Promise.reject(fake.writeFails);
   };
   return {
+    reserve: () => undefined,
     createWikiPage: unused,
     updateWikiPage: unused,
     wikiPageState: unused,

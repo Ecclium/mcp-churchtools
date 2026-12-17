@@ -223,6 +223,7 @@ const auditSinkEvents = Object.freeze([
   'audit_invalid_run_id',
   'audit_invalid_run_result',
   'audit_invalid_run_step',
+  'audit_invalid_sent',
   'audit_invalid_tenant_id',
   'audit_invalid_tool',
   'audit_invalid_ts',

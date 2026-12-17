@@ -7,6 +7,8 @@
  *
  * @packageDocumentation
  */
+import type { TenantContext } from '@ecclium/mcp-churchtools-plugin-api';
+
 import type { CalendarWrites } from './calendar-writes.js';
 import type { WikiWrites } from './wiki-writes.js';
 
@@ -15,4 +17,13 @@ import type { WikiWrites } from './wiki-writes.js';
  * guard of the core is to call them; tools reach ChurchTools through the
  * pipeline and never see the client (ADR 0024).
  */
-export type ChurchToolsWrites = WikiWrites & CalendarWrites;
+export type ChurchToolsWrites = WikiWrites &
+  CalendarWrites & {
+    /**
+     * Takes the place of the one write of a call in the throttle, before
+     * the write guard uses up its confirmation (ADR 0029).
+     *
+     * @throws {NotSentError} For another tenant and a full throttle.
+     */
+    readonly reserve: (ctx: TenantContext) => void;
+  };

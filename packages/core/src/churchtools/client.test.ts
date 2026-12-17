@@ -884,6 +884,7 @@ describe('the client', () => {
       'deleteBooking',
       'calendarFacts',
       'resourceName',
+      'reserve',
     ]);
     expect(Object.isFrozen(client.writes)).toBe(true);
   });

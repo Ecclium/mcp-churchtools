@@ -138,6 +138,7 @@ const wikiUnused = (): Promise<never> =>
 const writesOf = (fake: Fake): ChurchToolsWrites => {
   let booking: StoredBooking | undefined;
   return {
+    reserve: () => undefined,
     createWikiPage: wikiUnused,
     updateWikiPage: wikiUnused,
     wikiPageState: wikiUnused,

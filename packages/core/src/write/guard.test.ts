@@ -22,7 +22,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { canonicalOfWritten, contentSentences } from '../content/index.js';
-import { HttpTransportError } from '../http/index.js';
+import { HttpTransportError, NotSentError } from '../http/index.js';
 import { KeyMaterial } from '../keys/index.js';
 import { checkCodeOf, markingLineOf } from '../marker/index.js';
 import { checkPolicy, defaultPolicy } from '../policy/check.js';
@@ -110,6 +110,8 @@ interface Fake {
     isMarkdown: boolean;
   };
   createdText?: string;
+  // The GUID of a page the list of the category shows with the title.
+  titled?: string;
   readFails?: Error;
   readFailsAfterWrite?: Error;
   onRead?: () => void;
@@ -117,6 +119,8 @@ interface Fake {
   categoryName?: string;
   /** What the read of the name of the category fails with instead. */
   categoryNameFails?: Error;
+  /** What taking the place of the write in the throttle fails with. */
+  reserveFails?: Error;
 }
 
 const fakeOf = (): Fake => ({
@@ -161,9 +165,15 @@ const asStored = (text: string): string =>
 const clientOf = (fake: Fake): WriteClient => ({
   permissions: () => Promise.resolve(fake.permissions),
   writes: {
+    reserve: () => {
+      if (fake.reserveFails !== undefined) throw fake.reserveFails;
+    },
     wikiCategoryState: () => {
       fake.onRead?.();
-      return Promise.resolve({ serverTime: fake.time });
+      return Promise.resolve({
+        serverTime: fake.time,
+        titled: fake.titled ?? null,
+      });
     },
     wikiCategoryName: () =>
       fake.categoryNameFails === undefined
@@ -647,6 +657,68 @@ describe('planning', () => {
     expect([error.code, error.message]).toEqual([code, sentence]);
   });
 
+  // A create repeated by the model, or one under a title a person took,
+  // ends before its confirmation instead of at ChurchTools' refusal after
+  // it (ADR 0029).
+  it('ends a new page whose title the category already has before the confirmation', async () => {
+    const fake = fakeOf();
+    const { guard, request, ctx } = setup(fake);
+    const first = planOf(await guard.plan(request, create));
+    await guard.commit(ctx, first, issueProof(first, 'elicitation', now));
+    expect(fake.sent).toHaveLength(1);
+    fake.titled = fake.created?.guid;
+    const again = await guard.plan(request, create);
+    expect(again.outcome).toEqual({
+      kind: 'skipped',
+      reason: 'already_written',
+    });
+    fake.createdText = '# Anders';
+    const error = await refusalOf(guard.plan(request, create));
+    expect([error.code, error.message]).toEqual([
+      'conflict',
+      writeSentences.titleTaken,
+    ]);
+    expect(fake.sent).toHaveLength(1);
+  });
+
+  // The policy speaks first: a write it refuses learns nothing of the
+  // pages of the category (ADR 0029).
+  it('refuses a new page the policy refuses as such, also under a taken title', async () => {
+    const fake = fakeOf();
+    fake.titled = fake.page.guid;
+    const { guard, request } = setup(fake);
+    const operator = {
+      ...request,
+      ctx: contextOf(logged, { mode: 'operator' }),
+    };
+    expect((await refusalOf(guard.plan(operator, create))).code).toBe(
+      'policy_denied',
+    );
+  });
+
+  // A page with the title that came after the plan: the commit writes
+  // nothing, whether it is the same page or another (ADR 0029).
+  it('writes no new page whose title came into the category after the plan', async () => {
+    const fake = fakeOf();
+    const { guard, request, ctx } = setup(fake);
+    const first = planOf(await guard.plan(request, create));
+    await guard.commit(ctx, first, issueProof(first, 'elicitation', now));
+    for (const text of [fake.createdText, '# Anders']) {
+      fake.titled = undefined;
+      const plan = planOf(await guard.plan(request, create));
+      fake.titled = fake.created?.guid;
+      fake.createdText = text;
+      const ended = await guard.commit(
+        ctx,
+        plan,
+        issueProof(plan, 'elicitation', now),
+      );
+      expect(ended).toMatchObject({ ok: false, state: 'denied', sent: false });
+      expect(!ended.ok && ended.error.code).toBe('conflict');
+    }
+    expect(fake.sent).toHaveLength(1);
+  });
+
   it('refuses a page that is no Markdown page', async () => {
     const fake = fakeOf();
     fake.page = { ...fake.page, isMarkdown: false };
@@ -992,6 +1064,21 @@ describe('committing', () => {
     });
   });
 
+  it('knows that nothing left when its own throttle refused the send, and keeps the wait', async () => {
+    const { fake, guard, ctx, plan, proof } = await planned(update);
+    fake.updateFails = new NotSentError('rate_limited', 'Wait 3 seconds.');
+    fake.updateWrites = false;
+    expect(await guard.commit(ctx, plan, proof)).toMatchObject({
+      ok: false,
+      state: 'failed',
+      sent: false,
+      error: {
+        code: 'rate_limited',
+        message: `${writeSentences.notSent} Wait 3 seconds.`,
+      },
+    });
+  });
+
   it('reads after a failure and finds the change written', async () => {
     const { fake, guard, ctx, plan, proof } = await planned(update);
     fake.updateFails = new HttpTransportError('timeout');
@@ -1202,6 +1289,43 @@ describe('the policy (ADR 0032)', () => {
     expect(skipped.outcome).toEqual({ kind: 'skipped', reason: 'unchanged' });
     expect(skipped.queue).toBeUndefined();
     expect(fake.sent).toEqual([]);
+  });
+
+  it('stops before it counts or keeps anything when the throttle has no place for the send', async () => {
+    const saved: SnapshotToSeal[] = [];
+    const snapshots: WriteSnapshots = {
+      save: (_ctx, snapshot) => {
+        saved.push(snapshot);
+        return Promise.resolve();
+      },
+      load: () => Promise.resolve({ kind: 'missing' }),
+    };
+    const { fake, guard, ctx, request, quota } = setup(fakeOf(), dir, {
+      policy: pagePolicy,
+      snapshots,
+    });
+    const plan = planOf(await guard.plan(request, update));
+    fake.reserveFails = new NotSentError('rate_limited', 'Wait 3 seconds.');
+    const proof = issueProof(plan, 'elicitation', now);
+    expect(
+      await guard.commit(
+        ctx,
+        plan,
+        proof,
+        '11111111-2222-4333-8444-555555555555',
+      ),
+    ).toMatchObject({
+      ok: false,
+      state: 'failed',
+      sent: false,
+      error: {
+        code: 'rate_limited',
+        message: `${writeSentences.notSent} Wait 3 seconds.`,
+      },
+    });
+    expect(fake.sent).toEqual([]);
+    expect(saved).toEqual([]);
+    expect(await quota?.read(ctx, pageKey, today())).toBe(0);
   });
 
   it('counts a write when it commits, not when it plans', async () => {

@@ -679,6 +679,28 @@ describe('auditEventV1Schema', () => {
     }
   });
 
+  it('takes sent only beside a failed write (ADR 0029)', () => {
+    const failed = {
+      ...valid,
+      outcome: 'error',
+      errorCode: 'network',
+      writeState: 'failed',
+    };
+    expect(passes(auditEventV1Schema, failed)).toBe(true);
+    expect(passes(auditEventV1Schema, { ...failed, sent: true })).toBe(true);
+    expect(passes(auditEventV1Schema, { ...failed, sent: false })).toBe(true);
+    expect(passes(auditEventV1Schema, { ...failed, sent: 'yes' })).toBe(false);
+    expect(
+      passes(auditEventV1Schema, {
+        ...failed,
+        writeState: 'conflict',
+        errorCode: 'conflict',
+        sent: true,
+      }),
+    ).toBe(false);
+    expect(passes(auditEventV1Schema, { ...valid, sent: false })).toBe(false);
+  });
+
   it('bounds its lists', () => {
     const refs = (count: number) =>
       Array.from({ length: count }, (_, index) => `person:${String(index)}`);

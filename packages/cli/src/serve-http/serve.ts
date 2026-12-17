@@ -42,8 +42,9 @@
  * days back go at the start and at every look of the timer of the day, at
  * least once an hour: a look with nothing to remove costs one read and no
  * lock. SIGTERM and SIGINT close the server: no new connection, the
- * running requests end within ten seconds, then the transport and the
- * audit file close, and the command ends with 143 or 130. A second signal
+ * running requests end within ten seconds, calls still on their way end
+ * until shortly before the deadline, then the transport and the audit
+ * file close, and the command ends with 143 or 130. A second signal
  * ends the process at once. SIGHUP is left to the process, so that a
  * server under `nohup` stays.
  *
@@ -67,6 +68,7 @@ import {
   refusalReasons,
   RegistryRefusal,
   type ToolCatalog,
+  type ToolOutcome,
   toolsetOf,
 } from '@ecclium/mcp-churchtools-core';
 import {
@@ -211,6 +213,10 @@ export interface ServeHttpOptions {
  * the ten seconds the running requests get, and five more.
  */
 export const closeDeadlineMs = 15_000;
+
+// How long before that deadline the close stops waiting for calls on their
+// way, so that the audit file still closes with its anchor.
+const closeMarginMs = 1_000;
 
 // The highest count a log line takes.
 const maxCount = 1_000_000;
@@ -577,6 +583,8 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
   // running then arms no new one.
   let closing = false;
   let listener: HttpListener | undefined;
+  // The calls of the pipeline on their way, for the close.
+  const running = new Set<Promise<ToolOutcome>>();
   const closeAll = async (): Promise<void> => {
     closing = true;
     clearTimeout(dayTimer);
@@ -722,7 +730,7 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
     listener = await (parts.listen ?? listenHttp)({
       catalog,
       // Each call over HTTP counts by its result (ADR 0073).
-      pipeline: countedPipeline(composed.pipeline, metrics),
+      pipeline: countedPipeline(composed.pipeline, metrics, running),
       authenticate: (request) => signIn(request.headers.get('authorization')),
       resolver: createHttpTenantResolver(),
       // Written here as a literal, never taken from the configuration, an
@@ -841,6 +849,14 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
     host.exit(code);
   }, closeDeadlineMs).unref();
   await listener.close();
+  // A write keeps running once begun, also after its connection closed
+  // (ADR 0029): its line must reach the audit file before the file closes.
+  await Promise.race([
+    Promise.allSettled(running),
+    new Promise((resolve) => {
+      setTimeout(resolve, closeDeadlineMs - closeMarginMs).unref();
+    }),
+  ]);
   await closeAll();
   processLogger.info('http_closed', {
     count: Math.min(writer.stats().failed, maxCount),

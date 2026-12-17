@@ -254,3 +254,31 @@ export function categoriseFailure(
   if (code === 'UND_ERR_RES_EXCEEDED_MAX_SIZE') return 'too_large';
   return socketCodes.includes(code) ? broken : other;
 }
+
+/**
+ * A write that failed before the transport was called: another tenant, no
+ * place in the own throttle or a call already stopped. Nothing left the
+ * process, so the write guard reports it as not sent (ADR 0072).
+ *
+ * @example
+ * ```ts
+ * throw new NotSentError('rate_limited', 'Wait 4 seconds, then try again.');
+ * ```
+ */
+export class NotSentError extends EccliumError {}
+
+/**
+ * Tells whether a failed write certainly never left the process: it failed
+ * before the transport, or the transport refused its target before any
+ * socket (ADR 0072).
+ *
+ * @param error - What the write threw.
+ * @returns Whether nothing was sent.
+ * @example
+ * ```ts
+ * if (sentNothing(error)) report('not sent');
+ * ```
+ */
+export const sentNothing = (error: unknown): error is EccliumError =>
+  error instanceof NotSentError ||
+  (error instanceof HttpTransportError && error.category === 'refused');

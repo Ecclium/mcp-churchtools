@@ -49,6 +49,7 @@ import {
   type WriteIntent,
 } from '@ecclium/mcp-churchtools-plugin-api';
 
+import { sentNothing } from '../http/index.js';
 import {
   type AppointmentState,
   type BookingState,
@@ -58,7 +59,6 @@ import {
   type StoredAppointment,
   type StoredBooking,
 } from '../churchtools/calendar-writes.js';
-import { HttpTransportError } from '../http/index.js';
 import type { DatedCreatedSnapshot, SnapshotState } from '../snapshots/seal.js';
 import { isMidnightIn, spanTextOf, timeTextOf } from './calendar-time.js';
 import {
@@ -134,10 +134,15 @@ export type SendOutcome =
       readonly target: WriteTarget;
       readonly version: number;
     }
-  /** The transport refused it before any socket: nothing was sent. */
+  /**
+   * It failed before the transport, or the transport refused it before any
+   * socket: nothing was sent. The detail is the sentence of the failure,
+   * such as the wait of the own throttle, or empty.
+   */
   | {
       readonly kind: 'notSent';
       readonly code: ErrorCode;
+      readonly detail: string;
       readonly target: WriteTarget;
     }
   /** ChurchTools answered and refused it: nothing was written. */
@@ -204,12 +209,17 @@ const definite: readonly ErrorCode[] = Object.freeze([
 const codeOf = (error: unknown): ErrorCode =>
   isEccliumError(error) ? error.code : 'internal';
 
-// How a failed send ended: only a target the transport refused before any
-// socket proves that nothing left, only a refusal of ChurchTools that
-// nothing was written.
+// How a failed send ended: only a failure before the transport or a
+// target the transport refused before any socket proves that nothing left,
+// only a refusal of ChurchTools that nothing was written.
 const failureOf = (error: unknown, target: WriteTarget): SendOutcome => {
-  if (error instanceof HttpTransportError && error.category === 'refused') {
-    return { kind: 'notSent', code: codeOf(error), target };
+  if (sentNothing(error)) {
+    return {
+      kind: 'notSent',
+      code: codeOf(error),
+      detail: error.message,
+      target,
+    };
   }
   if (isEccliumError(error) && definite.includes(error.code)) {
     return { kind: 'refused', error, target };

@@ -25,7 +25,7 @@
  *
  * @packageDocumentation
  */
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import type { Actor } from '@ecclium/mcp-churchtools-plugin-api';
 import { z } from 'zod';
@@ -84,9 +84,11 @@ export function readConfirmationState(
 
 const encoder = new TextEncoder();
 
-// The tags of the two hashes, so that no hash of one stands for the other.
+// The tags of the hashes, so that no hash of one stands for another: the
+// summary of an echo is no input of a call (ADR 0029).
 const principalTag = 'ecclium.principal.v1';
 const argumentsTag = 'ecclium.arguments.v1';
+const summaryTag = 'ecclium.summary.v1';
 
 // HMAC-SHA256 over a tag and fields, each field its length in bytes, a
 // colon and its bytes in UTF-8, like the hash of a plan: no value can end
@@ -159,4 +161,37 @@ const canonical = (value: unknown): string => {
  */
 export function argumentsDigestOf(key: Uint8Array, input: unknown): string {
   return digestOf(key, argumentsTag, [canonical(input)]);
+}
+
+/**
+ * The hash of the summary an echo must repeat, under a tag of its own.
+ *
+ * @param key - The key of the pipeline, at least 32 random bytes.
+ * @param summary - The summary as the question showed it.
+ * @returns HMAC-SHA256 in lowercase hex.
+ * @example
+ * ```ts
+ * summaryDigestOf(key, 'Seite «Bericht» ändern');
+ * ```
+ */
+export function summaryDigestOf(key: Uint8Array, summary: string): string {
+  return digestOf(key, summaryTag, [summary]);
+}
+
+/**
+ * Whether two hashes of this module are the same, in a time that does not
+ * tell how much of them matched.
+ *
+ * @param given - The hash a state or a token brought.
+ * @param expected - The hash computed now.
+ * @returns True only for the same hash.
+ * @example
+ * ```ts
+ * sameDigest(principalDigestOf(key, 'default', actor), state.principal);
+ * ```
+ */
+export function sameDigest(given: string, expected: string): boolean {
+  const a = Buffer.from(given, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
 }

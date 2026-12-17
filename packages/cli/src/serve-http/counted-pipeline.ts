@@ -35,6 +35,8 @@ export function toolCallResultOf(outcome: ToolOutcome): ToolCallResult {
  *
  * @param pipeline - The pipeline of the server.
  * @param metrics - The counters of the process.
+ * @param running - Holds each call while it runs, so that the close of the
+ *   server can wait for a write on its way (ADR 0073).
  * @returns The same pipeline with a counting `call`, frozen.
  * @example
  * ```ts
@@ -44,6 +46,7 @@ export function toolCallResultOf(outcome: ToolOutcome): ToolCallResult {
 export function countedPipeline(
   pipeline: ToolPipeline,
   metrics: Pick<HttpMetrics, 'countToolCall'>,
+  running?: Set<Promise<ToolOutcome>>,
 ): ToolPipeline {
   return Object.freeze({
     ...pipeline,
@@ -52,7 +55,14 @@ export function countedPipeline(
       input: unknown,
       request: Parameters<ToolPipeline['call']>[2],
     ): Promise<ToolOutcome> => {
-      const outcome = await pipeline.call(name, input, request);
+      const pending = pipeline.call(name, input, request);
+      running?.add(pending);
+      let outcome: ToolOutcome;
+      try {
+        outcome = await pending;
+      } finally {
+        running?.delete(pending);
+      }
       try {
         metrics.countToolCall(toolCallResultOf(outcome));
       } catch {

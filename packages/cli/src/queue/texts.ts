@@ -390,6 +390,10 @@ const approveReasons: Readonly<
     text: 'Die Seite ist keine Markdown-Seite. Ecclium ändert nur Markdown-Seiten und hat nichts geschrieben.',
     code: exitCodes.noPermission,
   },
+  titleTaken: {
+    text: 'In der Kategorie gibt es schon eine Seite mit diesem Titel, darum hat Ecclium nichts geschrieben. Weisen Sie den Eintrag ab und planen Sie die Seite mit einem anderen Titel.',
+    code: exitCodes.dataError,
+  },
   changedBefore: {
     text: 'Das Ziel hat sich seit dem Einreihen geändert, darum hat Ecclium nichts geschrieben.',
     code: exitCodes.dataError,

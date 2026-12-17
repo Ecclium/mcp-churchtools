@@ -280,6 +280,8 @@ const setup = (
     readonly firstPlugins?: readonly Plugin[];
     /** The halt of writes of the process, shared with other pipelines. */
     readonly writeHalt?: WriteHalt;
+    /** The rate of the own throttle of the client. */
+    readonly requestsPerMinute?: number;
   } = {},
 ) => {
   const double = createChurchToolsDouble({ token });
@@ -332,7 +334,7 @@ const setup = (
     quota: createMemoryQuotaStore(),
     transport: double.transport,
     origin: doubleOrigin,
-    requestsPerMinute: 300,
+    requestsPerMinute: options.requestsPerMinute ?? 300,
     clock,
     logging: {
       writer: Object.freeze({
@@ -433,6 +435,59 @@ describe('a write tool in the pipeline', () => {
     });
     expect(file.anchors).toBe(1);
     expect(logs()).toContain('write_committed');
+  });
+
+  // The clock of the test stands, so the throttle never fills up again.
+  // At 18 requests a minute it has three places: the rights and the page
+  // of the plan, and the page read again before the write. The write
+  // finds no place, and nothing left the process (ADR 0029, ADR 0072).
+  it('reports a write its own throttle stopped as not sent, with the wait', async () => {
+    const { double, pipeline, events, logs, planReads } = setup({
+      requestsPerMinute: 18,
+    });
+    planReads();
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(3, '# Plan'), json);
+    const outcome = await confirmed(pipeline, 'ct_example_note_write', note);
+    assertOnlyReads(double);
+    expect(!outcome.ok && outcome.error.code).toBe('rate_limited');
+    expect(!outcome.ok && outcome.error.message).toBe(
+      `${writeSentences.notSent} Ecclium limits its own requests to ChurchTools. Wait 4 seconds, then try again.`,
+    );
+    expect(logs()).toContain('churchtools_throttled');
+    expect(logs()).not.toContain('write_outcome_unknown');
+    expect(events()[1]).toMatchObject({
+      outcome: 'error',
+      errorCode: 'rate_limited',
+      writeState: 'failed',
+      sent: false,
+    });
+  });
+
+  // The line of a failed write says whether its target needs a look
+  // (ADR 0029): here the answer was lost and the read after it finds the
+  // page unchanged, so the write may still land.
+  it('marks the audit line of a write whose answer was lost as possibly sent', async () => {
+    const { double, pipeline, events, logs, planReads } = setup();
+    planReads();
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(3, '# Plan'), json);
+    double
+      .intercept({ path: pagePath, method: 'PATCH' })
+      .replyWithError(new Error('socket hang up'));
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(3, '# Plan'), json);
+    const outcome = await confirmed(pipeline, 'ct_example_note_write', note);
+    expect(!outcome.ok && outcome.error.message).toBe(writeSentences.unknown);
+    expect(logs()).toContain('write_outcome_unknown');
+    expect(events()[1]).toMatchObject({
+      outcome: 'error',
+      writeState: 'failed',
+      sent: true,
+    });
   });
 
   it('keeps a snapshot under the ID of the audit event and gives that ID to undo the write', async () => {
@@ -846,6 +901,7 @@ describe('a write tool in the pipeline', () => {
     expect(events()[0]).toMatchObject({
       outcome: 'error',
       writeState: 'failed',
+      sent: false,
     });
   });
 
@@ -927,6 +983,30 @@ describe('a write tool in the pipeline', () => {
     });
     expect(!outcome.ok && outcome.error.code).toBe('network');
     assertOnlyReads(double);
+  });
+
+  // The client goes away while ChurchTools has the write: the commit still
+  // reads it back and ends verified, not as an unclear outcome (ADR 0029).
+  it('finishes a confirmed write when the client goes away during its send', async () => {
+    const controller = new AbortController();
+    const { double, pipeline, events, planReads } = setup();
+    planReads();
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(3, '# Plan'), json);
+    double.intercept({ path: pagePath, method: 'PATCH' }).reply(() => {
+      controller.abort();
+      return { statusCode: 200, data: '{}', responseOptions: json };
+    });
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(4, `# Plan\n\n${marked('Hallo\n')}`), json);
+    const outcome = await confirmed(pipeline, 'ct_example_note_write', note, {
+      signal: controller.signal,
+    });
+    expect(controller.signal.aborted).toBe(true);
+    expect(outcome.ok && outcome.data).toMatchObject({ state: 'verified' });
+    expect(events()[1]).toMatchObject({ writeState: 'verified' });
   });
 
   it('asks nothing once the client cancelled the first round', async () => {

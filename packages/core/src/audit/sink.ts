@@ -182,6 +182,7 @@ const producerKeys: readonly string[] = Object.freeze([
   'outcome',
   'confirmation',
   'writeState',
+  'sent',
   'policyHash',
   'provider',
   'pluginHashes',
@@ -563,6 +564,16 @@ function fill(
       line['writeState'] = writeState as string;
     } else {
       report('audit_invalid_write_state');
+    }
+  }
+
+  // Whether a failed write may have been sent, only beside that state.
+  const sent = own(draft, 'sent');
+  if (sent !== undefined) {
+    if (line['writeState'] === 'failed' && fits(fields.sent, sent)) {
+      line['sent'] = sent as boolean;
+    } else {
+      report('audit_invalid_sent');
     }
   }
 

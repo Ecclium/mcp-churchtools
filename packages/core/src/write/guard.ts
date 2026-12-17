@@ -124,8 +124,8 @@ import { maxWikiWriteBytes } from '../churchtools/schemas.js';
 import { isWikiTitle, storedWikiText } from '../churchtools/wiki-writes.js';
 import type { ChurchToolsWrites } from '../churchtools/writes.js';
 import { canonicalOfWritten, contactKeysOf } from '../content/index.js';
+import { sentNothing } from '../http/index.js';
 import { contactKeysInSection } from '../run/content.js';
-import { HttpTransportError } from '../http/index.js';
 import type { KeyMaterial } from '../keys/index.js';
 import {
   checkCodeOf,
@@ -229,6 +229,8 @@ export const writeSentences = Object.freeze({
     'The account of the server may not change pages in this category of the wiki.',
   notMarkdown:
     'The page is no Markdown page. This server changes only Markdown pages.',
+  titleTaken:
+    'A page with this title already exists in the category. Choose another title, or change that page instead.',
   changedBefore:
     'The page changed since it was read. Read it again and plan the change on its current version.',
   changedSincePlan:
@@ -845,6 +847,13 @@ export function replaceSection(
 
 const isBlank = (text: string): boolean => text.trim() === '';
 
+// How many pages of the list of a category a plan of a new page looks
+// through for its title, 25 entries each (ADR 0029). shortcut: a longer
+// category is not searched to its end, and ChurchTools' refusal of a
+// second title stays the guard there; search further when categories
+// grow that long.
+const titleSearchPages = 8;
+
 /** What a plan of a write of the wiki rests on, read now. */
 type Derived =
   | {
@@ -855,6 +864,12 @@ type Derived =
       /** The title and the text of the new page. */
       readonly title: string;
       readonly text: string;
+      /**
+       * A page of the category with this title: `repeat` with this text,
+       * as the same create on the same day leaves it, `taken` with
+       * another, found while planning (ADR 0029).
+       */
+      readonly existing?: 'repeat' | 'taken';
     }
   | {
       readonly kind: 'change';
@@ -1169,13 +1184,17 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
 
   // Reads what a plan of a write of the wiki rests on. The day is that of
   // the marking of a new page or a section, the run that of a section a
-  // run of a routine adds.
+  // run of a routine adds. Only a plan searches the whole list of a
+  // category for the title of a new page; a commit looks at the first
+  // page of it, which it reads anyway, so that it costs no more requests
+  // after the confirmation.
   const derive = async (
     ctx: TenantContext,
     intent: WikiIntent,
     day: IsoDate | undefined,
     restoring = false,
     run?: { readonly routine: string; readonly period: string },
+    planning = false,
   ): Promise<Derived> => {
     if (intent.kind === 'wikiPageCreate') {
       if (isBlank(intent.text)) {
@@ -1188,12 +1207,30 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       }
       const { text } = marked(ctx, intent.text, day);
       fits(text);
-      const { serverTime } = await client.writes.wikiCategoryState(
+      const { serverTime, titled } = await client.writes.wikiCategoryState(
         ctx,
         intent.categoryId,
+        intent.title,
+        planning ? titleSearchPages : 1,
       );
+      // A page with the title: the same create once more, which adds
+      // nothing, or another page, which ChurchTools would refuse only
+      // after the confirmation. A plan says so only after the policy, so
+      // that a write it refuses learns nothing of the category (ADR 0029).
+      let existing: 'repeat' | 'taken' | undefined;
+      if (typeof titled === 'string') {
+        const { page } = await client.writes.wikiPageState(
+          ctx,
+          intent.categoryId,
+          titled,
+        );
+        if (page.text === storedWikiText(text)) existing = 'repeat';
+        else if (planning) existing = 'taken';
+        else throw refuse('conflict', writeSentences.titleTaken);
+      }
       return {
         kind: 'create',
+        ...(existing === undefined ? {} : { existing }),
         contentHash: contentHashOf([intent.title, text]),
         serverTime,
         title: intent.title,
@@ -1338,7 +1375,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       run === undefined
         ? undefined
         : { routine: run.routine, period: run.period };
-    const derived = await derive(ctx, wiki, day, false, origin);
+    const derived = await derive(ctx, wiki, day, false, origin, true);
     // The policy, with the counters of the day and of the run only read
     // (ADR 0032). A plan it sends to the queue is sealed all the same
     // (ADR 0031).
@@ -1352,6 +1389,9 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         ? undefined
         : { routine: run.routine, runWrites: run.runWrites },
     );
+    if (derived.kind === 'create' && derived.existing === 'taken') {
+      throw refuse('conflict', writeSentences.titleTaken);
+    }
     // An account of a run with rights its routines do not need: the write
     // goes to the queue, the run goes on, unless the exception of the
     // policy holds today (ADR 0032).
@@ -1361,7 +1401,10 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         : rightsDriftOf(ctx, run, permissions.granted, day);
     // The same section, marked on the same day, already stands on the page
     // as Ecclium's own: a repeat, which adds nothing (ADR 0032).
-    if (derived.kind === 'change' && derived.marking === 'own') {
+    if (
+      (derived.kind === 'change' && derived.marking === 'own') ||
+      (derived.kind === 'create' && derived.existing === 'repeat')
+    ) {
       ctx.log.info('marking_repeated', {});
       return Object.freeze({
         outcome: Object.freeze({ kind: 'skipped', reason: 'already_written' }),
@@ -1661,6 +1704,21 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         target,
       );
     }
+    // The place of the one send in the own throttle, taken before the
+    // write is counted and its snapshot kept: without one it stops as not
+    // sent, with the wait (ADR 0029, ADR 0072).
+    try {
+      client.writes.reserve(ctx);
+    } catch (error) {
+      return ended(
+        ctx,
+        'failed',
+        notSentOf(asError(error)),
+        false,
+        target,
+        path,
+      );
+    }
     // Writing may have been switched off during the read.
     const stopNow = stopped(ctx, routine);
     if (stopNow !== undefined) return denied(stopNow, target, path);
@@ -1791,6 +1849,9 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       contentHash: derived.contentHash,
       serverTime: derived.serverTime,
       facts: factsOf(derived),
+      ...(derived.kind === 'create' && derived.existing === 'repeat'
+        ? { skip: 'already_written' as const }
+        : {}),
       before:
         derived.kind === 'create'
           ? {
@@ -1849,7 +1910,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         return ended(
           ctx,
           'failed',
-          refuse(outcome.code, writeSentences.notSent),
+          notSentFailure(outcome.code, outcome.detail),
           false,
           target,
           path,
@@ -1949,15 +2010,8 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         text,
       );
     } catch (error) {
-      if (notSent(error)) {
-        return ended(
-          ctx,
-          'failed',
-          refuse(asError(error).code, writeSentences.notSent),
-          false,
-          category,
-          path,
-        );
+      if (sentNothing(error)) {
+        return ended(ctx, 'failed', notSentOf(error), false, category, path);
       }
       // ChurchTools answered and refused: nothing was created.
       if (isEccliumError(error) && definite.includes(error.code)) {
@@ -2041,15 +2095,8 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         text,
       );
     } catch (error) {
-      if (notSent(error)) {
-        return ended(
-          ctx,
-          'failed',
-          refuse(asError(error).code, writeSentences.notSent),
-          false,
-          target,
-          path,
-        );
+      if (sentNothing(error)) {
+        return ended(ctx, 'failed', notSentOf(error), false, target, path);
       }
       failure = error;
     }
@@ -2635,10 +2682,19 @@ const definite: readonly ErrorCode[] = Object.freeze([
   'validation',
 ]);
 
-// Only a target the transport refused before any socket proves that the
-// write never left (ADR 0072).
-const notSent = (error: unknown): boolean =>
-  error instanceof HttpTransportError && error.category === 'refused';
+// A write that never left: the fixed sentence, and after it the sentence
+// of the failure where it has one, such as the wait of the own throttle
+// (ADR 0072).
+const notSentFailure = (code: ErrorCode, detail: string): EccliumError =>
+  refuse(
+    code,
+    detail === ''
+      ? writeSentences.notSent
+      : `${writeSentences.notSent} ${detail}`,
+  );
+
+const notSentOf = (error: EccliumError): EccliumError =>
+  notSentFailure(error.code, error.message);
 
 const asError = (error: unknown): EccliumError =>
   isEccliumError(error) ? error : new EccliumError('internal');

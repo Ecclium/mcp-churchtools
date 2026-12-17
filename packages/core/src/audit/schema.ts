@@ -238,6 +238,7 @@ export const auditFieldSchemas = Object.freeze({
   outcome: z.enum(auditOutcomes),
   confirmation: z.enum(confirmationPaths),
   writeState: z.enum(writeStates),
+  sent: z.boolean(),
   hash: text(64, sha256Pattern),
   vendor: text(32, vendorPattern),
   model: text(64, modelPattern),
@@ -306,6 +307,7 @@ export const auditEventV1Schema = z
     outcome: fields.outcome,
     confirmation: fields.confirmation.optional(),
     writeState: fields.writeState.optional(),
+    sent: fields.sent.optional(),
     policyHash: fields.hash.optional(),
     provider: z
       .strictObject({
@@ -412,6 +414,7 @@ export const auditEventV1Schema = z
         'routineId',
         'confirmation',
         'writeState',
+        'sent',
         'policyHash',
         'provider',
         'contentViolations',
@@ -475,6 +478,14 @@ export const auditEventV1Schema = z
       !Object.hasOwn(event, 'objectRefsOmitted') ||
       event.objectRefsOmitted === undefined ||
       event.objectRefs.length === auditLimits.objectRefs,
+  )
+  // Whether a write may have been sent, only on a line of a failed one,
+  // which alone does not say it (ADR 0029).
+  .refine(
+    (event) =>
+      !Object.hasOwn(event, 'sent') ||
+      event.sent === undefined ||
+      event.writeState === 'failed',
   )
   // The state of a write goes with its outcome (ADR 0029).
   .refine(
