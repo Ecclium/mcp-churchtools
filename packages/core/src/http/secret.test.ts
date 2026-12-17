@@ -325,6 +325,8 @@ describe('revealSecret', () => {
     }
     expect(Object.keys(http)).toEqual([
       'HttpTransportError',
+      'NotSentError',
+      'sentNothing',
       'isOAuthPath',
       'maxEndpointPathLength',
       'maxOAuthIssuerPathLength',

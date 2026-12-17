@@ -151,11 +151,10 @@ export interface WikiWrites {
   /**
    * Reads the list of pages of a category with the time of ChurchTools,
    * for the read right before creating a page, which has no page of its
-   * own to read yet, and looks in its first pages for a page with the
-   * same title, so that a repeated create ends before its confirmation
-   * (ADR 0029).
+   * own to read yet, and looks in its first pages, at most `pages`, for a
+   * page with the same title, so that a repeated create ends before its
+   * confirmation (ADR 0029).
    *
-   * @param pages - How many pages of the list to look through at most.
    * @throws {EccliumError} As the read of the pages of a category.
    */
   wikiCategoryState(
