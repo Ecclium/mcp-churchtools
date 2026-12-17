@@ -1157,6 +1157,27 @@ describe('rights of the account of a run', () => {
     expect(patches()).toBe(0);
   });
 
+  it('says in the summary of a queued replacement that it replaces the section of the period', async () => {
+    const { pipeline, fake, keeper, events } = setup();
+    expect(await pipeline.writeForRun(writeRequest())).toEqual(verified(4));
+    fake.rights = { churchwiki: { 'edit category': [12], view: true } };
+    expect(
+      await pipeline.writeForRun(
+        writeRequest({ section: '## Woche 46\n\nSigrist fehlt am Sonntag.' }),
+      ),
+    ).toMatchObject({ ok: true, state: 'queued' });
+    expect(
+      await keeper.load(ctxOf, events()[1]?.['eventId'] as string),
+    ).toMatchObject({
+      kind: 'found',
+      content: {
+        summary: expect.stringContaining(
+          'den Abschnitt der Periode ersetzen:',
+        ) as unknown,
+      },
+    });
+  });
+
   it('queues a write when the account has a right no tool of its routines needs', async () => {
     const { pipeline, fake, patches } = setup();
     fake.rights = { churchwiki: { 'edit category': [12], view: true } };

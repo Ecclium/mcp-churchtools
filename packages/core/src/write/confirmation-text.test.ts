@@ -87,6 +87,19 @@ describe('the text of a confirmation', () => {
     expect(Object.isFrozen(text.diff)).toBe(true);
   });
 
+  it('says that a section of a run replaces its own, with both numbers', () => {
+    const text = confirmationTextOf(
+      preview({
+        before: '# Plan\n\nalt\n',
+        after: '# Plan\n\nneu\nmehr\n',
+        replaces: true,
+      }),
+    );
+    expect(text.summary).toBe(
+      'Auf der Seite «Plan» in der Kategorie 12 den Abschnitt der Periode ersetzen: 2 Zeilen neu, 1 Zeile weg.',
+    );
+  });
+
   it('says what a change does, with the lines it adds and removes', () => {
     const text = confirmationTextOf(
       preview({

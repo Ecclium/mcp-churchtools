@@ -65,6 +65,11 @@ export interface ConfirmationPreview {
   readonly before: string;
   /** The text of the page after the write. */
   readonly after: string;
+  /**
+   * Present when a section of a run takes the place of its own section of
+   * the period rather than being appended (ADR 0032).
+   */
+  readonly replaces?: true;
 }
 
 /** The text of a confirmation. */
@@ -262,7 +267,10 @@ export function confirmationTextOf(
       summary = `Die Seite «${title}» in der Kategorie ${category} ändern: ${lines(added)} neu, ${lines(removed)} weg.`;
       break;
     case 'wikiSectionAppend':
-      summary = `An die Seite «${title}» in der Kategorie ${category} einen Abschnitt mit ${lines(added)} anhängen.`;
+      summary =
+        preview.replaces === true
+          ? `Auf der Seite «${title}» in der Kategorie ${category} den Abschnitt der Periode ersetzen: ${lines(added)} neu, ${lines(removed)} weg.`
+          : `An die Seite «${title}» in der Kategorie ${category} einen Abschnitt mit ${lines(added)} anhängen.`;
       break;
   }
   const shown = Object.freeze(renderDiff(diff).map(shownLine));
