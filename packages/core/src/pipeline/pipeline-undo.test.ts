@@ -142,6 +142,7 @@ const setup = (
   const keeper = createSnapshotKeeper({
     keys: createFileKeyProvider({ dayKeys: createMemoryDayKeys() }),
     store: createMemorySnapshotStore(),
+    clock,
   });
   const pipeline = createToolPipeline({
     policy: defaultPolicy,

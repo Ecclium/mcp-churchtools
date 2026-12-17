@@ -101,6 +101,7 @@ import {
   prepareQuotaFolder,
   prepareSnapshotFolder,
   queueRetentionDays,
+  snapshotRetentionDays,
   systemClock,
 } from '@ecclium/mcp-churchtools-core/composition';
 import type {
@@ -114,7 +115,6 @@ import { folderExitCodes } from '../commands/audit-verify.js';
 import { commandCatalogOf } from '../compose/catalog.js';
 import { composeToolPipeline } from '../compose/pipeline.js';
 import { privateFileCodeOf } from '../compose/private-file-code.js';
-import { snapshotRetentionDays } from '../compose/retention.js';
 import { composeRunPipeline } from '../compose/run-pipeline.js';
 import { type ExitCode, exitCodes } from '../exit-codes.js';
 import {

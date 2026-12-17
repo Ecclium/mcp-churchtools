@@ -111,6 +111,7 @@ const keep = async (): Promise<void> => {
       dayKeys: createFileDayKeys({ keysDir, pid: process.pid }),
     }),
     store: createFileSnapshotStore({ stateDir, pid: process.pid }),
+    clock: { now: () => Date.now() },
   });
   await keeper.save(
     { tenantId: 'default', instance: doubleOrigin } as unknown as TenantContext,

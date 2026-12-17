@@ -211,6 +211,7 @@ export function composeToolPipeline(options: ComposeOptions): ComposedPipeline {
               stateDir: config.stateDir,
               pid: process.pid,
             }),
+            clock,
           })
         : undefined;
     const writeSnapshots = keepsSnapshots(config) ? snapshots : undefined;

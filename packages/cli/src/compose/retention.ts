@@ -21,15 +21,15 @@ import {
   createSnapshotKeeper,
   type DayKeys,
   firstKeptQueueDay,
+  firstKeptSnapshotDay,
   type QueueKeeper,
   type SnapshotKeeper,
   type SnapshotPurge,
 } from '@ecclium/mcp-churchtools-core/composition';
-import {
-  type Clock,
-  type IsoDate,
-  isIsoDate,
-  type Logger,
+import type {
+  Clock,
+  IsoDate,
+  Logger,
 } from '@ecclium/mcp-churchtools-plugin-api';
 
 // Fixed events of the deletion. They carry a count only, never a path or
@@ -44,39 +44,6 @@ const queueKeptEvent = 'queue_not_purged';
 
 // The highest count a log line takes.
 const maxCount = 1_000_000;
-
-const dayMs = 86_400_000;
-
-/**
- * How many days after its own a snapshot stays readable: the day key of
- * the snapshots of a day is destroyed once 30 more days are over, so a
- * snapshot of a day D opens through D+30 and in no copy from D+31 on
- * (ADR 0031).
- */
-export const snapshotRetentionDays = 30;
-
-/**
- * The first UTC day whose day keys of snapshots stay at a time: the day of
- * the time less {@link snapshotRetentionDays}. Every day key of an earlier
- * day is past its retention.
- *
- * @param now - Milliseconds since the Unix epoch, from the clock.
- * @returns The day, or undefined when the time gives no day from 1970 to
- *   9999.
- * @example
- * ```ts
- * firstKeptSnapshotDay(Date.UTC(2026, 10, 3, 12)); // '2026-10-04'
- * ```
- */
-export const firstKeptSnapshotDay = (now: number): IsoDate | undefined => {
-  if (!Number.isFinite(now)) return undefined;
-  // A day in UTC has no change of the clock, so 30 times its length back
-  // is the same time of the day 30 days before.
-  const cut = new Date(now - snapshotRetentionDays * dayMs);
-  if (Number.isNaN(cut.getTime())) return undefined;
-  const day = cut.toISOString().slice(0, 10);
-  return isIsoDate(day) ? day : undefined;
-};
 
 /** The keepers whose files go past their retention. */
 export interface RetentionKeepers {
@@ -124,6 +91,7 @@ export function composeRetentionKeepers(
     snapshots: createSnapshotKeeper({
       keys,
       store: createFileSnapshotStore({ stateDir, pid: process.pid }),
+      clock,
     }),
     queue: createQueueKeeper({
       keys,
