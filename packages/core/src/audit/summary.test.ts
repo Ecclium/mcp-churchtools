@@ -158,6 +158,47 @@ describe('summarizeAuditFiles', () => {
     expect(summary.lines).toBe(4);
   });
 
+  it('counts a write once by the line of its end, and the line before its send only without one (ADR 0029)', () => {
+    const write = (eventId: string, fields: Record<string, unknown>) =>
+      event({
+        eventId,
+        tool: 'ct_wiki_page_append_section',
+        confirmation: 'elicitation',
+        policyHash: 'a'.repeat(64),
+        ...fields,
+      });
+    const ended = '00000000-0000-4000-8000-0000000000e1';
+    const endedFirst = '00000000-0000-4000-8000-0000000000e2';
+    const open = '00000000-0000-4000-8000-0000000000e3';
+    const started = { writeState: 'started', durationMs: 0 };
+    const summary = summarizeAuditFiles({
+      folder: folderOf({
+        // The end of one write sorts into a file before its line `started`.
+        [nameOf(1)]: [write(endedFirst, { writeState: 'verified' })],
+        [nameOf(2)]: [
+          write(ended, started),
+          write(ended, { writeState: 'verified' }),
+          write(endedFirst, started),
+          write(open, started),
+        ],
+      }),
+    });
+    expect(summary.lines).toBe(5);
+    expect(summary.unended).toBe(1);
+    expect(summary.rows).toEqual([
+      {
+        day: '2026-10-30',
+        type: 'tool_call',
+        tool: 'ct_wiki_page_append_section',
+        calls: 3,
+        ok: 3,
+        error: 0,
+        denied: 0,
+        withheld: 0,
+      },
+    ]);
+  });
+
   it('counts the calls per UTC day and tool, by outcome', () => {
     const summary = summarizeAuditFiles({
       folder: folderOf({

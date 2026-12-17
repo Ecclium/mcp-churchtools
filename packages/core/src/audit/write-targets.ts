@@ -65,7 +65,8 @@ export interface WriteTargets {
 
 // The states of a call that count for the limit. A refused and a skipped
 // call wrote nothing and say nothing about how often a tool writes; a
-// planned one asked the person, whose answer is counted on its own line.
+// planned one asked the person, whose answer is counted on its own line. A
+// line `started` comes before the line of the end of the same write.
 const countingStates: readonly WriteState[] = Object.freeze([
   'queued',
   'verified',

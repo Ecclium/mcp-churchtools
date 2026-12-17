@@ -29,9 +29,13 @@ import type {
   WriteState,
 } from '@ecclium/mcp-churchtools-plugin-api';
 
+import { holdBegun } from './begun.js';
 import type { AuditFolder } from './reader.js';
 import { auditEventV1Schema, auditFieldSchemas } from './schema.js';
 import { isUtcDay } from './summary.js';
+
+/** A line of the audit as the schema reads it. */
+type AuditEventV1Parsed = ReturnType<typeof auditEventV1Schema.parse>;
 
 /** The reads of one tool in a run, by outcome. */
 export interface AuditRunReads {
@@ -245,6 +249,89 @@ export function summarizeRun(options: AuditRunSummaryOptions): AuditRunSummary {
   const undos = new Map<WriteState, number>();
   const adoptions = new Map<WriteState, number>();
 
+  // Takes one line; a line `started` comes at the end, and only when no
+  // line ended its write, as a write whose end is not in the audit (ADR
+  // 0029).
+  const take = (event: AuditEventV1Parsed): void => {
+    // The schema gives every line of the type approval its entry and its
+    // decision; the entry is joined with the run below.
+    if (event.type === 'approval') {
+      const queueId = event.queueId as string;
+      const decided = decisionsOf.get(queueId) ?? [];
+      decided.push({
+        decision: event.decision as QueueDecisionKind,
+        ...(event.writeState === undefined
+          ? {}
+          : { writeState: event.writeState }),
+      });
+      decisionsOf.set(queueId, decided);
+      return;
+    }
+    if (event.runId !== runId) return;
+    if (begin === undefined || event.ts < begin) begin = event.ts;
+    routineId ??= event.routineId;
+    // The pipeline gives every line of an undo the state it ended in.
+    if (event.type === 'undo' || event.type === 'adoption') {
+      const counts = event.type === 'undo' ? undos : adoptions;
+      if (event.writeState !== undefined) {
+        counts.set(event.writeState, (counts.get(event.writeState) ?? 0) + 1);
+      }
+      return;
+    }
+    // The schema gives every line of the type run a result.
+    if (event.type === 'run' && event.runResult !== undefined) {
+      // The last end counts, should a run have two.
+      if (end !== undefined && end.ts > event.ts) return;
+      end = Object.freeze({
+        ts: event.ts,
+        result: event.runResult,
+        outcome: event.outcome,
+        ...(event.runStep === undefined ? {} : { step: event.runStep }),
+        ...(event.errorCode === undefined
+          ? {}
+          : { errorCode: event.errorCode }),
+        ...(event.contentViolations === undefined
+          ? {}
+          : {
+              contentViolations: Object.freeze([...event.contentViolations]),
+            }),
+        ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
+        ...(event.period === undefined ? {} : { period: event.period }),
+        ...(event.egressOff === true ? { egressOff: true as const } : {}),
+        durationMs: event.durationMs,
+      });
+      return;
+    }
+    if (event.type !== 'tool_call' || event.tool === undefined) return;
+    const { tool, writeState, confirmation } = event;
+    if (writeState === undefined) {
+      let row = reads.get(tool);
+      if (row === undefined) {
+        row = { tool, calls: 0, ok: 0, error: 0, denied: 0, withheld: 0 };
+        reads.set(tool, row);
+      }
+      row.calls += 1;
+      row[event.outcome] += 1;
+      if (event.withheldAfterRead === true) row.withheld += 1;
+      return;
+    }
+    // A tool name, a way and a state hold no space, so the key is unique.
+    const key = `${tool} ${confirmation ?? ''} ${writeState}`;
+    let row = writes.get(key);
+    if (row === undefined) {
+      row = {
+        tool,
+        ...(confirmation === undefined ? {} : { confirmation }),
+        writeState,
+        count: 0,
+      };
+      writes.set(key, row);
+    }
+    row.count += 1;
+    if (writeState === 'queued') queued.add(event.eventId);
+  };
+  const begun = holdBegun(take);
+
   for (const name of folder.names) {
     const outcome = folder.read(name, (line) => {
       if (line.piece) return;
@@ -261,83 +348,8 @@ export function summarizeRun(options: AuditRunSummaryOptions): AuditRunSummary {
       ) {
         return;
       }
-      // The schema gives every line of the type approval its entry and its
-      // decision; the entry is joined with the run below.
-      if (event.type === 'approval') {
-        const queueId = event.queueId as string;
-        const decided = decisionsOf.get(queueId) ?? [];
-        decided.push({
-          decision: event.decision as QueueDecisionKind,
-          ...(event.writeState === undefined
-            ? {}
-            : { writeState: event.writeState }),
-        });
-        decisionsOf.set(queueId, decided);
-        return;
-      }
-      if (event.runId !== runId) return;
-      lines += 1;
-      if (begin === undefined || event.ts < begin) begin = event.ts;
-      routineId ??= event.routineId;
-      // The pipeline gives every line of an undo the state it ended in.
-      if (event.type === 'undo' || event.type === 'adoption') {
-        const counts = event.type === 'undo' ? undos : adoptions;
-        if (event.writeState !== undefined) {
-          counts.set(event.writeState, (counts.get(event.writeState) ?? 0) + 1);
-        }
-        return;
-      }
-      // The schema gives every line of the type run a result.
-      if (event.type === 'run' && event.runResult !== undefined) {
-        // The last end counts, should a run have two.
-        if (end !== undefined && end.ts > event.ts) return;
-        end = Object.freeze({
-          ts: event.ts,
-          result: event.runResult,
-          outcome: event.outcome,
-          ...(event.runStep === undefined ? {} : { step: event.runStep }),
-          ...(event.errorCode === undefined
-            ? {}
-            : { errorCode: event.errorCode }),
-          ...(event.contentViolations === undefined
-            ? {}
-            : {
-                contentViolations: Object.freeze([...event.contentViolations]),
-              }),
-          ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
-          ...(event.period === undefined ? {} : { period: event.period }),
-          ...(event.egressOff === true ? { egressOff: true as const } : {}),
-          durationMs: event.durationMs,
-        });
-        return;
-      }
-      if (event.type !== 'tool_call' || event.tool === undefined) return;
-      const { tool, writeState, confirmation } = event;
-      if (writeState === undefined) {
-        let row = reads.get(tool);
-        if (row === undefined) {
-          row = { tool, calls: 0, ok: 0, error: 0, denied: 0, withheld: 0 };
-          reads.set(tool, row);
-        }
-        row.calls += 1;
-        row[event.outcome] += 1;
-        if (event.withheldAfterRead === true) row.withheld += 1;
-        return;
-      }
-      // A tool name, a way and a state hold no space, so the key is unique.
-      const key = `${tool} ${confirmation ?? ''} ${writeState}`;
-      let row = writes.get(key);
-      if (row === undefined) {
-        row = {
-          tool,
-          ...(confirmation === undefined ? {} : { confirmation }),
-          writeState,
-          count: 0,
-        };
-        writes.set(key, row);
-      }
-      row.count += 1;
-      if (writeState === 'queued') queued.add(event.eventId);
+      if (event.runId === runId) lines += 1;
+      begun.visit(event);
     });
     if (outcome === 'moved') {
       moved = true;
@@ -346,6 +358,7 @@ export function summarizeRun(options: AuditRunSummaryOptions): AuditRunSummary {
     if (outcome === 'read') read += 1;
     else if (outcome !== 'gone') unread += 1;
   }
+  begun.finish();
 
   // A decision and a state hold no space, so the key is unique.
   const decisions = new Map<string, AuditRunDecisions>();
