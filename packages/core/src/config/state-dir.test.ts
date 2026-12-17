@@ -27,6 +27,7 @@ import {
   maxRunnerTokensDirLength,
   maxStateDirLength,
   quotaDirName,
+  resolvedPath,
   runnerTokensDirCodes,
   type StateDirCode,
   stateDirCodes,
@@ -291,6 +292,45 @@ describe('checkStateDir with file functions', () => {
     );
     expect(JSON.stringify(result)).not.toContain('path');
     expect(JSON.stringify(result)).not.toContain('lstat');
+  });
+});
+
+describe('resolvedPath', () => {
+  const base = mkdtempSync(join(tmpdir(), 'ecclium-resolved-'));
+  afterAll(() => {
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  it('resolves the links of the part that exists and keeps the rest as written', () => {
+    const real = resolvedPath(base) as string;
+    mkdirSync(join(base, 'state'));
+    symlinkSync(join(base, 'state'), join(base, 'link'));
+    expect(resolvedPath(join(base, 'link'))).toBe(join(real, 'state'));
+    expect(resolvedPath(join(base, 'link', 'keys', 'a'))).toBe(
+      join(real, 'state', 'keys', 'a'),
+    );
+    expect(resolvedPath('/')).toBe('/');
+  });
+
+  it('gives nothing without a way to resolve', () => {
+    const files = { realpathSync: undefined } as unknown as StateDirFileSystem;
+    expect(resolvedPath('/srv/keys', files)).toBeUndefined();
+    const failing = {
+      realpathSync: () => {
+        throw new Error('EACCES');
+      },
+    } as unknown as StateDirFileSystem;
+    expect(resolvedPath('/srv/keys', failing)).toBeUndefined();
+  });
+
+  it('keeps the names below the root', () => {
+    const root = {
+      realpathSync: (path: string) => {
+        if (path !== '/') throw new Error('ENOENT');
+        return '/';
+      },
+    } as unknown as StateDirFileSystem;
+    expect(resolvedPath('/srv/keys', root)).toBe('/srv/keys');
   });
 });
 

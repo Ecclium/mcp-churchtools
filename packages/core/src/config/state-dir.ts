@@ -13,8 +13,8 @@
  *
  * @packageDocumentation
  */
-import { constants, lstatSync } from 'node:fs';
-import { isAbsolute, normalize } from 'node:path';
+import { constants, lstatSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, normalize } from 'node:path';
 import { isProxy } from 'node:util/types';
 
 // Only the type: a test runs this file from source, where an import of a
@@ -146,6 +146,11 @@ export interface StateDirStats {
  */
 export interface StateDirFileSystem {
   readonly lstatSync: (path: string) => StateDirStats;
+  /**
+   * The path with every link resolved, for {@link resolvedPath}. A test
+   * that leaves it out compares the folders as written only.
+   */
+  readonly realpathSync?: (path: string) => string;
   /** The ID of the user, or undefined on a platform without one. */
   readonly getuid: () => number | undefined;
   /**
@@ -202,6 +207,7 @@ const encoder = new TextEncoder();
 
 const nodeFileSystem: StateDirFileSystem = Object.freeze({
   lstatSync,
+  realpathSync: (path: string) => realpathSync(path),
   getuid: () => process.getuid?.(),
   constants,
 });
@@ -547,6 +553,42 @@ export function checkKillSwitchDir(
     return 'ready';
   } catch (error) {
     return errorCode(error) === 'ENOENT' ? 'ready' : 'missing';
+  }
+}
+
+/**
+ * Resolves the links in a normalised absolute path, as far as it exists:
+ * the nearest folder that exists is resolved, and the names below it stay
+ * as written. The loader compares the folders of keys and of state so as
+ * well, because a link above one of them may lead into the other while
+ * their texts differ (ADR 0031).
+ *
+ * @param path - A normalised absolute path.
+ * @param fs - The file functions, only for tests.
+ * @returns The resolved path, or undefined when nothing on the way can be
+ *   resolved or the file functions resolve no links.
+ * @example
+ * ```ts
+ * resolvedPath('/srv/link/keys'); // '/srv/state/keys' when /srv/link leads there
+ * ```
+ */
+export function resolvedPath(
+  path: string,
+  fs: StateDirFileSystem = nodeFileSystem,
+): string | undefined {
+  const resolve = fs.realpathSync;
+  if (resolve === undefined) return undefined;
+  for (let at = path; ; at = dirname(at)) {
+    let real: string;
+    try {
+      real = resolve(at);
+    } catch {
+      if (at === '/') return undefined;
+      continue;
+    }
+    // The names below the folder that exists, with their leading slash.
+    const rest = at === '/' ? path : path.slice(at.length);
+    return rest === '' ? real : `${real === '/' ? '' : real}${rest}`;
   }
 }
 

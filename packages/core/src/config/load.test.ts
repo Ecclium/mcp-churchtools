@@ -1308,6 +1308,39 @@ describe('loadConfig and the folder of keys', () => {
     ]);
   });
 
+  // A link above a folder is trusted on the way, so the texts alone may
+  // differ while the folders do not (ADR 0031).
+  it.each([
+    [
+      'the folder of keys under a link into the folder of state',
+      '/srv/link/keys',
+      { '/srv/link': stateDirPath },
+      'keys_dir_in_state_dir',
+    ],
+    [
+      'the folder of state under a link into the folder of keys',
+      keysDirPath,
+      { '/path/to/state': `${keysDirPath}/state` },
+      'state_dir_in_keys_dir',
+    ],
+  ])('refuses %s', (_name, keys, links, code) => {
+    const folder = memoryFolder();
+    const realpathSync = (path: string): string => {
+      const target = (links as Record<string, string>)[path];
+      if (target !== undefined) return target;
+      if (path === '/srv/link/keys') throw new Error('ENOENT');
+      return path;
+    };
+    const result = load(
+      { ...valid(), ECCLIUM_STATE_DIR: stateDirPath, ECCLIUM_KEYS_DIR: keys },
+      'stdio',
+      memoryFiles().fs,
+      undefined,
+      { ...folder.fs, realpathSync },
+    );
+    expect(problems(result)).toEqual([[code, 'ECCLIUM_KEYS_DIR']]);
+  });
+
   it.each([
     ['a folder next to it', `${stateDirPath}-keys`],
     ['a folder elsewhere', keysDirPath],

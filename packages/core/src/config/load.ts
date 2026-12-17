@@ -69,6 +69,7 @@ import {
   checkRunnerTokensDir,
   checkStateDir,
   isNormalizedAbsolutePath,
+  resolvedPath,
   type StateDirFileSystem,
   stateFolders,
 } from './state-dir.js';
@@ -1536,21 +1537,34 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     const value = keysDirRead.value;
     const stateDirValue =
       stateDirRead.state === 'set' ? stateDirRead.value : undefined;
-    const checked =
+    const files = stateDirFiles as StateDirFileSystem | undefined;
+    const both =
       isNormalizedAbsolutePath(value) &&
       stateDirValue !== undefined &&
-      isNormalizedAbsolutePath(stateDirValue) &&
-      liesWithin(value, stateDirValue)
-        ? ({ ok: false, code: 'keys_dir_in_state_dir' } as const)
-        : isNormalizedAbsolutePath(value) &&
-            stateDirValue !== undefined &&
-            isNormalizedAbsolutePath(stateDirValue) &&
-            liesWithin(stateDirValue, value)
-          ? ({ ok: false, code: 'state_dir_in_keys_dir' } as const)
-          : checkKeysDir(
-              value,
-              stateDirFiles as StateDirFileSystem | undefined,
-            );
+      isNormalizedAbsolutePath(stateDirValue)
+        ? { keys: value, state: stateDirValue }
+        : undefined;
+    // As written first, without looking at the disk; then with the links
+    // resolved, as a link above one folder may lead into the other.
+    const real =
+      both === undefined
+        ? undefined
+        : {
+            keys: resolvedPath(both.keys, files),
+            state: resolvedPath(both.state, files),
+          };
+    const inside = (inner: 'keys' | 'state', outer: 'keys' | 'state') => {
+      if (both === undefined) return false;
+      if (liesWithin(both[inner], both[outer])) return true;
+      const a = real?.[inner];
+      const b = real?.[outer];
+      return a !== undefined && b !== undefined && liesWithin(a, b);
+    };
+    const checked = inside('keys', 'state')
+      ? ({ ok: false, code: 'keys_dir_in_state_dir' } as const)
+      : inside('state', 'keys')
+        ? ({ ok: false, code: 'state_dir_in_keys_dir' } as const)
+        : checkKeysDir(value, files);
     if (checked.ok) {
       keysDir = value;
       setting(
