@@ -60,6 +60,8 @@ import {
   confirmationStateVersion,
   principalDigestOf,
   readConfirmationState,
+  sameDigest,
+  summaryDigestOf,
 } from './request-state.js';
 import type { QueueReason } from '../queue/seal.js';
 import { readPlan } from './sealed-plan.js';
@@ -355,7 +357,7 @@ export function createConfirmations(
   // The key of the tokens of the echo, apart from the one of the hashes.
   const tokenKey = random(32);
   const summaryDigest = (summary: string): string =>
-    argumentsDigestOf(key, { echoSummary: summary });
+    summaryDigestOf(key, summary);
 
   const ask = async (
     ctx: TenantContext,
@@ -423,8 +425,11 @@ export function createConfirmations(
     if (
       state === undefined ||
       state.tool !== tool ||
-      state.principal !== principalDigestOf(key, ctx.tenantId, ctx.actor) ||
-      state.arguments !== argumentsDigestOf(key, input)
+      !sameDigest(
+        state.principal,
+        principalDigestOf(key, ctx.tenantId, ctx.actor),
+      ) ||
+      !sameDigest(state.arguments, argumentsDigestOf(key, input))
     ) {
       ctx.log.warn('write_answer_refused', { code: 'confirmation_required' });
       return notThisCall;
@@ -500,7 +505,10 @@ export function createConfirmations(
     if (
       claims === undefined ||
       !(age >= 0 && age < echoTokenTtlMs) ||
-      claims.principal !== principalDigestOf(key, ctx.tenantId, ctx.actor)
+      !sameDigest(
+        claims.principal,
+        principalDigestOf(key, ctx.tenantId, ctx.actor),
+      )
     ) {
       ctx.log.warn('write_echo_refused', { code: 'confirmation_required' });
       return refused('confirmation_required', confirmationSentences.echoToken);
@@ -519,7 +527,7 @@ export function createConfirmations(
     }
     if (
       typeof summary !== 'string' ||
-      summaryDigest(unwrapped(summary)) !== claims.summary
+      !sameDigest(claims.summary, summaryDigest(unwrapped(summary)))
     ) {
       ctx.log.warn('write_echo_refused', { code: 'confirmation_required' });
       return refused(

@@ -5,6 +5,8 @@ import {
   confirmationStateVersion,
   principalDigestOf,
   readConfirmationState,
+  sameDigest,
+  summaryDigestOf,
 } from './request-state.js';
 
 const hex = (digit: string, length: number): string => digit.repeat(length);
@@ -123,5 +125,31 @@ describe('the hash of the input', () => {
       argumentsDigestOf(key, null),
     );
     expect(argumentsDigestOf(key, 'x')).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('the hash of the summary of an echo', () => {
+  it('has a tag of its own, so that no input of a call stands for it', () => {
+    const summary = 'Seite «Bericht» ändern';
+    expect(summaryDigestOf(key, summary)).toMatch(/^[0-9a-f]{64}$/);
+    expect(summaryDigestOf(key, summary)).not.toBe(
+      argumentsDigestOf(key, { echoSummary: summary }),
+    );
+    expect(summaryDigestOf(key, summary)).not.toBe(
+      argumentsDigestOf(key, summary),
+    );
+  });
+});
+
+describe('the comparison of two hashes', () => {
+  it('holds only for the same hash, also for one of another length', () => {
+    const digest = principalDigestOf(key, 'default', {
+      kind: 'service',
+      id: 'stdio:local-stdio',
+    });
+    expect(sameDigest(digest, digest)).toBe(true);
+    expect(sameDigest(digest, hex('c', 64))).toBe(false);
+    expect(sameDigest(digest, digest.slice(0, 63))).toBe(false);
+    expect(sameDigest('', digest)).toBe(false);
   });
 });
