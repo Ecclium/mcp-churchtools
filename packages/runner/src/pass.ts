@@ -343,6 +343,7 @@ const perform = async (
   opened: OpenedRun,
   ports: RunnerPorts,
   options: PassOptions,
+  leftMs: number,
 ): Promise<{ readonly outcome: RunOutcome; readonly section?: string }> => {
   const { routine } = run.loaded;
   try {
@@ -353,7 +354,7 @@ const perform = async (
     }
     const signal = AbortSignal.any([
       options.signal,
-      AbortSignal.timeout(options.maxRunMs),
+      AbortSignal.timeout(leftMs),
     ]);
     const rendered = await executeRun(
       run,
@@ -446,6 +447,10 @@ const runRoutine = async (
       if (check.status !== 'due') return report(routineId, 'not_due', 'ok');
     }
     const lock = ports.locks.acquire(routineId);
+    // The longest run counts from the lock, which another process takes
+    // over only after the longest run and its grace (ADR 0034): slow steps
+    // before the run shorten it rather than outlast the lock.
+    const lockedAt = ports.clock.now();
     if (lock.kind === 'busy') {
       // Not a fault of a pass; but a run by hand did not happen.
       return report(routineId, 'busy', byHand ? 'temporary' : 'ok');
@@ -504,6 +509,7 @@ const runRoutine = async (
           opened.run,
           ports,
           options,
+          Math.max(0, options.maxRunMs - (began - lockedAt)),
         );
         // A final outcome ends the trigger, also by hand (ADR 0034).
         const closed = outcome.final

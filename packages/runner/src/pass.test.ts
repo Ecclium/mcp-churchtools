@@ -1360,6 +1360,31 @@ describe('the deadline and the stop of a pass', () => {
     expect(h.writeCalls).toEqual([]);
   });
 
+  it('counts the longest run from the lock, so slow steps before the run shorten it', async () => {
+    const h = setup({
+      // The look at the trigger takes the whole longest run.
+      start: () => {
+        h.advance(60_000);
+        return { ok: true, attempt: 1 };
+      },
+      read: (_id, signal) =>
+        abortOf(signal).then((): RunCallOutcome => ({
+          ok: false,
+          code: 'network',
+          transient: true,
+        })),
+    });
+    const pass = await runDue(
+      [prepared('alpha', 'wiki')],
+      h.ports,
+      options({ maxRunMs: 60_000 }),
+    );
+    expect(pass.routines[0]).toMatchObject({
+      outcome: { step: 'input', code: 'network', final: false },
+    });
+    expect(h.order).not.toContain('model:alpha');
+  });
+
   it('aborts reading after the longest run and asks no model', async () => {
     const h = setup({
       read: (_id, signal) =>
