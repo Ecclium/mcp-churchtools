@@ -311,12 +311,30 @@ describe('judgeSections', () => {
     expect(judge('')).toEqual({ kind: 'none' });
   });
 
-  it('takes a line only as a paragraph of its own', () => {
+  it('takes a line only as a paragraph of its own, and one a reader still sees in another block as changed', () => {
     const { text, code } = own(report);
     const glued = text.replace('\n\nAutomatisch', '\nAutomatisch');
-    expect(judge(glued, code)).toEqual({ kind: 'none' });
+    expect(judge(glued, code)).toEqual({ kind: 'changed' });
     const followed = text.replace(/\n$/u, '\nNoch eine Zeile.\n');
-    expect(judge(followed, code)).toEqual({ kind: 'none' });
+    expect(judge(followed, code)).toEqual({ kind: 'changed' });
+    const quoted = text.replace('\n\nAutomatisch', '\n\n> Automatisch');
+    expect(judge(quoted, code)).toEqual({ kind: 'changed' });
+    const listed = text.replace('\n\nAutomatisch', '\n\n- Automatisch');
+    expect(judge(listed, code)).toEqual({ kind: 'changed' });
+  });
+
+  it('sees no line of the marking in a block of code or a comment', () => {
+    const { text, code } = own(report);
+    const line = text.slice(text.indexOf('Automatisch')).trimEnd();
+    expect(judge('# Seite\n\n```\n' + line + '\n```\n', code)).toEqual({
+      kind: 'none',
+    });
+    expect(judge('# Seite\n\n    ' + line + '\n', code)).toEqual({
+      kind: 'none',
+    });
+    expect(judge('# Seite\n\n<!-- ' + line + ' -->\n', code)).toEqual({
+      kind: 'none',
+    });
   });
 
   it('looks for the start of a section no further back than the line before it', () => {

@@ -35,7 +35,7 @@ import {
 } from '../content/index.js';
 import type { KeyMaterial } from '../keys/index.js';
 import { checkCodeOf, sameCheckCode } from './code.js';
-import { type Marking, readMarkingLine } from './line.js';
+import { leadingSigns, type Marking, readMarkingLine } from './line.js';
 
 /** The most starts of a section the core tries for one line. */
 export const maxSectionStarts = 256;
@@ -180,8 +180,39 @@ export function judgeSections(options: {
     }
     earliest = index + 1;
   }
-  return found ? changed : Object.freeze({ kind: 'none' });
+  return found || moved(parts, options.text, options.matches)
+    ? changed
+    : Object.freeze({ kind: 'none' });
 }
+
+// A fence or an indent that opens a block of code, which shows no marking.
+const opensCode = /^(?: {0,3}(?:```|~~~)| {4}|\t)/u;
+
+// Whether a reader still sees a line of the marking the write asks about
+// inside another block: a paragraph of more lines, a list or a quote, as a
+// person may leave it after an edit. Such a page holds the section in a
+// changed form, not none, so that a run does not add it a second time
+// (T10). Blocks of code and comments show it to no one.
+const moved = (
+  parts: readonly PagePart[],
+  text: string,
+  matches: (marking: Marking) => boolean,
+): boolean => {
+  const lines = text.split('\n');
+  return parts.some((part) => {
+    if (part.type === 'space' || part.type === 'html') return false;
+    // A paragraph on one line is read as a marking of its own already.
+    if (part.line !== undefined) return false;
+    const own = lines.slice(part.first, part.first + part.breaks + 1);
+    if (opensCode.test(own[0] ?? '')) return false;
+    return own.some((line) => {
+      const marking = readMarkingLine(
+        line.replace(/\r$/u, '').replace(leadingSigns, ''),
+      );
+      return marking !== undefined && matches(marking);
+    });
+  });
+};
 
 // The first line of the section before a line of the marking whose code
 // fits, trying the blocks before it from the nearest one back. A block
