@@ -365,6 +365,7 @@ const perform = async (
         policy: ports.policy,
         log: opened.log,
         clock: ports.clock,
+        killSwitch: () => ports.killSwitch(routine.id),
       },
       signal,
     );

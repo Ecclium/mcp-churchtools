@@ -258,6 +258,9 @@ const dueWiki = [
   'start',
   'kill',
   'read',
+  // Again before the model, so that a switch set while it reads keeps the
+  // data from the model.
+  'kill',
   'model',
   'write',
   'close-trigger',
@@ -1235,7 +1238,7 @@ describe('a pass over the routines that are due', () => {
       'the write',
       'wiki',
       { write: () => Promise.reject(new Error('A write failed.')) },
-      ['kill', 'read', 'model', 'write'],
+      ['kill', 'read', 'kill', 'model', 'write'],
     ],
     [
       'the draft',
@@ -1243,7 +1246,7 @@ describe('a pass over the routines that are due', () => {
       {
         draft: (call) => (call.routineId === 'alpha' ? fault() : { ok: true }),
       },
-      ['kill', 'read', 'model', 'draft'],
+      ['kill', 'read', 'kill', 'model', 'draft'],
     ],
   ])(
     'ends a run as a final internal failure when %s throws inside it',
@@ -1307,6 +1310,7 @@ describe('the deadline and the stop of a pass', () => {
     'start',
     'kill',
     'read',
+    'kill',
     'model',
     'end',
     'notify',
@@ -1334,6 +1338,25 @@ describe('the deadline and the stop of a pass', () => {
       },
     });
     expect(h.order).toEqual(notClosed);
+    expect(h.writeCalls).toEqual([]);
+  });
+
+  it('asks no model when the kill switch is set while the run reads', async () => {
+    let looks = 0;
+    const h = setup({
+      killSwitch: () => {
+        looks += 1;
+        return looks === 1 ? 'on' : 'off';
+      },
+    });
+    const pass = await runDue([prepared('alpha', 'wiki')], h.ports, options());
+    expect(pass.routines[0]).toMatchObject({
+      severity: 'refused',
+      outcome: { step: 'model', code: 'policy_denied', final: true },
+      closed: true,
+    });
+    expect(h.order).toContain('read:alpha');
+    expect(h.order).not.toContain('model:alpha');
     expect(h.writeCalls).toEqual([]);
   });
 
@@ -1515,6 +1538,7 @@ describe('a run by hand', () => {
         'open',
         'kill',
         'read',
+        'kill',
         'model',
         'write',
         'close-trigger',

@@ -85,6 +85,12 @@ export interface RunPorts {
   readonly log: Logger;
   /** The clock of the core. */
   readonly clock: Clock;
+  /**
+   * The kill switch of the routine, looked at again after the reads and
+   * right before the model is asked: a switch set while the run reads
+   * keeps its data from the model. `on` lets the run go on.
+   */
+  readonly killSwitch?: () => 'on' | 'off' | 'unknown';
 }
 
 /** The step a run ended in. */
@@ -288,6 +294,11 @@ export async function executeRun(
   const generate = routine.generate as NonNullable<typeof routine.generate>;
   const { model } = ports;
   if (model === undefined) return failed('model', 'internal', true);
+  // Stopped while it read: the data never reach the model (decided on
+  // 10.11.2026 for the start of a run, and so right before the model).
+  if (ports.killSwitch !== undefined && ports.killSwitch() !== 'on') {
+    return failed('model', 'policy_denied', true);
+  }
   const contacts = runContactKeys(
     ports.policy,
     read.inputs.flatMap((input) => input.values),
