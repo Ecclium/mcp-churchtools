@@ -1546,25 +1546,28 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
         : undefined;
     // As written first, without looking at the disk; then with the links
     // resolved, as a link above one folder may lead into the other.
-    const real =
-      both === undefined
+    type Folders = { readonly keys: string; readonly state: string };
+    const codeOf = (paths: Folders | undefined) =>
+      paths === undefined
         ? undefined
-        : {
-            keys: resolvedPath(both.keys, files),
-            state: resolvedPath(both.state, files),
-          };
-    const inside = (inner: 'keys' | 'state', outer: 'keys' | 'state') => {
-      if (both === undefined) return false;
-      if (liesWithin(both[inner], both[outer])) return true;
-      const a = real?.[inner];
-      const b = real?.[outer];
-      return a !== undefined && b !== undefined && liesWithin(a, b);
+        : liesWithin(paths.keys, paths.state)
+          ? ('keys_dir_in_state_dir' as const)
+          : liesWithin(paths.state, paths.keys)
+            ? ('state_dir_in_keys_dir' as const)
+            : undefined;
+    const resolved = (): Folders | undefined => {
+      if (both === undefined) return undefined;
+      const keys = resolvedPath(both.keys, files);
+      const state = resolvedPath(both.state, files);
+      return keys === undefined || state === undefined
+        ? undefined
+        : { keys, state };
     };
-    const checked = inside('keys', 'state')
-      ? ({ ok: false, code: 'keys_dir_in_state_dir' } as const)
-      : inside('state', 'keys')
-        ? ({ ok: false, code: 'state_dir_in_keys_dir' } as const)
-        : checkKeysDir(value, files);
+    const code = codeOf(both) ?? codeOf(resolved());
+    const checked =
+      code === undefined
+        ? checkKeysDir(value, files)
+        : ({ ok: false, code } as const);
     if (checked.ok) {
       keysDir = value;
       setting(

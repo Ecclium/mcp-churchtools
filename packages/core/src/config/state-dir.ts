@@ -583,11 +583,12 @@ export function resolvedPath(
     try {
       real = resolve(at);
     } catch {
-      if (at === '/') return undefined;
+      if (at === dirname(at)) return undefined;
       continue;
     }
     // The names below the folder that exists, with their leading slash.
-    const rest = at === '/' ? path : path.slice(at.length);
+    const rest =
+      at === dirname(at) ? path.slice(at.length - 1) : path.slice(at.length);
     return rest === '' ? real : `${real === '/' ? '' : real}${rest}`;
   }
 }
