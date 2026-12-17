@@ -958,6 +958,30 @@ describe('a write tool in the pipeline', () => {
     assertOnlyReads(double);
   });
 
+  // The client goes away while ChurchTools has the write: the commit still
+  // reads it back and ends verified, not as an unclear outcome (ADR 0029).
+  it('finishes a confirmed write when the client goes away during its send', async () => {
+    const controller = new AbortController();
+    const { double, pipeline, events, planReads } = setup();
+    planReads();
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(3, '# Plan'), json);
+    double.intercept({ path: pagePath, method: 'PATCH' }).reply(() => {
+      controller.abort();
+      return { statusCode: 200, data: '{}', responseOptions: json };
+    });
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(4, `# Plan\n\n${marked('Hallo\n')}`), json);
+    const outcome = await confirmed(pipeline, 'ct_example_note_write', note, {
+      signal: controller.signal,
+    });
+    expect(controller.signal.aborted).toBe(true);
+    expect(outcome.ok && outcome.data).toMatchObject({ state: 'verified' });
+    expect(events()[1]).toMatchObject({ writeState: 'verified' });
+  });
+
   it('asks nothing once the client cancelled the first round', async () => {
     const controller = new AbortController();
     const tool = customTool('ct_test_cancels', async (write) => {

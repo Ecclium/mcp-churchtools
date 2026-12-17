@@ -2347,6 +2347,11 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     proof: unknown,
     refs: ObjectRefCollector,
   ): Promise<WriteEnd> => {
+    // From here the signal of the request no longer reaches the call, as
+    // for the write of a run: a client that goes away cannot cut the write
+    // between its send and its read after it, which alone tells whether it
+    // landed (ADR 0029, ADR 0072). The callers checked the signal last.
+    run.detach?.();
     // The ID of the audit event names the snapshot of the write, so that
     // `ecclium undo` finds it from the line of the audit (ADR 0031).
     const committed = await guard.commit(ctx, plan, proof, run.eventId);
