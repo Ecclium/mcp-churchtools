@@ -163,6 +163,7 @@ const setup = (
     file: {
       write: () => true,
       ready: () => options.ready?.() ?? true,
+      sync: () => true,
     },
     clock,
     isKnownTool: catalog.has,

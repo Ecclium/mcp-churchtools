@@ -651,6 +651,7 @@ describe('ecclium serve-http with writes', () => {
     // The write ran to its end after its request closed (ADR 0029).
     expect(filed.map((line) => line['writeState'])).toEqual([
       'planned',
+      'started',
       'verified',
     ]);
   });

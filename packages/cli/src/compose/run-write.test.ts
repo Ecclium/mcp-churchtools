@@ -965,9 +965,14 @@ describe('a run from its reads into the wiki', () => {
     expect(sent.split('\n').at(-1)).toMatch(
       /^Automatisch erstellt am 11\.11\.2026 durch Ecclium, Routine dienstplan-test, Lauf 2026-W46, Prüfcode k1:[A-Z2-7]{13}\. Rückfragen an Sekretariat\.$/u,
     );
+    // The line before the send, then the line of its end, under one ID.
     const lines = writeLines(parsed);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({
+    expect(lines.map((line) => line['writeState'])).toEqual([
+      'started',
+      'verified',
+    ]);
+    expect(lines[0]?.['eventId']).toBe(lines[1]?.['eventId']);
+    expect(lines[1]).toMatchObject({
       mode: 'unattended',
       actor: { kind: 'runner', id: `runner:${routineId}` },
       outcome: 'ok',
@@ -1192,12 +1197,14 @@ describe('what stops the write of a run', () => {
 
   it('halts the writes of every later run after a write whose audit line was lost', async () => {
     const { audit, patches, bind, runOnce } = setup();
-    // The audit file of the first run loses every line once its reads are
-    // done, but still says it is ready, so that only the halt stops the
-    // next run.
+    // The audit file of the first run loses every line but the one before
+    // the send once its reads are done, but still says it is ready, so
+    // that only the halt stops the next run.
     const lose = { on: false };
     const losing: AuditFileWriter = Object.freeze({
-      write: (line: string): boolean => !lose.on && audit.write(line),
+      write: (line: string): boolean =>
+        (!lose.on || line.includes('"writeState":"started"')) &&
+        audit.write(line),
       ready: () => audit.ready(),
       close: (): void => undefined,
       attach: (listener: Parameters<AuditFileWriter['attach']>[0]) =>
@@ -1211,6 +1218,7 @@ describe('what stops the write of a run', () => {
       anchor: () => {
         audit.anchor();
       },
+      sync: () => audit.sync(),
       counts: () => audit.counts(),
     });
     const first = await bind({ auditFile: losing });
@@ -1436,17 +1444,19 @@ describe('ecclium undo --run', () => {
     expect(undone.stdout.at(-1)).toBe(
       'Der Lauf ist zurückgenommen: 1 Schreibvorgang, jeder mit seiner eigenen Zeile vom Typ undo im Audit.',
     );
-    // The line of the undo names the write and its run.
+    // The lines of the undo, before its send and at its end, name the
+    // write and its run.
+    const undoLine = {
+      undoes: write?.['eventId'],
+      runId: bound.runId,
+      routineId,
+      mode: 'operator',
+    };
     expect(
       auditFileLines().filter((line) => line['type'] === 'undo'),
     ).toMatchObject([
-      {
-        undoes: write?.['eventId'],
-        runId: bound.runId,
-        routineId,
-        mode: 'operator',
-        writeState: 'verified',
-      },
+      { ...undoLine, writeState: 'started' },
+      { ...undoLine, writeState: 'verified' },
     ]);
     expect(showRun(bound.runId).lines).toEqual(
       expect.arrayContaining([
@@ -1549,7 +1559,7 @@ describe('ecclium undo --run', () => {
           (line) => line['runId'] === bound.runId && line['tool'] === tool,
         )
         .map((line) => line['writeState']),
-    ).toEqual(['denied', 'verified']);
+    ).toEqual(['denied', 'started', 'verified']);
     const undone = await undoCommand({ runId: bound.runId });
     expect(undone.code).toBe(exitCodes.ok);
     expect(undone.stdout.at(-1)).toBe(
@@ -1758,7 +1768,10 @@ describe('ecclium undo <Kennung> of a write of a run', () => {
     );
     expect(
       auditFileLines().filter((line) => line['type'] === 'undo'),
-    ).toMatchObject([{ runId: bound.runId, routineId }]);
+    ).toMatchObject([
+      { runId: bound.runId, routineId, writeState: 'started' },
+      { runId: bound.runId, routineId, writeState: 'verified' },
+    ]);
   });
 
   it('takes the write of an approval of an entry of a run back with the account of the routine', async () => {
@@ -2006,6 +2019,7 @@ describe('ecclium marker adopt', () => {
     );
     expect(lines).toMatchObject([
       { runId, routineId, writeState: 'planned', mode: 'operator' },
+      { runId, routineId, writeState: 'started', mode: 'operator' },
       {
         runId,
         routineId,

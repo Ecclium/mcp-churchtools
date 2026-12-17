@@ -87,7 +87,7 @@ const setup = (requestsPerMinute = 300) => {
         return true;
       },
     },
-    file: { write: () => true, ready: () => true },
+    file: { write: () => true, ready: () => true, sync: () => true },
     clock,
     isKnownTool: catalog.has,
   });

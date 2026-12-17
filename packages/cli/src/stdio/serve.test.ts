@@ -317,6 +317,7 @@ const fakeAuditFile = (failed = 0) => {
     },
     ready: () => true,
     anchor: () => undefined,
+    sync: () => true,
     close: () => {
       events.push(state.seen().filter((event) => event !== undefined));
       if (lines.length > 0) {

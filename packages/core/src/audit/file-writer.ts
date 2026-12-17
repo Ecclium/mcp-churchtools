@@ -285,6 +285,15 @@ export interface AuditFileWriter extends LineWriter {
    */
   anchor(): void;
   /**
+   * Flushes the open file to the disk, so that the lines written so far
+   * outlive the process and the system, as the line before a write needs
+   * (ADR 0029). It never throws.
+   *
+   * @returns Whether the open file was flushed: false for a closed writer,
+   *   no open file or a file that is no longer the one opened.
+   */
+  sync(): boolean;
+  /**
    * Returns the counts.
    *
    * @returns A frozen snapshot.
@@ -1036,6 +1045,19 @@ export function openAuditFile(options: AuditFileOptions): AuditFileResult {
     anchor(open, false);
   };
 
+  const sync = (): boolean => {
+    if (closed) return false;
+    verify();
+    const open = file;
+    if (open === undefined) return false;
+    try {
+      fs.fsyncSync(open.fd);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const close = (): void => {
     closed = true;
     // A descriptor that is no longer the file opened is never closed.
@@ -1083,6 +1105,7 @@ export function openAuditFile(options: AuditFileOptions): AuditFileResult {
       sweep,
       tick,
       anchor: anchorNow,
+      sync,
       counts,
     }),
   });

@@ -457,6 +457,7 @@ const pathWords = Object.freeze({
 });
 
 const stateWords = Object.freeze({
+  started: 'begonnen, ohne Ende im Audit',
   planned: 'geplant, wartet auf Bestätigung',
   queued: 'in die Freigabe-Warteschlange gestellt',
   verified: 'geschrieben und zurückgelesen',

@@ -788,6 +788,7 @@ describe('the lists of values', () => {
       Object.keys(everyConfirmation).sort(),
     );
     expect(writeStates).toEqual([
+      'started',
       'planned',
       'queued',
       'verified',

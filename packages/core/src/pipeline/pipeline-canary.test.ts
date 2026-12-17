@@ -124,7 +124,7 @@ const setup = () => {
     // memory takes every line.
     audit: createAuditSink({
       writer,
-      file: { write: () => true, ready: () => true },
+      file: { write: () => true, ready: () => true, sync: () => true },
       clock,
       isKnownTool: catalog.has,
     }),

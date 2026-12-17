@@ -545,15 +545,27 @@ const setup = (
   });
   const auditLines: string[] = [];
   const logLines: string[] = [];
-  const file = { ok: true, ready: true };
+  const file = { ok: true, started: true, ready: true };
+  const startedLines: { line: string; sentBefore: number }[] = [];
   const audit = createAuditSink({
     writer: { write: () => true },
     file: {
       write: (line: string) => {
+        // The line before a send goes apart, with the writes sent by then,
+        // so that a test can check it came first (ADR 0029).
+        if (line.includes('"writeState":"started"')) {
+          startedLines.push({
+            line,
+            sentBefore: double.calls().filter((call) => call.method !== 'GET')
+              .length,
+          });
+          return file.started;
+        }
         auditLines.push(line);
         return file.ok;
       },
       ready: () => file.ready,
+      sync: () => true,
       anchor: () => undefined,
     },
     clock,
@@ -620,6 +632,11 @@ const setup = (
     patches,
     dayCount,
     text,
+    started: () =>
+      startedLines.map(({ line, sentBefore }) => ({
+        event: JSON.parse(line) as Record<string, unknown>,
+        sentBefore,
+      })),
   };
 };
 
@@ -683,7 +700,8 @@ const periodsOn = (text: string): readonly string[] =>
 
 describe('a write of a run', () => {
   it('adds the section with the marking of the run and commits it with the proof of the policy', async () => {
-    const { pipeline, policy, events, patches, dayCount, text } = setup();
+    const { pipeline, policy, events, patches, dayCount, text, started } =
+      setup();
     const outcome = await pipeline.writeForRun(writeRequest());
     expect(outcome).toEqual(verified(4));
     expect(patches()).toBe(1);
@@ -714,6 +732,31 @@ describe('a write of a run', () => {
     expect(events()[0]).not.toHaveProperty('rightsDriftAccepted');
     expect(events()[0]).not.toHaveProperty('errorCode');
     expect(await dayCount()).toBe(1);
+    // The line before the send, under the same event, with the run and
+    // without content, flushed before ChurchTools got the write.
+    expect(started()).toEqual([
+      {
+        event: {
+          v: 1,
+          eventId: events()[0]?.['eventId'],
+          ts: expect.any(String) as unknown,
+          type: 'tool_call',
+          tenantId: events()[0]?.['tenantId'],
+          actor: { kind: 'runner', id: `runner:${routine}` },
+          mode: 'unattended',
+          tool: toolName,
+          outcome: 'ok',
+          writeState: 'started',
+          policyHash: policyHashOf(policy),
+          runId,
+          routineId: routine,
+          provider,
+          objectRefs: ['wiki_category:12', `wiki_page:${guid}`],
+          durationMs: 0,
+        },
+        sentBefore: 0,
+      },
+    ]);
   });
 
   it('skips the same section of the period, replaces its own section in place, and adds the one of the next period', async () => {

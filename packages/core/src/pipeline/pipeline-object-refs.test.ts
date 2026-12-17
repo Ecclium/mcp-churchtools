@@ -241,6 +241,7 @@ const setup = (
         return true;
       },
       ready: () => true,
+      sync: () => true,
     },
     clock: options.sinkClock ?? clock,
     isKnownTool: catalog.has,

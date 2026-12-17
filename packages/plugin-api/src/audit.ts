@@ -78,8 +78,15 @@ export type ConfirmationPath = 'elicitation' | 'echo' | 'policy' | 'operator';
  * `denied` means nothing was sent, also for a conflict found before the
  * write, which carries the code `conflict`; the state `conflict` means the
  * write was sent and the target does not read back as planned.
+ *
+ * `started` is no end: it stands on a line of its own, written and
+ * flushed right before the one send, with the same `eventId` as the line
+ * that ends the call, so that a write whose process ended before that
+ * line is still found. Its outcome is `ok`, and whoever counts calls
+ * leaves it out (ADR 0028, ADR 0029).
  */
 export type WriteState =
+  | 'started'
   | 'planned'
   | 'queued'
   | 'verified'

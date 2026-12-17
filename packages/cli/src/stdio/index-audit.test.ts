@@ -256,6 +256,7 @@ describe('the first stage and the audit file', () => {
           sweep: () => undefined,
           tick: () => undefined,
           anchor: () => undefined,
+          sync: () => true,
           close: () => {
             closed.push('closed');
           },
@@ -291,6 +292,7 @@ describe('the first stage and the audit file', () => {
           sweep: () => undefined,
           tick: () => undefined,
           anchor: () => undefined,
+          sync: () => true,
           close: () => {
             closed.push('closed');
           },
@@ -321,6 +323,7 @@ const closingFile = (closed: string[]) => ({
     sweep: () => undefined,
     tick: () => undefined,
     anchor: () => undefined,
+    sync: () => true,
     close: () => {
       closed.push('closed');
     },

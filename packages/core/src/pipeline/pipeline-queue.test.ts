@@ -234,15 +234,27 @@ const setup = (
   });
   const auditLines: string[] = [];
   const logLines: string[] = [];
-  const file = { ok: true, ready: true };
+  const file = { ok: true, started: true, ready: true };
+  const startedLines: { line: string; sentBefore: number }[] = [];
   const audit = createAuditSink({
     writer: { write: () => true },
     file: {
       write: (line: string) => {
+        // The line before a send goes apart, with the writes sent by then,
+        // so that a test can check it came first (ADR 0029).
+        if (line.includes('"writeState":"started"')) {
+          startedLines.push({
+            line,
+            sentBefore: double.calls().filter((call) => call.method !== 'GET')
+              .length,
+          });
+          return file.started;
+        }
         auditLines.push(line);
         return file.ok;
       },
       ready: () => file.ready,
+      sync: () => true,
       anchor: () => undefined,
     },
     clock,
@@ -297,10 +309,16 @@ const setup = (
       .intercept({ path: pagePath, method: 'GET' })
       .reply(200, page(3, '# Plan'), json);
   };
+  const started = () =>
+    startedLines.map(({ line, sentBefore }) => ({
+      event: JSON.parse(line) as Record<string, unknown>,
+      sentBefore,
+    }));
   return {
     double,
     pipeline,
     keeper,
+    started,
     keys,
     store,
     quota,
@@ -1136,6 +1154,24 @@ describe('an approval of the operator (ADR 0029)', () => {
     });
     expect(line?.['policyHash']).toMatch(/^[0-9a-f]{64}$/);
     expect(line).not.toHaveProperty('tool');
+    // The line before the send names the operator and the entry, under the
+    // event of the approval (ADR 0029).
+    expect(setupped.started()).toMatchObject([
+      {
+        event: {
+          type: 'approval',
+          queueId: id,
+          decision: 'approved',
+          mode: 'operator',
+          actor: line?.['actor'],
+          writeState: 'started',
+          eventId: line?.['eventId'],
+          policyHash: line?.['policyHash'],
+          objectRefs: ['wiki_category:12', `wiki_page:${guid}`],
+        },
+        sentBefore: 0,
+      },
+    ]);
     expect(setupped.logs()).toContain('queue_approve_call');
     assertNoCanary(
       [...setupped.auditLines, ...setupped.logLines].join('\n'),
