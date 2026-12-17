@@ -2550,6 +2550,12 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     );
     addTarget(refs, committed.target);
     if (!committed.ok) {
+      // A clock that differs from the one of ChurchTools is a fault of the
+      // moment, as a lost connection is: the trigger stays open for its
+      // three tries (ADR 0034).
+      if (committed.error.message === writeSentences.clock) {
+        run.transient = true;
+      }
       const failure = writeFailure(
         run,
         committed.error,

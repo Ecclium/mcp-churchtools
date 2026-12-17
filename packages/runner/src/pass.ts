@@ -29,7 +29,9 @@
  * 6. The try, counted before the run.
  * 7. A kill switch that hits the routine ends the run before its first
  *    read, so that a stopped routine sends no data to its model (decided
- *    on 10.11.2026), and closes the trigger as at the write.
+ *    on 10.11.2026). A switch that is set closes the trigger as at the
+ *    write; a folder of switches that cannot be read leaves it open for
+ *    the next try (18.12.2026).
  * 8. The run, with a deadline for reading, the model and the search of
  *    the page to write to. A write whose page the core has found is never
  *    aborted, and after the deadline none begins (ADR 0036).
@@ -349,8 +351,11 @@ const perform = async (
   try {
     // A kill switch stops the run before its first read (decided on
     // 10.11.2026): a stopped routine reads nothing and asks no model.
-    if (ports.killSwitch(routine.id) !== 'on') {
-      return { outcome: failed('write', 'policy_denied', true) };
+    const kill = ports.killSwitch(routine.id);
+    if (kill !== 'on') {
+      // Only a switch that is set ends the trigger: a folder that cannot
+      // be read now may be read at the next try.
+      return { outcome: failed('write', 'policy_denied', kill === 'off') };
     }
     const signal = AbortSignal.any([
       options.signal,

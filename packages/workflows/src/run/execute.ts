@@ -296,9 +296,8 @@ export async function executeRun(
   if (model === undefined) return failed('model', 'internal', true);
   // Stopped while it read: the data never reach the model (decided on
   // 10.11.2026 for the start of a run, and so right before the model).
-  if (ports.killSwitch !== undefined && ports.killSwitch() !== 'on') {
-    return failed('model', 'policy_denied', true);
-  }
+  const kill = ports.killSwitch?.() ?? 'on';
+  if (kill !== 'on') return failed('model', 'policy_denied', kill === 'off');
   const contacts = runContactKeys(
     ports.policy,
     read.inputs.flatMap((input) => input.values),

@@ -701,6 +701,9 @@ describe('a pass over the routines that are due', () => {
   ])(
     'ends a run whose kill switch is %s before its first read (%s)',
     async (state, target, period) => {
+      // A folder that cannot be read leaves the trigger open for the next
+      // try; only a switch that is set ends it.
+      const final = state === 'off';
       const h = setup({ killSwitch: () => state });
       const pass = await runDue(
         [prepared('alpha', target)],
@@ -710,18 +713,18 @@ describe('a pass over the routines that are due', () => {
       expect(pass.routines[0]).toEqual({
         routineId: 'alpha',
         status: 'ran',
-        severity: 'refused',
+        severity: final ? 'refused' : 'temporary',
         outcome: {
           result: 'failed',
           step: 'write',
           code: 'policy_denied',
-          final: true,
+          final,
         },
         runId: 'run-alpha',
         period,
         attempt: 1,
         recorded: true,
-        closed: true,
+        ...(final ? { closed: true } : {}),
         notified: true,
         endedAt: expect.any(Number) as number,
       });
@@ -735,7 +738,7 @@ describe('a pass over the routines that are due', () => {
           'open',
           'start',
           'kill',
-          'close-trigger',
+          ...(final ? ['close-trigger'] : []),
           'end',
           'notify',
           'close-run',
@@ -747,7 +750,7 @@ describe('a pass over the routines that are due', () => {
           result: 'failed',
           step: 'write',
           code: 'policy_denied',
-          refused: true,
+          ...(final ? { refused: true } : {}),
           attempt: 1,
           period,
           durationMs: 0,

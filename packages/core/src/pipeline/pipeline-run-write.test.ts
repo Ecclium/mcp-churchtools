@@ -1532,6 +1532,25 @@ describe('how a write of a run ends', () => {
     expect(patches()).toBe(2);
   });
 
+  it('may try again after a clock that differs from the one of ChurchTools, and sends nothing', async () => {
+    const { pipeline, patches } = setup();
+    const date = json.headers.date;
+    // ChurchTools answers ten minutes behind the clock of the server.
+    json.headers.date = new Date(now - 600_000).toUTCString();
+    try {
+      expect(await pipeline.writeForRun(writeRequest())).toEqual({
+        ok: false,
+        code: 'policy_denied',
+        sent: false,
+        transient: true,
+      });
+    } finally {
+      json.headers.date = date;
+    }
+    expect(patches()).toBe(0);
+    expect(await pipeline.writeForRun(writeRequest())).toEqual(verified(4));
+  });
+
   it('may try again after a write that someone changed at the same time, which the marking keeps from adding twice', async () => {
     const { pipeline, fake, events, patches } = setup();
     fake.patch = 'other';
