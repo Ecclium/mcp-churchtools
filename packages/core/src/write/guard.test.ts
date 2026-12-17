@@ -681,6 +681,44 @@ describe('planning', () => {
     expect(fake.sent).toHaveLength(1);
   });
 
+  // The policy speaks first: a write it refuses learns nothing of the
+  // pages of the category (ADR 0029).
+  it('refuses a new page the policy refuses as such, also under a taken title', async () => {
+    const fake = fakeOf();
+    fake.titled = fake.page.guid;
+    const { guard, request } = setup(fake);
+    const operator = {
+      ...request,
+      ctx: contextOf(logged, { mode: 'operator' }),
+    };
+    expect((await refusalOf(guard.plan(operator, create))).code).toBe(
+      'policy_denied',
+    );
+  });
+
+  // A page with the title that came after the plan: the commit writes
+  // nothing, whether it is the same page or another (ADR 0029).
+  it('writes no new page whose title came into the category after the plan', async () => {
+    const fake = fakeOf();
+    const { guard, request, ctx } = setup(fake);
+    const first = planOf(await guard.plan(request, create));
+    await guard.commit(ctx, first, issueProof(first, 'elicitation', now));
+    for (const text of [fake.createdText, '# Anders']) {
+      fake.titled = undefined;
+      const plan = planOf(await guard.plan(request, create));
+      fake.titled = fake.created?.guid;
+      fake.createdText = text;
+      const ended = await guard.commit(
+        ctx,
+        plan,
+        issueProof(plan, 'elicitation', now),
+      );
+      expect(ended).toMatchObject({ ok: false, state: 'denied', sent: false });
+      expect(!ended.ok && ended.error.code).toBe('conflict');
+    }
+    expect(fake.sent).toHaveLength(1);
+  });
+
   it('refuses a page that is no Markdown page', async () => {
     const fake = fakeOf();
     fake.page = { ...fake.page, isMarkdown: false };

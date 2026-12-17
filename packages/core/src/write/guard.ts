@@ -847,6 +847,13 @@ export function replaceSection(
 
 const isBlank = (text: string): boolean => text.trim() === '';
 
+// How many pages of the list of a category a plan of a new page looks
+// through for its title, 25 entries each (ADR 0029). shortcut: a longer
+// category is not searched to its end, and ChurchTools' refusal of a
+// second title stays the guard there; search further when categories
+// grow that long.
+const titleSearchPages = 8;
+
 /** What a plan of a write of the wiki rests on, read now. */
 type Derived =
   | {
@@ -858,10 +865,11 @@ type Derived =
       readonly title: string;
       readonly text: string;
       /**
-       * The category already has this page with this text, as a repeat
-       * of the same create on the same day leaves it (ADR 0029).
+       * A page of the category with this title: `repeat` with this text,
+       * as the same create on the same day leaves it, `taken` with
+       * another, found while planning (ADR 0029).
        */
-      readonly repeat?: true;
+      readonly existing?: 'repeat' | 'taken';
     }
   | {
       readonly kind: 'change';
@@ -1176,13 +1184,17 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
 
   // Reads what a plan of a write of the wiki rests on. The day is that of
   // the marking of a new page or a section, the run that of a section a
-  // run of a routine adds.
+  // run of a routine adds. Only a plan searches the whole list of a
+  // category for the title of a new page; a commit looks at the first
+  // page of it, which it reads anyway, so that it costs no more requests
+  // after the confirmation.
   const derive = async (
     ctx: TenantContext,
     intent: WikiIntent,
     day: IsoDate | undefined,
     restoring = false,
     run?: { readonly routine: string; readonly period: string },
+    planning = false,
   ): Promise<Derived> => {
     if (intent.kind === 'wikiPageCreate') {
       if (isBlank(intent.text)) {
@@ -1199,25 +1211,26 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         ctx,
         intent.categoryId,
         intent.title,
+        planning ? titleSearchPages : 1,
       );
       // A page with the title: the same create once more, which adds
       // nothing, or another page, which ChurchTools would refuse only
-      // after the confirmation (ADR 0029).
-      let repeat = false;
+      // after the confirmation. A plan says so only after the policy, so
+      // that a write it refuses learns nothing of the category (ADR 0029).
+      let existing: 'repeat' | 'taken' | undefined;
       if (typeof titled === 'string') {
         const { page } = await client.writes.wikiPageState(
           ctx,
           intent.categoryId,
           titled,
         );
-        if (page.text !== storedWikiText(text)) {
-          throw refuse('conflict', writeSentences.titleTaken);
-        }
-        repeat = true;
+        if (page.text === storedWikiText(text)) existing = 'repeat';
+        else if (planning) existing = 'taken';
+        else throw refuse('conflict', writeSentences.titleTaken);
       }
       return {
         kind: 'create',
-        ...(repeat ? { repeat: true as const } : {}),
+        ...(existing === undefined ? {} : { existing }),
         contentHash: contentHashOf([intent.title, text]),
         serverTime,
         title: intent.title,
@@ -1362,7 +1375,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       run === undefined
         ? undefined
         : { routine: run.routine, period: run.period };
-    const derived = await derive(ctx, wiki, day, false, origin);
+    const derived = await derive(ctx, wiki, day, false, origin, true);
     // The policy, with the counters of the day and of the run only read
     // (ADR 0032). A plan it sends to the queue is sealed all the same
     // (ADR 0031).
@@ -1376,6 +1389,9 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         ? undefined
         : { routine: run.routine, runWrites: run.runWrites },
     );
+    if (derived.kind === 'create' && derived.existing === 'taken') {
+      throw refuse('conflict', writeSentences.titleTaken);
+    }
     // An account of a run with rights its routines do not need: the write
     // goes to the queue, the run goes on, unless the exception of the
     // policy holds today (ADR 0032).
@@ -1387,7 +1403,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     // as Ecclium's own: a repeat, which adds nothing (ADR 0032).
     if (
       (derived.kind === 'change' && derived.marking === 'own') ||
-      (derived.kind === 'create' && derived.repeat === true)
+      (derived.kind === 'create' && derived.existing === 'repeat')
     ) {
       ctx.log.info('marking_repeated', {});
       return Object.freeze({
@@ -1833,7 +1849,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       contentHash: derived.contentHash,
       serverTime: derived.serverTime,
       facts: factsOf(derived),
-      ...(derived.kind === 'create' && derived.repeat === true
+      ...(derived.kind === 'create' && derived.existing === 'repeat'
         ? { skip: 'already_written' as const }
         : {}),
       before:

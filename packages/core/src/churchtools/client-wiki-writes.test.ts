@@ -692,7 +692,7 @@ describe('the state of a category before a new page', () => {
           date: 'Sun, 01 Nov 2026 20:00:00 GMT',
         },
       });
-    const state = await writes.wikiCategoryState(ctx(), 4, 'Bericht');
+    const state = await writes.wikiCategoryState(ctx(), 4, 'Bericht', 8);
     expect(state).toEqual({
       serverTime: Date.UTC(2026, 10, 1, 20, 0, 0),
       titled: null,
@@ -733,7 +733,7 @@ describe('the state of a category before a new page', () => {
     double
       .intercept({ path: categoryList, method: 'GET' })
       .reply(200, listOf(['Andere', 'Bericht'], 2, 2), json);
-    const state = await writes.wikiCategoryState(ctx(), 4, 'Bericht');
+    const state = await writes.wikiCategoryState(ctx(), 4, 'Bericht', 8);
     expect(state.titled).toBe('00000000-0000-4000-8000-000000000201');
     expect(double.calls().map((call) => call.searchParams['page'])).toEqual([
       '1',
@@ -749,9 +749,19 @@ describe('the state of a category before a new page', () => {
         .intercept({ path: categoryList, method: 'GET' })
         .reply(200, listOf(['Andere'], page, 9), json);
     }
-    const state = await writes.wikiCategoryState(ctx(), 4, 'Bericht');
+    const state = await writes.wikiCategoryState(ctx(), 4, 'Bericht', 8);
     expect(state.titled).toBeUndefined();
     expect(double.calls()).toHaveLength(8);
+  });
+
+  it('looks through no more pages than it is asked to', async () => {
+    const { double, writes, ctx } = setup();
+    double
+      .intercept({ path: categoryList, method: 'GET' })
+      .reply(200, listOf(['Andere'], 1, 2), json);
+    const state = await writes.wikiCategoryState(ctx(), 4, 'Bericht', 1);
+    expect(state.titled).toBeUndefined();
+    expect(double.calls()).toHaveLength(1);
   });
 
   it('gives no time without a date header', async () => {
@@ -760,7 +770,7 @@ describe('the state of a category before a new page', () => {
       .intercept({ path: categoryList, method: 'GET' })
       .reply(200, emptyList, json);
     expect(
-      (await writes.wikiCategoryState(ctx(), 4, 'Bericht')).serverTime,
+      (await writes.wikiCategoryState(ctx(), 4, 'Bericht', 8)).serverTime,
     ).toBeNull();
   });
 
@@ -770,14 +780,18 @@ describe('the state of a category before a new page', () => {
       .intercept({ path: categoryList, method: 'GET' })
       .reply(200, JSON.stringify({ data: 'x' }), json);
     expect(
-      (await errorOf(writes.wikiCategoryState(ctx(), 4, 'Bericht'))).code,
+      (await errorOf(writes.wikiCategoryState(ctx(), 4, 'Bericht', 8))).code,
     ).toBe('upstream');
     expect(
-      (await errorOf(writes.wikiCategoryState(ctx(), 0, 'Bericht'))).code,
+      (await errorOf(writes.wikiCategoryState(ctx(), 0, 'Bericht', 8))).code,
+    ).toBe('validation');
+    expect(
+      (await errorOf(writes.wikiCategoryState(ctx(), 4, 'Bericht', 0))).code,
     ).toBe('validation');
     expect(lines.map((line) => line.event)).toEqual([
       'churchtools_wiki_pages_refused',
       'churchtools_wiki_input_refused',
+      'churchtools_wiki_write_input_refused',
     ]);
   });
 });

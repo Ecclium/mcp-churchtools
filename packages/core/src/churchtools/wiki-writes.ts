@@ -72,8 +72,8 @@ export interface WikiCategoryState {
   readonly serverTime: number | null;
   /**
    * The GUID of a page of the category with the same title, null when the
-   * whole list has none, undefined when the list is longer than the read
-   * looks (ADR 0029).
+   * whole list has none, undefined when the list is longer than the pages
+   * the read looks through (ADR 0029).
    */
   readonly titled: string | null | undefined;
 }
@@ -92,12 +92,6 @@ export type ReadWikiCategory = (
   readonly pages: readonly { readonly guid: string; readonly title: string }[];
   readonly more: boolean;
 }>;
-
-// How many pages of the list the read before a new page looks through for
-// the same title, 25 entries each. shortcut: a longer category is not
-// searched to its end, and ChurchTools' refusal of a second title stays
-// the guard there; search further when categories grow that long.
-const titleSearchPages = 8;
 
 /** How the client reads a page for the writes: the page and its `date`. */
 export type ReadWikiPage = (
@@ -157,15 +151,18 @@ export interface WikiWrites {
   /**
    * Reads the list of pages of a category with the time of ChurchTools,
    * for the read right before creating a page, which has no page of its
-   * own to read yet, and looks in it for a page with the same title, so
-   * that a repeated create ends before its confirmation (ADR 0029).
+   * own to read yet, and looks in its first pages for a page with the
+   * same title, so that a repeated create ends before its confirmation
+   * (ADR 0029).
    *
+   * @param pages - How many pages of the list to look through at most.
    * @throws {EccliumError} As the read of the pages of a category.
    */
   wikiCategoryState(
     ctx: TenantContext,
     categoryId: number,
     title: string,
+    pages: number,
   ): Promise<WikiCategoryState>;
   /**
    * Reads the name of a category from `GET /api/wiki/categories`, for the
@@ -419,7 +416,9 @@ export function createWikiWrites(options: WikiWritesOptions): WikiWrites {
     ctx: TenantContext,
     categoryId: number,
     title: string,
+    pages: number,
   ): Promise<WikiCategoryState> => {
+    checkInput(ctx, isWholeFromOne(pages));
     // The time of ChurchTools comes from the first page, the read right
     // before the create.
     const first = await readCategory(ctx, categoryId, 1);
@@ -434,7 +433,7 @@ export function createWikiWrites(options: WikiWritesOptions): WikiWrites {
       const found = list.pages.find((entry) => entry.title === title);
       if (found !== undefined) return state(found.guid);
       if (!list.more) return state(null);
-      if (page === titleSearchPages) return state(undefined);
+      if (page === pages) return state(undefined);
       list = await readCategory(ctx, categoryId, page + 1);
     }
   };
