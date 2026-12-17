@@ -290,7 +290,12 @@ describe('the build of the pipeline', () => {
       return { state, keys };
     };
     const eventId = '11111111-2222-4333-8444-555555555555';
-    const day = '2026-11-03' as IsoDate;
+    // Today, on the clock of the process: a snapshot past its retention
+    // does not open (ADR 0031).
+    const day = new Date().toISOString().slice(0, 10) as IsoDate;
+    const dayAfter = new Date(Date.parse(day) + 86_400_000)
+      .toISOString()
+      .slice(0, 10) as IsoDate;
     const ctx = {
       tenantId: 'default',
       instance: 'https://example.church.tools',
@@ -328,11 +333,11 @@ describe('the build of the pipeline', () => {
       ]);
       // The same day keys as those the start destroys through.
       expect(readdirSync(join(keys, 'snapshot'))).toEqual([
-        'default.2026-11-03.key',
+        `default.${day}.key`,
       ]);
       expect((await snapshots.load(ctx, eventId)).kind).toBe('found');
       // Records and day keys go together once past their retention.
-      expect(await snapshots.purgeBefore('2026-11-04' as IsoDate)).toEqual({
+      expect(await snapshots.purgeBefore(dayAfter)).toEqual({
         records: 1,
         dayKeys: 1,
         complete: true,
@@ -378,7 +383,7 @@ describe('the build of the pipeline', () => {
         'a',
         { mode: 0o600 },
       );
-      expect(await snapshots.purgeBefore('2026-11-04' as IsoDate)).toEqual({
+      expect(await snapshots.purgeBefore(dayAfter)).toEqual({
         records: 1,
         dayKeys: 0,
         complete: true,
