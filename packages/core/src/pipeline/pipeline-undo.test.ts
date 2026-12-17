@@ -346,7 +346,7 @@ describe('the undo of the pipeline (ADR 0031)', () => {
     reads(5, before);
     writeBack(5, before, after);
     const redone = await pipeline.undo(
-      { eventId: undone.undoId as string, overwrite: false },
+      { eventId: undone.undoId, overwrite: false },
       request(),
     );
     expect(redone).toMatchObject({ kind: 'done', version: 6 });
