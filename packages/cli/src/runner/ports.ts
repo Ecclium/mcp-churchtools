@@ -36,6 +36,7 @@ import {
   replacePrivateFile,
   type RoutineLocks,
   type StderrLineWriter,
+  type RequestThrottle,
   type WriteHalt,
   writesHalted,
 } from '@ecclium/mcp-churchtools-core/composition';
@@ -93,6 +94,11 @@ export interface RunnerPortsOptions {
   readonly locks: RoutineLocks;
   /** The halt of writes, one per process. */
   readonly writeHalt: WriteHalt;
+  /**
+   * The throttle of requests to ChurchTools, one per process, which the
+   * pipeline of every run shares (ADR 0034).
+   */
+  readonly throttle?: RequestThrottle | undefined;
   /** Where a notice to `stdout` goes. */
   readonly output: Output;
   /** The ID of the process, for the temporary name of a draft. */
@@ -181,6 +187,7 @@ export function composeRunnerPorts(options: RunnerPortsOptions): RunnerPorts {
       createTransport: options.createTransport,
       routineId,
       writeHalt: options.writeHalt,
+      throttle: options.throttle,
       // A routine without an entry reads with the own account of the
       // runner; only the runner passes this (ADR 0033, ADR 0036).
       ownAccount: true,

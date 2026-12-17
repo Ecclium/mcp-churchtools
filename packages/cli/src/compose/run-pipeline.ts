@@ -8,9 +8,10 @@
  * with the next run and no restart of a daemon is needed. Everything that
  * outlives a run sits on disk or comes from the runner: the counters of
  * the day, the queue, the snapshots, the audit file and the halt of
- * writes of the process, which every pipeline of the runner shares. The
- * throttle of the requests to ChurchTools is one per pipeline, so runs
- * that a daemon starts at the same time each have their own.
+ * writes of the process, which every pipeline of the runner shares, and so
+ * does the throttle of the requests to ChurchTools: a new pipeline starts
+ * with the places the runs before it left, not with a full bucket (ADR
+ * 0034).
  *
  * Which account: the alias comes from the entries of the routine in the
  * policy of the configuration, never from the caller. A routine whose
@@ -142,6 +143,7 @@ const withAccount = (
     auditFile: options.auditFile,
     createTransport: options.createTransport,
     writeHalt: options.writeHalt,
+    throttle: options.throttle,
   });
   return Object.freeze({
     ok: true,

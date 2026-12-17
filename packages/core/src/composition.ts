@@ -124,6 +124,13 @@ export { createMemoryPlanStore } from './write/plan-store.js';
 // The counter of the writes of a run, which the composition root makes
 // once per run and hands on, like the stores (ADR 0032).
 export { createRunWrites, type RunWrites } from './write/run-writes.js';
+// The throttle of requests to ChurchTools, which the runner makes once per
+// process and hands to the pipeline of every run, so that the rate holds
+// for the process, not for each run (ADR 0034, ADR 0057).
+export {
+  createRequestThrottle,
+  type RequestThrottle,
+} from './throttle/index.js';
 // The halt of writes of a process, which the composition root makes once
 // and hands to every pipeline of the runner (ADR 0029). The runner reads it
 // before a run that would write, so that a halted process neither reads

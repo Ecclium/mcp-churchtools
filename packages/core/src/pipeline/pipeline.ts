@@ -85,6 +85,7 @@ import {
   writeStateOutcomes,
 } from '../audit/index.js';
 import { createChurchToolsClient } from '../churchtools/index.js';
+import type { RequestThrottle } from '../throttle/index.js';
 import type { WriteConfirmation } from '../config/index.js';
 import {
   describeError,
@@ -935,6 +936,13 @@ export interface ToolPipelineOptions {
   readonly origin: string;
   /** Requests per minute to ChurchTools, from the configuration. */
   readonly requestsPerMinute: number;
+  /**
+   * The throttle of the origin, made by the composition root with
+   * `createRequestThrottle` and shared by every pipeline it builds for the
+   * runs of the runner, so that the rate holds for the process (ADR
+   * 0034). Without it the client of this pipeline makes its own.
+   */
+  readonly throttle?: RequestThrottle | undefined;
   /** A frozen clock whose own method is frozen as well. */
   readonly clock: Clock;
   /** Where the log lines of each call go. */
@@ -1506,6 +1514,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     origin,
     requestsPerMinute: options.requestsPerMinute,
     clock,
+    throttle: options.throttle,
   });
   // The write guard of this pipeline, the only code that writes, built
   // here like the client, so that the composition root never sees either

@@ -42,6 +42,7 @@ import {
   type FileQuotaStore,
   type QueueKeeper,
   type SnapshotKeeper,
+  type RequestThrottle,
   type StderrLineWriter,
   type WriteHalt,
 } from '@ecclium/mcp-churchtools-core/composition';
@@ -79,6 +80,12 @@ export interface ComposeOptions {
    * its own writes after a failed line of the audit.
    */
   readonly writeHalt?: WriteHalt | undefined;
+  /**
+   * The throttle of requests to ChurchTools of the process, which the
+   * runner hands to the pipeline of each run (ADR 0034). Without it the
+   * pipeline has its own.
+   */
+  readonly throttle?: RequestThrottle | undefined;
 }
 
 /**
@@ -259,6 +266,7 @@ export function composeToolPipeline(options: ComposeOptions): ComposedPipeline {
       transport,
       origin: config.churchtoolsOrigin,
       requestsPerMinute: config.churchtoolsRequestsPerMinute,
+      throttle: options.throttle,
       clock,
       logging: { writer, minLevel },
       // The checked policy, for the read budget and the limits of writes
