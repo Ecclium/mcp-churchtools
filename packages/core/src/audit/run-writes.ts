@@ -469,18 +469,20 @@ export type AuditRunOfWrite =
   | { readonly kind: 'run'; readonly run: AuditRunRef }
   /**
    * The write belongs to no run: its own line names none, and for an
-   * approval the line that queued its entry names none either; or no line
-   * of the range names the write while every line was read.
+   * approval the line that queued its entry names none either.
    */
   | { readonly kind: 'none' }
   /**
    * The files cannot tell: the line of the write is not found while a
-   * file or a line could not be read (`incomplete`), or an approval names
-   * an entry whose queueing line is not in the range (`queued_missing`).
+   * file or a line could not be read (`incomplete`), no line of the range
+   * names the write while every line was read (`no_line`), or an approval
+   * names an entry whose queueing line is not in the range
+   * (`queued_missing`). A write without a line may be one of a run whose
+   * line was lost, so no line proves no run.
    */
   | {
       readonly kind: 'unknown';
-      readonly reason: 'incomplete' | 'queued_missing';
+      readonly reason: 'incomplete' | 'no_line' | 'queued_missing';
     };
 
 /** Options of {@link findRunOfWrite}. */
@@ -562,12 +564,15 @@ export function findRunOfWrite(
     if (outcome !== 'read' && outcome !== 'gone') complete = false;
   }
   const none: AuditRunOfWrite = Object.freeze({ kind: 'none' });
-  const unknown = (reason: 'incomplete' | 'queued_missing'): AuditRunOfWrite =>
-    Object.freeze({ kind: 'unknown', reason });
+  const unknown = (
+    reason: 'incomplete' | 'no_line' | 'queued_missing',
+  ): AuditRunOfWrite => Object.freeze({ kind: 'unknown', reason });
   const runOf = (run: AuditRunRef): AuditRunOfWrite =>
     Object.freeze({ kind: 'run', run });
   const found = own;
-  if (found === undefined) return complete ? none : unknown('incomplete');
+  if (found === undefined) {
+    return unknown(complete ? 'no_line' : 'incomplete');
+  }
   if (found.ref !== undefined) return runOf(found.ref);
   if (found.queueId === undefined) return none;
   const queued = queuedBy.get(found.queueId);

@@ -285,6 +285,8 @@ describe('the command line', () => {
     [['undo', 'x', '--log', 'y'], 'option'],
     // One write or one run, never both.
     [['undo', 'x', '--run', 'y'], 'option'],
+    [['undo', 'x', '--runner', '--server'], 'option'],
+    [['undo', '--run', 'y', '--server'], 'option'],
     [['undo', '--run'], 'value'],
     [['undo', '--run', 'a', '--run', 'b'], 'repeated'],
     [['undo', '--run', 'a', 'b', 'c'], 'command'],
@@ -811,6 +813,7 @@ describe('ecclium undo in the command line', () => {
 
   it.each([
     [['undo', '11111111-2222-4333-8444-555555555555'], 'stdio'],
+    [['undo', '11111111-2222-4333-8444-555555555555', '--server'], 'stdio'],
     [['undo', '11111111-2222-4333-8444-555555555555', '--runner'], 'runner'],
     [['undo', '--runner', '11111111-2222-4333-8444-555555555555'], 'runner'],
     [['undo', '--run', '11111111-2222-4333-8444-555555555555'], 'runner'],

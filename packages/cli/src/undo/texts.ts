@@ -37,6 +37,7 @@ export type UndoProblem =
   | 'run_nothing_written'
   | 'audit_incomplete'
   | 'queued_missing'
+  | 'no_line'
   | 'routine_busy'
   | 'routine_lock_failed'
   | 'run_needs_runner'
@@ -81,6 +82,10 @@ export const undoProblems: Readonly<Record<UndoProblem, UndoEnding>> =
     ),
     queued_missing: ending(
       'Die Freigabe nennt einen Eintrag, dessen Zeile Ecclium in den Audit-Dateien der letzten 45 Tage nicht findet, etwa weil ‹ECCLIUM_AUDIT_RETENTION_MONTHS› die Datei schon gelöscht hat. Ob der Eintrag aus einem Lauf einer Routine stammt, bleibt damit offen, und Ecclium nimmt nichts zurück, damit es nicht mit dem falschen Konto schreibt. Nehmen Sie den Schreibvorgang in ChurchTools von Hand zurück.',
+      exitCodes.noInput,
+    ),
+    no_line: ending(
+      'Keine Zeile in den Audit-Dateien der letzten 45 Tage nennt diesen Schreibvorgang. Er könnte zu einem Lauf einer Routine gehören, dessen Zeile verloren ging, und Ecclium nimmt nichts zurück, damit es nicht mit dem falschen Konto schreibt. War es ein Schreibvorgang des Servers, rufen Sie den Befehl mit ‹--server› und der Konfiguration des Servers auf. Gehört er zu einem Lauf, nehmen Sie ihn in ChurchTools von Hand zurück. Prüfen Sie sonst die Kennung und ob ‹ECCLIUM_STATE_DIR› derselbe Ordner ist wie beim Server.',
       exitCodes.noInput,
     ),
     routine_busy: ending(

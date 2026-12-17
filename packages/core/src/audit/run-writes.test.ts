@@ -689,9 +689,11 @@ describe('findRunOfWrite', () => {
     const none = findRunOfWrite({ folder, eventId: idIn(client) });
     expect(none).toEqual({ kind: 'none' });
     expect(Object.isFrozen(none)).toBe(true);
-    // No line names the write, and every line was read.
+    // No line names the write, and every line was read: that proves no
+    // run, as the line of a write of a run may be lost.
     expect(findRunOfWrite({ folder, eventId: idOf(999_997) })).toEqual({
-      kind: 'none',
+      kind: 'unknown',
+      reason: 'no_line',
     });
   });
 
@@ -797,7 +799,7 @@ describe('findRunOfWrite', () => {
     );
     expect(
       findRunOfWrite({ folder, eventId: idIn(old), since: '2026-11-09' }),
-    ).toEqual({ kind: 'none' });
+    ).toEqual({ kind: 'unknown', reason: 'no_line' });
     expect(opened).toEqual([
       nameOf('2026-11-09', 1),
       nameOf('2026-11-09', 2),
