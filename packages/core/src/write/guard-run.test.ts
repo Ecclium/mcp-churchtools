@@ -131,7 +131,9 @@ const contextOf = (
   } as unknown as TenantContext;
 };
 
-const guardOf = () =>
+// With snapshots that keep nothing unless a test turns them off: the
+// policy confirms only a write that can be taken back (ADR 0031).
+const guardOf = (options: { readonly snapshots?: false } = {}) =>
   createWriteGuard({
     client,
     clock: createTestClock(now),
@@ -139,6 +141,14 @@ const guardOf = () =>
     policy,
     quota: createMemoryQuotaStore(),
     markerKey,
+    ...(options.snapshots === false
+      ? {}
+      : {
+          snapshots: {
+            save: () => Promise.resolve(),
+            load: () => Promise.resolve({ kind: 'missing' } as const),
+          },
+        }),
   });
 
 const runOf = (): RunPlanRequest => ({
@@ -209,6 +219,24 @@ describe('a plan of a run in the write guard', () => {
       version: 4,
     });
     expect(sent).toHaveLength(1);
+  });
+
+  it('never commits a plan of a run without snapshots, and sends nothing', async () => {
+    const guard = guardOf({ snapshots: false });
+    const plan = await planned(guard);
+    const result = await guard.commitForRun(
+      contextOf(),
+      plan,
+      createRunWrites(),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      state: 'denied',
+      sent: false,
+      target,
+      error: { code: 'policy_denied', message: writeSentences.notForRun },
+    });
+    expect(sent).toHaveLength(0);
   });
 
   it('never commits on the way of a tool, whatever proof comes with it', async () => {

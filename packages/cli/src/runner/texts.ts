@@ -31,6 +31,8 @@ export const runnerStartTexts = Object.freeze({
     `Der Runner startet nicht: Die Einträge der Routine ${quote(routineId)} in der Richtlinie nennen zwei verschiedene Konten. Ein Lauf liest und schreibt mit genau einem Konto. Nennen Sie in allen Einträgen der Routine dasselbe ‹credential›.`,
   read_only_wiki: (routineId: string): string =>
     `Der Runner startet nicht: Die Routine ${quote(routineId)} schreibt ins Wiki, und ‹ECCLIUM_READ_ONLY› steht nicht auf ‹false›. Ein Lauf würde lesen und das Modell fragen und dann nichts schreiben. Setzen Sie ‹ECCLIUM_READ_ONLY=false›, wenn der Runner schreiben soll, oder nehmen Sie die Routine aus dem Ordner. Eine Vorschau mit ‹--preview› läuft auch so.`,
+  snapshots_off_wiki: (routineId: string): string =>
+    `Der Runner startet nicht: Die Routine ${quote(routineId)} schreibt ins Wiki, und ‹ECCLIUM_SNAPSHOTS› steht auf ‹off›. Ein Lauf schreibt ohne Menschen, und ohne Snapshot liesse sich sein Schreibvorgang nicht zurücknehmen. Entfernen Sie ‹ECCLIUM_SNAPSHOTS› oder setzen Sie es auf ‹on›, oder nehmen Sie die Routine aus dem Ordner. Eine Vorschau mit ‹--preview› läuft auch so.`,
   routine_unknown:
     'Eine Routine mit dieser Kennung gibt es im Ordner aus ‹ECCLIUM_ROUTINES_DIR› nicht. Ecclium nennt die Kennung nicht noch einmal. Prüfen Sie die Schreibweise: Die Kennung ist der Name der Datei ohne ‹.yaml›.',
   routine_invalid:

@@ -133,6 +133,9 @@ export function checkRunnerConfig(options: RunnerCheckOptions): ExitCode {
       case 'read_only_wiki':
         output.stdout(runnerStartTexts.read_only_wiki(problem.routineId));
         break;
+      case 'snapshots_off_wiki':
+        output.stdout(runnerStartTexts.snapshots_off_wiki(problem.routineId));
+        break;
       // The configuration passed above, and no routine is named.
       case 'config':
       case 'routine_unknown':

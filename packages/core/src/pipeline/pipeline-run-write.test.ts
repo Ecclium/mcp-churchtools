@@ -509,6 +509,12 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((item) => item.close()));
 });
 
+// Snapshots that keep nothing, for the tests that look at other things.
+const keepNothing: WriteSnapshots = Object.freeze({
+  save: () => Promise.resolve(),
+  load: () => Promise.resolve({ kind: 'missing' } as const),
+});
+
 const setup = (
   options: {
     readonly policy?: Policy;
@@ -606,9 +612,9 @@ const setup = (
     ...(options.writeHalt === undefined
       ? {}
       : { writeHalt: options.writeHalt }),
-    ...(options.snapshots === undefined
-      ? {}
-      : { snapshots: options.snapshots }),
+    // Snapshots by default, as the policy confirms only a write that can
+    // be taken back (ADR 0031).
+    snapshots: options.snapshots ?? keepNothing,
   });
   const events = () =>
     auditLines.map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -676,11 +682,13 @@ const operatorRequest = (): ToolRequest => ({
   signal: new AbortController().signal,
 });
 
+// With the ID to take it back, as every write of a run keeps a snapshot.
 const verified = (version: number, at = target) => ({
   ok: true,
   state: 'verified',
   target: at,
   version,
+  undoId: expect.any(String) as unknown,
 });
 
 const refused = (code: string, transient = false) => ({

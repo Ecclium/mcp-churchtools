@@ -105,6 +105,7 @@ const reportOf = (
 const everyText = (): string[] => [
   runnerStartTexts.credential_mixed(routineId),
   runnerStartTexts.read_only_wiki(routineId),
+  runnerStartTexts.snapshots_off_wiki(routineId),
   runnerStartTexts.routine_unknown,
   runnerStartTexts.routine_invalid,
   routinesProblemText({

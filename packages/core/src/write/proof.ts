@@ -105,7 +105,8 @@ Object.freeze(Proof);
 // core does not run. Only the operator for one that always goes to the
 // queue, such as an operation of the escape hatch. Otherwise the echo only
 // where the plan was derived to allow it, the policy only for a write of
-// the core that may run unattended and was planned for a run, and the
+// the core that may run unattended, was planned for a run and can be taken
+// back from its snapshot, as no person saw it (ADR 0031), and the
 // client and the operator for
 // any plan that reaches them (ADR 0029, ADR 0071).
 const allows = (plan: PlanView, path: ConfirmationPath): boolean => {
@@ -119,6 +120,7 @@ const allows = (plan: PlanView, path: ConfirmationPath): boolean => {
       return (
         rules.module === 'core' &&
         rules.unattended === 'policy' &&
+        rules.reversible === 'snapshot' &&
         plan.run !== undefined
       );
     case 'elicitation':

@@ -165,6 +165,9 @@ export const reportStart = (
     case 'read_only_wiki':
       output.stderr(runnerStartTexts.read_only_wiki(problem.routineId));
       return exitCodes.invalidConfig;
+    case 'snapshots_off_wiki':
+      output.stderr(runnerStartTexts.snapshots_off_wiki(problem.routineId));
+      return exitCodes.invalidConfig;
     case 'routine_unknown':
       output.stderr(runnerStartTexts.routine_unknown);
       return exitCodes.usage;
