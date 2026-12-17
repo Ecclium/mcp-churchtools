@@ -158,8 +158,13 @@ const install = (
 const pagePath = `/api/wiki/categories/7/pages/${guid}`;
 
 // Answers the reads and writes of the one page of the wiki from its state,
-// for as many calls as a test makes.
-const serveWiki = (double: MockedHttpTransport, page: FakePage): void => {
+// for as many calls as a test makes. A write changes the page when it
+// arrives and answers `patchDelayMs` later.
+const serveWiki = (
+  double: MockedHttpTransport,
+  page: FakePage,
+  patchDelayMs = 0,
+): void => {
   double
     .intercept({ path: '/api/permissions/global', method: 'GET' })
     .reply(
@@ -196,7 +201,7 @@ const serveWiki = (double: MockedHttpTransport, page: FakePage): void => {
       responseOptions: json,
     }))
     .persist();
-  double
+  const write = double
     .intercept({ path: pagePath, method: 'PATCH' })
     .reply((opts) => {
       const body =
@@ -206,8 +211,10 @@ const serveWiki = (double: MockedHttpTransport, page: FakePage): void => {
       page.text = (JSON.parse(body) as { text: string }).text;
       page.version += 1;
       return { statusCode: 200, data: '{}', responseOptions: json };
-    })
-    .persist();
+    });
+  // A delay of 0 holds the answer for good in the mock of undici.
+  if (patchDelayMs > 0) write.delay(patchDelayMs);
+  write.persist();
 };
 
 const doubles: MockedHttpTransport[] = [];
@@ -224,21 +231,21 @@ const patches = (): number =>
     .filter(({ method }) => method === 'PATCH').length;
 
 const transportFor =
-  (page: FakePage) =>
+  (page: FakePage, patchDelayMs = 0) =>
   (settings: HttpTransportOptions): MockedHttpTransport['transport'] => {
     const double = createChurchToolsDouble({
       token: settings.token,
       origin: settings.origin,
       logger: settings.logger,
     });
-    serveWiki(double, page);
+    serveWiki(double, page, patchDelayMs);
     doubles.push(double);
     return double.transport;
   };
 
 // One start of the server over the folders of an installation, with a
 // process that only records and a binding without a port.
-const start = (installation: Installation) => {
+const start = (installation: Installation, patchDelayMs = 0) => {
   const text: string[] = [];
   const writeSync = (
     _fd: number,
@@ -274,7 +281,7 @@ const start = (installation: Installation) => {
     writeSync,
     clock,
     host,
-    createTransport: transportFor(installation.page),
+    createTransport: transportFor(installation.page, patchDelayMs),
     listen: (settings) => {
       listened.push(settings);
       const app = createHttpApp(settings);
@@ -611,6 +618,41 @@ describe('ecclium serve-http with writes', () => {
       writeState: 'verified',
     });
     await session.stop();
+  });
+
+  // The close waits for a call on its way before it closes the transport
+  // and the audit file, so that the line of a write that may have landed
+  // reaches the file (ADR 0073).
+  it('waits at SIGTERM for a write on its way, and its line reaches the audit file', async () => {
+    const installation = install();
+    const session = start(installation, 300);
+    const app = await session.bound;
+    const asked = await modern(app, writer, section('Beim Beenden'));
+    const writing = modern(app, writer, section('Beim Beenden'), {
+      ...yes,
+      requestState: asked['requestState'],
+    });
+    while (patches() === 0) await new Promise((done) => setTimeout(done, 5));
+    const stopped = session.stop();
+    // The close ends the request in process at once; its answer does not
+    // matter here, only the line in the file.
+    await writing.catch(() => undefined);
+    expect(await stopped).toBe(exitCodes.terminated);
+    const auditDir = join(
+      installation.environment['ECCLIUM_STATE_DIR'] as string,
+      'audit',
+    );
+    const filed = readdirSync(auditDir, { recursive: true })
+      .map((name) => join(auditDir, String(name)))
+      .filter((path) => path.endsWith('.jsonl'))
+      .flatMap((path) => readFileSync(path, 'utf8').split('\n'))
+      .filter((line) => line.includes('"tool_call"'))
+      .map((line) => JSON.parse(line) as Json);
+    // The write ran to its end after its request closed (ADR 0029).
+    expect(filed.map((line) => line['writeState'])).toEqual([
+      'planned',
+      'verified',
+    ]);
   });
 
   it('writes nothing after a no', async () => {

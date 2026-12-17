@@ -102,6 +102,20 @@ describe('the counted pipeline', () => {
     expect(Object.isFrozen(counted)).toBe(true);
   });
 
+  it('holds each call in running while it runs', async () => {
+    const running = new Set<Promise<ToolOutcome>>();
+    const outcome = redactedOutcome({ text: 'a' });
+    const counted = countedPipeline(
+      pipelineOf([outcome]),
+      createHttpMetrics(),
+      running,
+    );
+    const call = counted.call('ct_example_echo', {}, request);
+    expect(running.size).toBe(1);
+    expect(await call).toBe(outcome);
+    expect(running.size).toBe(0);
+  });
+
   it('hands the outcome on when the counter throws', async () => {
     const outcome = redactedOutcome({ text: 'a' });
     const counted = countedPipeline(pipelineOf([outcome]), {
