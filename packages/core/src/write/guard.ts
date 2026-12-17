@@ -229,6 +229,8 @@ export const writeSentences = Object.freeze({
     'The account of the server may not change pages in this category of the wiki.',
   notMarkdown:
     'The page is no Markdown page. This server changes only Markdown pages.',
+  titleTaken:
+    'A page with this title already exists in the category. Choose another title, or change that page instead.',
   changedBefore:
     'The page changed since it was read. Read it again and plan the change on its current version.',
   changedSincePlan:
@@ -855,6 +857,11 @@ type Derived =
       /** The title and the text of the new page. */
       readonly title: string;
       readonly text: string;
+      /**
+       * The category already has this page with this text, as a repeat
+       * of the same create on the same day leaves it (ADR 0029).
+       */
+      readonly repeat?: true;
     }
   | {
       readonly kind: 'change';
@@ -1188,12 +1195,29 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       }
       const { text } = marked(ctx, intent.text, day);
       fits(text);
-      const { serverTime } = await client.writes.wikiCategoryState(
+      const { serverTime, titled } = await client.writes.wikiCategoryState(
         ctx,
         intent.categoryId,
+        intent.title,
       );
+      // A page with the title: the same create once more, which adds
+      // nothing, or another page, which ChurchTools would refuse only
+      // after the confirmation (ADR 0029).
+      let repeat = false;
+      if (typeof titled === 'string') {
+        const { page } = await client.writes.wikiPageState(
+          ctx,
+          intent.categoryId,
+          titled,
+        );
+        if (page.text !== storedWikiText(text)) {
+          throw refuse('conflict', writeSentences.titleTaken);
+        }
+        repeat = true;
+      }
       return {
         kind: 'create',
+        ...(repeat ? { repeat: true as const } : {}),
         contentHash: contentHashOf([intent.title, text]),
         serverTime,
         title: intent.title,
@@ -1361,7 +1385,10 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         : rightsDriftOf(ctx, run, permissions.granted, day);
     // The same section, marked on the same day, already stands on the page
     // as Ecclium's own: a repeat, which adds nothing (ADR 0032).
-    if (derived.kind === 'change' && derived.marking === 'own') {
+    if (
+      (derived.kind === 'change' && derived.marking === 'own') ||
+      (derived.kind === 'create' && derived.repeat === true)
+    ) {
       ctx.log.info('marking_repeated', {});
       return Object.freeze({
         outcome: Object.freeze({ kind: 'skipped', reason: 'already_written' }),
@@ -1799,6 +1826,9 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       contentHash: derived.contentHash,
       serverTime: derived.serverTime,
       facts: factsOf(derived),
+      ...(derived.kind === 'create' && derived.repeat === true
+        ? { skip: 'already_written' as const }
+        : {}),
       before:
         derived.kind === 'create'
           ? {

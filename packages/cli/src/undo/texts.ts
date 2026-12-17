@@ -463,6 +463,7 @@ const reasonsOf = (
       'Die Seite ist keine Markdown-Seite mehr. Ecclium ändert nur Markdown-Seiten und hat nichts geschrieben.',
       exitCodes.noPermission,
     ),
+    titleTaken: endings.changedMeanwhile,
     changedBefore: endings.changedMeanwhile,
     changedSincePlan: endings.changedMeanwhile,
     clock: ending(

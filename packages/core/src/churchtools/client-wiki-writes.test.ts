@@ -692,8 +692,11 @@ describe('the state of a category before a new page', () => {
           date: 'Sun, 01 Nov 2026 20:00:00 GMT',
         },
       });
-    const state = await writes.wikiCategoryState(ctx(), 4);
-    expect(state).toEqual({ serverTime: Date.UTC(2026, 10, 1, 20, 0, 0) });
+    const state = await writes.wikiCategoryState(ctx(), 4, 'Bericht');
+    expect(state).toEqual({
+      serverTime: Date.UTC(2026, 10, 1, 20, 0, 0),
+      titled: null,
+    });
     expect(Object.isFrozen(state)).toBe(true);
     expect(Object.getPrototypeOf(state)).toBeNull();
     expect(double.calls()[0]?.searchParams).toEqual({
@@ -704,12 +707,61 @@ describe('the state of a category before a new page', () => {
     assertOnlyReads(double);
   });
 
+  const listOf = (
+    titles: readonly string[],
+    current: number,
+    lastPage: number,
+  ) =>
+    JSON.stringify({
+      data: titles.map((title, index) => ({
+        guid: `00000000-0000-4000-8000-${String(current * 100 + index).padStart(12, '0')}`,
+        title,
+        isMarkdown: true,
+        version: 1,
+      })),
+      meta: {
+        count: titles.length,
+        pagination: { total: 25 * lastPage, limit: 25, current, lastPage },
+      },
+    });
+
+  it('finds a page with the title on a later page of the list, and only the same title', async () => {
+    const { double, writes, ctx } = setup();
+    double
+      .intercept({ path: categoryList, method: 'GET' })
+      .reply(200, listOf(['bericht', 'Bericht '], 1, 2), json);
+    double
+      .intercept({ path: categoryList, method: 'GET' })
+      .reply(200, listOf(['Andere', 'Bericht'], 2, 2), json);
+    const state = await writes.wikiCategoryState(ctx(), 4, 'Bericht');
+    expect(state.titled).toBe('00000000-0000-4000-8000-000000000201');
+    expect(double.calls().map((call) => call.searchParams['page'])).toEqual([
+      '1',
+      '2',
+    ]);
+    assertOnlyReads(double);
+  });
+
+  it('says it does not know when the list is longer than it looks', async () => {
+    const { double, writes, ctx } = setup();
+    for (let page = 1; page <= 8; page += 1) {
+      double
+        .intercept({ path: categoryList, method: 'GET' })
+        .reply(200, listOf(['Andere'], page, 9), json);
+    }
+    const state = await writes.wikiCategoryState(ctx(), 4, 'Bericht');
+    expect(state.titled).toBeUndefined();
+    expect(double.calls()).toHaveLength(8);
+  });
+
   it('gives no time without a date header', async () => {
     const { double, writes, ctx } = setup();
     double
       .intercept({ path: categoryList, method: 'GET' })
       .reply(200, emptyList, json);
-    expect((await writes.wikiCategoryState(ctx(), 4)).serverTime).toBeNull();
+    expect(
+      (await writes.wikiCategoryState(ctx(), 4, 'Bericht')).serverTime,
+    ).toBeNull();
   });
 
   it('fails as the read of the pages of a category does', async () => {
@@ -717,12 +769,12 @@ describe('the state of a category before a new page', () => {
     double
       .intercept({ path: categoryList, method: 'GET' })
       .reply(200, JSON.stringify({ data: 'x' }), json);
-    expect((await errorOf(writes.wikiCategoryState(ctx(), 4))).code).toBe(
-      'upstream',
-    );
-    expect((await errorOf(writes.wikiCategoryState(ctx(), 0))).code).toBe(
-      'validation',
-    );
+    expect(
+      (await errorOf(writes.wikiCategoryState(ctx(), 4, 'Bericht'))).code,
+    ).toBe('upstream');
+    expect(
+      (await errorOf(writes.wikiCategoryState(ctx(), 0, 'Bericht'))).code,
+    ).toBe('validation');
     expect(lines.map((line) => line.event)).toEqual([
       'churchtools_wiki_pages_refused',
       'churchtools_wiki_input_refused',

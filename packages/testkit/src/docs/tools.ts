@@ -51,7 +51,7 @@ const reversibleLabels = Object.freeze({
 const replayGuardLabels = Object.freeze({
   baseVersion: 'Basisversion: eine Version wird nur einmal geändert',
   marker:
-    'Kennzeichnung: Einen Abschnitt gleichen Inhalts am selben Tag überspringt der Kern, eine zweite Seite gleichen Titels weist ChurchTools ab',
+    'Kennzeichnung: Einen Abschnitt gleichen Inhalts am selben Tag überspringt der Kern, eine Seite, deren Titel die Kategorie schon hat, endet vor der Rückfrage: mit gleichem Text als übersprungen, sonst als Konflikt',
   nonce: 'Nonce: jede Bestätigung gilt einmal',
 });
 

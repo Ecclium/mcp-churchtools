@@ -111,6 +111,8 @@ interface Fake {
     isMarkdown: boolean;
   };
   createdText?: string;
+  // The GUID of a page the list of the category shows with the title.
+  titled?: string;
   readFails?: Error;
   readFailsAfterWrite?: Error;
   onRead?: () => void;
@@ -169,7 +171,10 @@ const clientOf = (fake: Fake): WriteClient => ({
     },
     wikiCategoryState: () => {
       fake.onRead?.();
-      return Promise.resolve({ serverTime: fake.time });
+      return Promise.resolve({
+        serverTime: fake.time,
+        titled: fake.titled ?? null,
+      });
     },
     wikiCategoryName: () =>
       fake.categoryNameFails === undefined
@@ -651,6 +656,30 @@ describe('planning', () => {
     const { guard, request } = setup();
     const error = await refusalOf(guard.plan(request, intent));
     expect([error.code, error.message]).toEqual([code, sentence]);
+  });
+
+  // A create repeated by the model, or one under a title a person took,
+  // ends before its confirmation instead of at ChurchTools' refusal after
+  // it (ADR 0029).
+  it('ends a new page whose title the category already has before the confirmation', async () => {
+    const fake = fakeOf();
+    const { guard, request, ctx } = setup(fake);
+    const first = planOf(await guard.plan(request, create));
+    await guard.commit(ctx, first, issueProof(first, 'elicitation', now));
+    expect(fake.sent).toHaveLength(1);
+    fake.titled = fake.created?.guid;
+    const again = await guard.plan(request, create);
+    expect(again.outcome).toEqual({
+      kind: 'skipped',
+      reason: 'already_written',
+    });
+    fake.createdText = '# Anders';
+    const error = await refusalOf(guard.plan(request, create));
+    expect([error.code, error.message]).toEqual([
+      'conflict',
+      writeSentences.titleTaken,
+    ]);
+    expect(fake.sent).toHaveLength(1);
   });
 
   it('refuses a page that is no Markdown page', async () => {

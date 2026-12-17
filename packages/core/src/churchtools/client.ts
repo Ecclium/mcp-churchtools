@@ -2082,9 +2082,14 @@ export function createChurchToolsClient(
         origin,
         readPage: (ctx, categoryId, guid) =>
           readWikiPage(ctx, categoryId, guid),
-        readCategory: async (ctx, categoryId) => ({
-          date: (await readWikiPageList(ctx, categoryId, 1)).date,
-        }),
+        readCategory: async (ctx, categoryId, page) => {
+          const { list, date } = await readWikiPageList(ctx, categoryId, page);
+          return {
+            date,
+            pages: list.data.map(({ guid, title }) => ({ guid, title })),
+            more: page < list.meta.pagination.lastPage,
+          };
+        },
         readCategories: (ctx) => wikiCategories(ctx),
       }),
       ...createCalendarWrites({
