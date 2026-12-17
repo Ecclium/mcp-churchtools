@@ -320,6 +320,47 @@ describe('the undo of the pipeline (ADR 0031)', () => {
     expect(logLines.some((entry) => entry.includes('"undo_call"'))).toBe(true);
   });
 
+  it('takes its own undo back, which writes the text of the first write again', async () => {
+    const { double, pipeline, keep, reads, events } = setup();
+    await keep();
+    // The undo: from the text of the write back to the text before it.
+    const writeBack = (from: number, text: string, to: string) => {
+      double
+        .intercept({ path: pagePath, method: 'GET' })
+        .reply(200, page(from, text), json);
+      double
+        .intercept({ path: pagePath, method: 'PATCH' })
+        .reply(200, '{}', json);
+      double
+        .intercept({ path: pagePath, method: 'GET' })
+        .reply(200, page(from + 1, to), json);
+    };
+    reads();
+    writeBack(4, after, before);
+    const undone = await pipeline.undo(
+      { eventId: written, overwrite: false },
+      request(),
+    );
+    if (undone.kind !== 'done') throw new Error('not done');
+    // The undo of the undo, from its own snapshot.
+    reads(5, before);
+    writeBack(5, before, after);
+    const redone = await pipeline.undo(
+      { eventId: undone.undoId as string, overwrite: false },
+      request(),
+    );
+    expect(redone).toMatchObject({ kind: 'done', version: 6 });
+    const sent = double
+      .calls()
+      .filter((call) => call.method === 'PATCH')
+      .map((call) => (JSON.parse(call.body ?? '{}') as { text?: string }).text);
+    expect(sent).toEqual([before, after]);
+    expect(events()).toMatchObject([
+      { type: 'undo', undoes: written, writeState: 'verified' },
+      { type: 'undo', undoes: undone.undoId, writeState: 'verified' },
+    ]);
+  });
+
   it('shows the change and writes nothing over a page changed since', async () => {
     const { pipeline, keep, reads, events } = setup();
     await keep();
