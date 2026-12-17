@@ -14,9 +14,9 @@ import {
 } from '@ecclium/mcp-churchtools-plugin-api';
 
 import {
-  HttpTransportError,
   type HttpResponse,
   type HttpTransport,
+  NotSentError,
 } from '../http/index.js';
 import type {
   ChurchToolsMissingEvent,
@@ -38,34 +38,6 @@ export interface RequestPath {
    */
   readonly reserved: WeakSet<TenantContext>;
 }
-
-/**
- * A write that failed before the transport was called: another tenant, no
- * place in the own throttle or a call already stopped. Nothing left the
- * process, so the write guard reports it as not sent (ADR 0072).
- *
- * @example
- * ```ts
- * throw new NotSentError('rate_limited', waitMessage('Ecclium', 4));
- * ```
- */
-export class NotSentError extends EccliumError {}
-
-/**
- * Tells whether a failed write certainly never left the process: it failed
- * before the transport, or the transport refused its target before any
- * socket (ADR 0072).
- *
- * @param error - What the write threw.
- * @returns Whether nothing was sent.
- * @example
- * ```ts
- * if (sentNothing(error)) report('not sent');
- * ```
- */
-export const sentNothing = (error: unknown): boolean =>
-  error instanceof NotSentError ||
-  (error instanceof HttpTransportError && error.category === 'refused');
 
 /** The limits of one operation. */
 export interface OperationLimits {
@@ -131,9 +103,10 @@ const enter = (ctx: TenantContext, path: RequestPath, write = false): void => {
 };
 
 /**
- * Takes the place of the one write of a call in the throttle before the
- * write guard uses up its confirmation, so that a full throttle stops the
- * write before anything is counted or kept (ADR 0029). The next write of
+ * Takes the place of the one write of a call in the throttle after the
+ * write guard used up its confirmation and before it counts the write and
+ * keeps its snapshot, so that a full throttle stops the write before
+ * anything is counted or kept (ADR 0029). The next write of
  * the call uses it; a call that sends none leaves it taken.
  *
  * @param ctx - The context of the call.

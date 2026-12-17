@@ -122,9 +122,9 @@ import {
 
 import { maxWikiWriteBytes } from '../churchtools/schemas.js';
 import { isWikiTitle, storedWikiText } from '../churchtools/wiki-writes.js';
-import { sentNothing } from '../churchtools/request.js';
 import type { ChurchToolsWrites } from '../churchtools/writes.js';
 import { canonicalOfWritten, contactKeysOf } from '../content/index.js';
+import { sentNothing } from '../http/index.js';
 import { contactKeysInSection } from '../run/content.js';
 import type { KeyMaterial } from '../keys/index.js';
 import {
@@ -1694,7 +1694,14 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     try {
       client.writes.reserve(ctx);
     } catch (error) {
-      return ended(ctx, 'failed', notSentOf(error), false, target, path);
+      return ended(
+        ctx,
+        'failed',
+        notSentOf(asError(error)),
+        false,
+        target,
+        path,
+      );
     }
     // Writing may have been switched off during the read.
     const stopNow = stopped(ctx, routine);
@@ -2670,11 +2677,8 @@ const notSentFailure = (code: ErrorCode, detail: string): EccliumError =>
       : `${writeSentences.notSent} ${detail}`,
   );
 
-const notSentOf = (error: unknown): EccliumError =>
-  notSentFailure(
-    asError(error).code,
-    isEccliumError(error) ? error.message : '',
-  );
+const notSentOf = (error: EccliumError): EccliumError =>
+  notSentFailure(error.code, error.message);
 
 const asError = (error: unknown): EccliumError =>
   isEccliumError(error) ? error : new EccliumError('internal');

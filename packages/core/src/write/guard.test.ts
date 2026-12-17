@@ -22,8 +22,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { canonicalOfWritten, contentSentences } from '../content/index.js';
-import { NotSentError } from '../churchtools/request.js';
-import { HttpTransportError } from '../http/index.js';
+import { HttpTransportError, NotSentError } from '../http/index.js';
 import { KeyMaterial } from '../keys/index.js';
 import { checkCodeOf, markingLineOf } from '../marker/index.js';
 import { checkPolicy, defaultPolicy } from '../policy/check.js';

@@ -19,7 +19,12 @@
  *
  * @packageDocumentation
  */
-export { type FailureCategory, HttpTransportError } from './failure.js';
+export {
+  type FailureCategory,
+  HttpTransportError,
+  NotSentError,
+  sentNothing,
+} from './failure.js';
 export {
   type EndpointResult,
   isOAuthPath,

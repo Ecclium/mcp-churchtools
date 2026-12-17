@@ -49,6 +49,7 @@ import {
   type WriteIntent,
 } from '@ecclium/mcp-churchtools-plugin-api';
 
+import { sentNothing } from '../http/index.js';
 import {
   type AppointmentState,
   type BookingState,
@@ -58,7 +59,6 @@ import {
   type StoredAppointment,
   type StoredBooking,
 } from '../churchtools/calendar-writes.js';
-import { sentNothing } from '../churchtools/request.js';
 import type { DatedCreatedSnapshot, SnapshotState } from '../snapshots/seal.js';
 import { isMidnightIn, spanTextOf, timeTextOf } from './calendar-time.js';
 import {
@@ -217,7 +217,7 @@ const failureOf = (error: unknown, target: WriteTarget): SendOutcome => {
     return {
       kind: 'notSent',
       code: codeOf(error),
-      detail: isEccliumError(error) ? error.message : '',
+      detail: error.message,
       target,
     };
   }

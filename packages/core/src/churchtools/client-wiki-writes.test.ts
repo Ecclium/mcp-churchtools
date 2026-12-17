@@ -14,7 +14,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createChurchToolsClient } from './client.js';
-import { NotSentError } from './request.js';
+import { NotSentError } from '../http/index.js';
 import { storedWikiText } from './wiki-writes.js';
 import {
   wikiPageCreateBodySchema,
