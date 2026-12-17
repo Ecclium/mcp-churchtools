@@ -62,6 +62,7 @@ describe('AuditEventV1', () => {
       | 'outcome'
       | 'confirmation'
       | 'writeState'
+      | 'sent'
       | 'policyHash'
       | 'provider'
       | 'pluginHashes'

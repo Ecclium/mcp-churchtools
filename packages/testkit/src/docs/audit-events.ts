@@ -63,7 +63,8 @@ export const auditFieldMeanings: Readonly<Record<string, string>> =
     contentViolations:
       'Warum die ContentPolicy den Text eines Schreibvorgangs abgelehnt hat, als feste Namen wie `webAddress` oder `contact`, nie mit dem Text ([ADR 0030](adr/0030-contentpolicy.md)). Nur in einer Zeile mit `denied`.',
     writeState:
-      'Der Zustand eines Schreibvorgangs am Ende des Aufrufs: `planned`, `queued`, `verified` oder `skipped` bei `ok`, `denied` bei `denied`, `conflict`, `failed` oder `rolledBack` bei `error`. `denied` heisst, dass Ecclium nichts gesendet hat, auch bei einem Konflikt vor dem Schreiben, dann mit dem Fehlercode `conflict`. `conflict` heisst, dass Ecclium geschrieben hat und das Ziel danach nicht wie geplant liest. Wer Schreibvorgänge zählt, liest dieses Feld.',
+      'Der Zustand eines Schreibvorgangs am Ende des Aufrufs: `planned`, `queued`, `verified` oder `skipped` bei `ok`, `denied` bei `denied`, `conflict`, `failed` oder `rolledBack` bei `error`. `denied` heisst, dass Ecclium nichts gesendet hat, auch bei einem Konflikt vor dem Schreiben, dann mit dem Fehlercode `conflict`. `conflict` heisst, dass Ecclium geschrieben hat und das Ziel danach nicht wie geplant liest. Wer Schreibvorgänge zählt, liest dieses Feld. Bei `failed` sagt `sent`, ob der Schreibvorgang ChurchTools erreicht haben kann.',
+    sent: 'Nur bei `writeState: failed`: `true`, wenn ChurchTools den Schreibvorgang erhalten haben kann, so dass das Ziel zu prüfen ist, `false`, wenn Ecclium sicher nichts geändert hat, etwa weil der Fehler vor dem Senden lag oder ChurchTools ablehnte. Zeilen vor dem 17.12.2026 haben das Feld nicht.',
     policyHash:
       'SHA-256 der Richtlinie, die einen Aufruf eines schreibenden Tools beurteilt hat, wie `ecclium config check` ihn zeigt. Jede Zeile eines schreibenden Tools nennt ihn, auch eine abgelehnte, ebenso jede Zeile einer entschiedenen Freigabe. Später nennt ihn auch jede Zeile eines Laufs des Runners.',
     provider: 'Das Sprachmodell eines Laufs, wie die Konfiguration es nennt.',
@@ -153,7 +154,7 @@ export function renderAuditEventSchema(): string {
     {
       $schema,
       title: 'AuditEventV1',
-      description: `One line of the audit file of Ecclium, version 1. The copy on stderr is the same line with an empty objectRefs and without ${fileOnlyFields.join(', ')}. Not expressed here: an outcome of ok has no errorCode and error and denied have one, undoes comes with the type undo and only with it, queueId and decision come with the type approval and only with it, a line of the type undo, approval, run or adoption has no tool, a line of the type adoption always has a runId, a line with the decision rejected has no writeState and no confirmation, objectRefsOmitted comes only with 100 objectRefs, and withheldAfterRead only with denied and policy_denied.`,
+      description: `One line of the audit file of Ecclium, version 1. The copy on stderr is the same line with an empty objectRefs and without ${fileOnlyFields.join(', ')}. Not expressed here: an outcome of ok has no errorCode and error and denied have one, undoes comes with the type undo and only with it, queueId and decision come with the type approval and only with it, a line of the type undo, approval, run or adoption has no tool, a line of the type adoption always has a runId, a line with the decision rejected has no writeState and no confirmation, objectRefsOmitted comes only with 100 objectRefs, sent only with the writeState failed, and withheldAfterRead only with denied and policy_denied.`,
       ...rest,
     },
     null,

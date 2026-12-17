@@ -461,6 +461,32 @@ describe('a write tool in the pipeline', () => {
       outcome: 'error',
       errorCode: 'rate_limited',
       writeState: 'failed',
+      sent: false,
+    });
+  });
+
+  // The line of a failed write says whether its target needs a look
+  // (ADR 0029): here the answer was lost and the read after it finds the
+  // page unchanged, so the write may still land.
+  it('marks the audit line of a write whose answer was lost as possibly sent', async () => {
+    const { double, pipeline, events, logs, planReads } = setup();
+    planReads();
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(3, '# Plan'), json);
+    double
+      .intercept({ path: pagePath, method: 'PATCH' })
+      .replyWithError(new Error('socket hang up'));
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(3, '# Plan'), json);
+    const outcome = await confirmed(pipeline, 'ct_example_note_write', note);
+    expect(!outcome.ok && outcome.error.message).toBe(writeSentences.unknown);
+    expect(logs()).toContain('write_outcome_unknown');
+    expect(events()[1]).toMatchObject({
+      outcome: 'error',
+      writeState: 'failed',
+      sent: true,
     });
   });
 
@@ -875,6 +901,7 @@ describe('a write tool in the pipeline', () => {
     expect(events()[0]).toMatchObject({
       outcome: 'error',
       writeState: 'failed',
+      sent: false,
     });
   });
 

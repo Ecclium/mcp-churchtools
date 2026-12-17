@@ -774,6 +774,38 @@ describe('the state of a write', () => {
     },
   );
 
+  it('keeps sent beside a failed write, after its state', () => {
+    const { sink, audit, logs } = make();
+    sink.record({
+      ...base,
+      outcome: 'error',
+      errorCode: 'network',
+      writeState: 'failed',
+      sent: true,
+    });
+    expect(audit()[0]).toContain('"writeState":"failed","sent":true');
+    expect(logs()).toEqual([]);
+  });
+
+  it.each([
+    ['conflict', 'error', 'conflict', true],
+    ['failed', 'error', 'network', 'yes'],
+  ] as const)(
+    'leaves sent out beside %s and reports it',
+    (writeState, outcome, errorCode, sent) => {
+      const { sink, audit, logs } = make();
+      sink.record({
+        ...base,
+        outcome,
+        writeState,
+        errorCode,
+        sent: sent as boolean,
+      });
+      expect(event(audit())).not.toHaveProperty('sent');
+      expect(logs().map((line) => line.event)).toEqual(['audit_invalid_sent']);
+    },
+  );
+
   it('says denied for a write whose required line was held back', () => {
     const { sink, audit } = make();
     sink.record(

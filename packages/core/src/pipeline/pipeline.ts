@@ -1336,6 +1336,14 @@ const writeDenials: readonly ErrorCode[] = Object.freeze([
 const writeStateOf = (code: ErrorCode): WriteState =>
   writeDenials.includes(code) || code === 'conflict' ? 'denied' : 'failed';
 
+// Whether a failed write may have reached ChurchTools, on its audit line
+// only: the state failed alone does not say it (ADR 0029).
+const sentOf = (
+  writeState: WriteState | undefined,
+  sent: boolean | undefined,
+): { readonly sent?: boolean } =>
+  writeState === 'failed' ? { sent: sent === true } : {};
+
 // The state of a write for the audit line of its call: the one the write
 // left, or for a write tool that ended before its write, refused or failed
 // as its outcome says, so that whoever counts writes sees every call.
@@ -2759,6 +2767,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
                 ? {}
                 : { confirmation: run.write.confirmation }),
               ...(writeState === undefined ? {} : { writeState }),
+              ...sentOf(writeState, run.write?.sent),
               ...(run.entry?.meta.capability === 'write' ? { policyHash } : {}),
               // A read of a run names its run, routine, policy and model,
               // so that the audit shows which data went to which model
@@ -3297,6 +3306,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
                 ? {}
                 : { confirmation: end.confirmation }),
               writeState: end.writeState,
+              ...sentOf(end.writeState, end.sent),
               ...(end.errorCode === undefined
                 ? {}
                 : { errorCode: end.errorCode }),
@@ -3396,6 +3406,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
                 ? {}
                 : { confirmation: end.confirmation }),
               writeState: end.writeState,
+              ...sentOf(end.writeState, end.sent),
               ...(end.errorCode === undefined
                 ? {}
                 : { errorCode: end.errorCode }),
@@ -4200,7 +4211,11 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
               // write, as the line of every write does (ADR 0032).
               ...(end.writeState === undefined
                 ? {}
-                : { writeState: end.writeState, policyHash }),
+                : {
+                    writeState: end.writeState,
+                    ...sentOf(end.writeState, end.sent),
+                    policyHash,
+                  }),
               ...(end.confirmation === undefined
                 ? {}
                 : { confirmation: end.confirmation }),

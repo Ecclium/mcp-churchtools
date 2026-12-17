@@ -199,6 +199,11 @@ export interface AuditEventV1 {
   /** The state of a write at the end of the call, for writes only. */
   readonly writeState?: WriteState;
   /**
+   * With the state failed only: whether the write may have reached
+   * ChurchTools, so that its target needs a look.
+   */
+  readonly sent?: boolean;
+  /**
    * Hash of the policy in force, for every call of a write tool and later
    * for runs of the runner.
    */
