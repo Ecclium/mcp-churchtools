@@ -14,6 +14,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createChurchToolsClient } from './client.js';
+import { NotSentError } from './request.js';
 import { storedWikiText } from './wiki-writes.js';
 import {
   wikiPageCreateBodySchema,
@@ -404,6 +405,60 @@ describe('creating a page', () => {
     await writes.createWikiPage(ctx(), 4, 'Dienstplan', 'Text');
     expect((await errorOf(client.whoami(ctx()))).code).toBe('rate_limited');
     expect(double.calls()).toHaveLength(1);
+  });
+
+  // The write guard takes the place before it uses up the confirmation
+  // (ADR 0029): the write of the same call then takes no second one.
+  it('sends on the place reserved for the call and takes no second one', async () => {
+    const { double, writes, ctx } = setup(6);
+    const call = ctx();
+    writes.reserve(call);
+    double
+      .intercept({ path: listPath, method: 'POST' })
+      .reply(201, JSON.stringify(createdAnswer()), json);
+    await writes.createWikiPage(call, 4, 'Dienstplan', 'Text');
+    const refused = (() => {
+      try {
+        writes.reserve(ctx());
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    })();
+    expect(refused).toBeInstanceOf(NotSentError);
+    expect(refused).toMatchObject({ code: 'rate_limited' });
+    expect(double.calls()).toHaveLength(1);
+  });
+
+  // Nothing leaves the process, so the write guard may say so (ADR 0072).
+  it('fails as not sent without a place, for another tenant and for a call already stopped', async () => {
+    const { double, writes, ctx } = setup(6);
+    const stopped = new AbortController();
+    stopped.abort();
+    const failures = [
+      writes.createWikiPage(ctx('https://other.example'), 4, 'D', 'T'),
+      writes.createWikiPage({ ...ctx(), signal: stopped.signal }, 4, 'D', 'T'),
+    ];
+    const caught: unknown[] = [];
+    for (const failure of failures) {
+      await failure.catch((error: unknown) => caught.push(error));
+    }
+    // The place goes to another call, so none is left for this write.
+    writes.reserve(ctx());
+    await writes
+      .createWikiPage(ctx(), 4, 'Dienstplan', 'Text')
+      .catch((error: unknown) => caught.push(error));
+    expect(caught.map((error) => error instanceof NotSentError)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(caught.map((error) => (error as NotSentError).code)).toEqual([
+      'internal',
+      'network',
+      'rate_limited',
+    ]);
+    expect(double.calls()).toEqual([]);
   });
 });
 

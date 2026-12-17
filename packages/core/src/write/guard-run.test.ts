@@ -94,6 +94,7 @@ const client: WriteClient = {
     }),
   whoami: unused,
   writes: {
+    reserve: () => undefined,
     wikiPageState: () => Promise.resolve({ page, serverTime: now }),
     wikiCategoryName: () => Promise.resolve('Berichte'),
     updateWikiPage: (_ctx, _category, _guid, text) => {

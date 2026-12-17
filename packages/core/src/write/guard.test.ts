@@ -22,6 +22,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { canonicalOfWritten, contentSentences } from '../content/index.js';
+import { NotSentError } from '../churchtools/request.js';
 import { HttpTransportError } from '../http/index.js';
 import { KeyMaterial } from '../keys/index.js';
 import { checkCodeOf, markingLineOf } from '../marker/index.js';
@@ -117,6 +118,8 @@ interface Fake {
   categoryName?: string;
   /** What the read of the name of the category fails with instead. */
   categoryNameFails?: Error;
+  /** What taking the place of the write in the throttle fails with. */
+  reserveFails?: Error;
 }
 
 const fakeOf = (): Fake => ({
@@ -161,6 +164,9 @@ const asStored = (text: string): string =>
 const clientOf = (fake: Fake): WriteClient => ({
   permissions: () => Promise.resolve(fake.permissions),
   writes: {
+    reserve: () => {
+      if (fake.reserveFails !== undefined) throw fake.reserveFails;
+    },
     wikiCategoryState: () => {
       fake.onRead?.();
       return Promise.resolve({ serverTime: fake.time });
@@ -992,6 +998,21 @@ describe('committing', () => {
     });
   });
 
+  it('knows that nothing left when its own throttle refused the send, and keeps the wait', async () => {
+    const { fake, guard, ctx, plan, proof } = await planned(update);
+    fake.updateFails = new NotSentError('rate_limited', 'Wait 3 seconds.');
+    fake.updateWrites = false;
+    expect(await guard.commit(ctx, plan, proof)).toMatchObject({
+      ok: false,
+      state: 'failed',
+      sent: false,
+      error: {
+        code: 'rate_limited',
+        message: `${writeSentences.notSent} Wait 3 seconds.`,
+      },
+    });
+  });
+
   it('reads after a failure and finds the change written', async () => {
     const { fake, guard, ctx, plan, proof } = await planned(update);
     fake.updateFails = new HttpTransportError('timeout');
@@ -1202,6 +1223,43 @@ describe('the policy (ADR 0032)', () => {
     expect(skipped.outcome).toEqual({ kind: 'skipped', reason: 'unchanged' });
     expect(skipped.queue).toBeUndefined();
     expect(fake.sent).toEqual([]);
+  });
+
+  it('stops before it counts or keeps anything when the throttle has no place for the send', async () => {
+    const saved: SnapshotToSeal[] = [];
+    const snapshots: WriteSnapshots = {
+      save: (_ctx, snapshot) => {
+        saved.push(snapshot);
+        return Promise.resolve();
+      },
+      load: () => Promise.resolve({ kind: 'missing' }),
+    };
+    const { fake, guard, ctx, request, quota } = setup(fakeOf(), dir, {
+      policy: pagePolicy,
+      snapshots,
+    });
+    const plan = planOf(await guard.plan(request, update));
+    fake.reserveFails = new NotSentError('rate_limited', 'Wait 3 seconds.');
+    const proof = issueProof(plan, 'elicitation', now);
+    expect(
+      await guard.commit(
+        ctx,
+        plan,
+        proof,
+        '11111111-2222-4333-8444-555555555555',
+      ),
+    ).toMatchObject({
+      ok: false,
+      state: 'failed',
+      sent: false,
+      error: {
+        code: 'rate_limited',
+        message: `${writeSentences.notSent} Wait 3 seconds.`,
+      },
+    });
+    expect(fake.sent).toEqual([]);
+    expect(saved).toEqual([]);
+    expect(await quota?.read(ctx, pageKey, today())).toBe(0);
   });
 
   it('counts a write when it commits, not when it plans', async () => {

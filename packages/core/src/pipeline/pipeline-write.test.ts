@@ -280,6 +280,8 @@ const setup = (
     readonly firstPlugins?: readonly Plugin[];
     /** The halt of writes of the process, shared with other pipelines. */
     readonly writeHalt?: WriteHalt;
+    /** The rate of the own throttle of the client. */
+    readonly requestsPerMinute?: number;
   } = {},
 ) => {
   const double = createChurchToolsDouble({ token });
@@ -332,7 +334,7 @@ const setup = (
     quota: createMemoryQuotaStore(),
     transport: double.transport,
     origin: doubleOrigin,
-    requestsPerMinute: 300,
+    requestsPerMinute: options.requestsPerMinute ?? 300,
     clock,
     logging: {
       writer: Object.freeze({
@@ -433,6 +435,33 @@ describe('a write tool in the pipeline', () => {
     });
     expect(file.anchors).toBe(1);
     expect(logs()).toContain('write_committed');
+  });
+
+  // The clock of the test stands, so the throttle never fills up again.
+  // At 18 requests a minute it has three places: the rights and the page
+  // of the plan, and the page read again before the write. The write
+  // finds no place, and nothing left the process (ADR 0029, ADR 0072).
+  it('reports a write its own throttle stopped as not sent, with the wait', async () => {
+    const { double, pipeline, events, logs, planReads } = setup({
+      requestsPerMinute: 18,
+    });
+    planReads();
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(3, '# Plan'), json);
+    const outcome = await confirmed(pipeline, 'ct_example_note_write', note);
+    assertOnlyReads(double);
+    expect(!outcome.ok && outcome.error.code).toBe('rate_limited');
+    expect(!outcome.ok && outcome.error.message).toBe(
+      `${writeSentences.notSent} Ecclium limits its own requests to ChurchTools. Wait 4 seconds, then try again.`,
+    );
+    expect(logs()).toContain('churchtools_throttled');
+    expect(logs()).not.toContain('write_outcome_unknown');
+    expect(events()[1]).toMatchObject({
+      outcome: 'error',
+      errorCode: 'rate_limited',
+      writeState: 'failed',
+    });
   });
 
   it('keeps a snapshot under the ID of the audit event and gives that ID to undo the write', async () => {

@@ -102,7 +102,12 @@ import {
   type OperationRequest,
   readOperation,
 } from './operation.js';
-import { fetchAnswer, fetchRead, type RequestPath } from './request.js';
+import {
+  fetchAnswer,
+  fetchRead,
+  type RequestPath,
+  reserveWrite,
+} from './request.js';
 import { toPermissions } from './rights.js';
 import { createCalendarWrites } from './calendar-writes.js';
 import { createWikiWrites } from './wiki-writes.js';
@@ -804,6 +809,7 @@ export function createChurchToolsClient(
     origin,
     transport,
     throttle: createRequestThrottle({ requestsPerMinute, clock }),
+    reserved: new WeakSet(),
   });
 
   const whoami = async (ctx: TenantContext): Promise<Me> => {
@@ -2089,6 +2095,9 @@ export function createChurchToolsClient(
         readCalendars: calendars,
         readResources: resources,
       }),
+      reserve: (ctx: TenantContext): void => {
+        reserveWrite(ctx, path);
+      },
     }),
   });
 }

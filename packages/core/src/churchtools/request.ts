@@ -13,7 +13,11 @@ import {
   type TenantContext,
 } from '@ecclium/mcp-churchtools-plugin-api';
 
-import type { HttpResponse, HttpTransport } from '../http/index.js';
+import {
+  HttpTransportError,
+  type HttpResponse,
+  type HttpTransport,
+} from '../http/index.js';
 import type {
   ChurchToolsMissingEvent,
   ChurchToolsRefusedEvent,
@@ -28,7 +32,40 @@ export interface RequestPath {
   readonly origin: string;
   readonly transport: HttpTransport;
   readonly throttle: RequestThrottle;
+  /**
+   * The calls that took the place of their one write before it was sent,
+   * so that the write itself takes none (ADR 0029).
+   */
+  readonly reserved: WeakSet<TenantContext>;
 }
+
+/**
+ * A write that failed before the transport was called: another tenant, no
+ * place in the own throttle or a call already stopped. Nothing left the
+ * process, so the write guard reports it as not sent (ADR 0072).
+ *
+ * @example
+ * ```ts
+ * throw new NotSentError('rate_limited', waitMessage('Ecclium', 4));
+ * ```
+ */
+export class NotSentError extends EccliumError {}
+
+/**
+ * Tells whether a failed write certainly never left the process: it failed
+ * before the transport, or the transport refused its target before any
+ * socket (ADR 0072).
+ *
+ * @param error - What the write threw.
+ * @returns Whether nothing was sent.
+ * @example
+ * ```ts
+ * if (sentNothing(error)) report('not sent');
+ * ```
+ */
+export const sentNothing = (error: unknown): boolean =>
+  error instanceof NotSentError ||
+  (error instanceof HttpTransportError && error.category === 'refused');
 
 /** The limits of one operation. */
 export interface OperationLimits {
@@ -73,21 +110,45 @@ const waitMessage = (
 
 // The checks every request passes before the transport: the tenant of
 // the call must be the instance of the client, and the throttle must give
-// a place (ADR 0057).
-const enter = (ctx: TenantContext, path: RequestPath): void => {
+// a place (ADR 0057). A write also stops on a call already stopped, uses
+// the place it reserved, and fails as not sent (ADR 0072).
+const enter = (ctx: TenantContext, path: RequestPath, write = false): void => {
+  const Failure = write ? NotSentError : EccliumError;
   if (ctx.instance !== path.origin) {
     ctx.log.error('churchtools_context_mismatch', { code: 'internal' });
-    throw new EccliumError('internal');
+    throw new Failure('internal');
   }
+  if (write && ctx.signal.aborted) throw new Failure('network');
+  if (write && path.reserved.delete(ctx)) return;
   const place = path.throttle.take();
   if (!place.ok) {
     ctx.log.warn('churchtools_throttled', { code: 'rate_limited' });
-    throw new EccliumError(
+    throw new Failure(
       'rate_limited',
       waitMessage('Ecclium', place.waitSeconds),
     );
   }
 };
+
+/**
+ * Takes the place of the one write of a call in the throttle before the
+ * write guard uses up its confirmation, so that a full throttle stops the
+ * write before anything is counted or kept (ADR 0029). The next write of
+ * the call uses it; a call that sends none leaves it taken.
+ *
+ * @param ctx - The context of the call.
+ * @param path - Origin, transport and throttle of the client.
+ * @throws {NotSentError} For another tenant and a full throttle.
+ * @example
+ * ```ts
+ * reserveWrite(ctx, path);
+ * ```
+ */
+export function reserveWrite(ctx: TenantContext, path: RequestPath): void {
+  if (path.reserved.has(ctx)) return;
+  enter(ctx, path, true);
+  path.reserved.add(ctx);
+}
 
 /** A read answer: its root object and the `date` header, if it came. */
 export interface ReadAnswer {
@@ -260,9 +321,10 @@ export interface WriteCall {
  * @param events - The events of an answer with another status.
  * @returns The parsed root object of the answer of success, or undefined
  *   when its body is not read.
- * @throws {EccliumError} For another tenant, a full throttle, every other
- *   status and an answer of success that is not taken; errors of the
- *   transport as they are.
+ * @throws {NotSentError} For another tenant, a full throttle and a call
+ *   already stopped, before the transport.
+ * @throws {EccliumError} For every other status and an answer of success
+ *   that is not taken; errors of the transport as they are.
  * @example
  * ```ts
  * await sendWrite(ctx, path, { method: 'PATCH', url, body, success: 200 }, limits, events);
@@ -275,7 +337,7 @@ export async function sendWrite(
   limits: OperationLimits,
   events: Pick<OperationEvents, 'status' | 'missing'>,
 ): Promise<Readonly<Record<string, unknown>> | undefined> {
-  enter(ctx, path);
+  enter(ctx, path, true);
   const options = {
     signal: ctx.signal,
     maxResponseBytes: limits.maxResponseBytes,
@@ -312,8 +374,10 @@ export async function sendWrite(
  * @param url - The target, built by the operation, without a query.
  * @param events - The events of an answer with another status.
  * @returns Nothing once ChurchTools answered 204.
- * @throws {EccliumError} For another tenant, a full throttle and every
- *   other status; errors of the transport as they are.
+ * @throws {NotSentError} For another tenant, a full throttle and a call
+ *   already stopped, before the transport.
+ * @throws {EccliumError} For every other status; errors of the transport
+ *   as they are.
  * @example
  * ```ts
  * await sendDelete(ctx, path, url, events);
@@ -325,7 +389,7 @@ export async function sendDelete(
   url: URL,
   events: Pick<OperationEvents, 'status' | 'missing'>,
 ): Promise<void> {
-  enter(ctx, path);
+  enter(ctx, path, true);
   const response = await path.transport.delete(url, {
     signal: ctx.signal,
     // An answer 204 has no body; the limit only bounds an error.

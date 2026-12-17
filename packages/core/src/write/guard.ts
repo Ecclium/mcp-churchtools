@@ -122,10 +122,10 @@ import {
 
 import { maxWikiWriteBytes } from '../churchtools/schemas.js';
 import { isWikiTitle, storedWikiText } from '../churchtools/wiki-writes.js';
+import { sentNothing } from '../churchtools/request.js';
 import type { ChurchToolsWrites } from '../churchtools/writes.js';
 import { canonicalOfWritten, contactKeysOf } from '../content/index.js';
 import { contactKeysInSection } from '../run/content.js';
-import { HttpTransportError } from '../http/index.js';
 import type { KeyMaterial } from '../keys/index.js';
 import {
   checkCodeOf,
@@ -1661,6 +1661,14 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         target,
       );
     }
+    // The place of the one send in the own throttle, taken before the
+    // write is counted and its snapshot kept: without one it stops as not
+    // sent, with the wait (ADR 0029, ADR 0072).
+    try {
+      client.writes.reserve(ctx);
+    } catch (error) {
+      return ended(ctx, 'failed', notSentOf(error), false, target, path);
+    }
     // Writing may have been switched off during the read.
     const stopNow = stopped(ctx, routine);
     if (stopNow !== undefined) return denied(stopNow, target, path);
@@ -1849,7 +1857,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         return ended(
           ctx,
           'failed',
-          refuse(outcome.code, writeSentences.notSent),
+          notSentFailure(outcome.code, outcome.detail),
           false,
           target,
           path,
@@ -1949,15 +1957,8 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         text,
       );
     } catch (error) {
-      if (notSent(error)) {
-        return ended(
-          ctx,
-          'failed',
-          refuse(asError(error).code, writeSentences.notSent),
-          false,
-          category,
-          path,
-        );
+      if (sentNothing(error)) {
+        return ended(ctx, 'failed', notSentOf(error), false, category, path);
       }
       // ChurchTools answered and refused: nothing was created.
       if (isEccliumError(error) && definite.includes(error.code)) {
@@ -2041,15 +2042,8 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         text,
       );
     } catch (error) {
-      if (notSent(error)) {
-        return ended(
-          ctx,
-          'failed',
-          refuse(asError(error).code, writeSentences.notSent),
-          false,
-          target,
-          path,
-        );
+      if (sentNothing(error)) {
+        return ended(ctx, 'failed', notSentOf(error), false, target, path);
       }
       failure = error;
     }
@@ -2635,10 +2629,22 @@ const definite: readonly ErrorCode[] = Object.freeze([
   'validation',
 ]);
 
-// Only a target the transport refused before any socket proves that the
-// write never left (ADR 0072).
-const notSent = (error: unknown): boolean =>
-  error instanceof HttpTransportError && error.category === 'refused';
+// A write that never left: the fixed sentence, and after it the sentence
+// of the failure where it has one, such as the wait of the own throttle
+// (ADR 0072).
+const notSentFailure = (code: ErrorCode, detail: string): EccliumError =>
+  refuse(
+    code,
+    detail === ''
+      ? writeSentences.notSent
+      : `${writeSentences.notSent} ${detail}`,
+  );
+
+const notSentOf = (error: unknown): EccliumError =>
+  notSentFailure(
+    asError(error).code,
+    isEccliumError(error) ? error.message : '',
+  );
 
 const asError = (error: unknown): EccliumError =>
   isEccliumError(error) ? error : new EccliumError('internal');
