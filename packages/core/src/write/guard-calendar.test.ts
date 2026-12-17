@@ -1186,10 +1186,11 @@ describe('the edges of a write of an appointment or a booking', () => {
 describe('the operator', () => {
   it('writes an approved booking request of the queue', async () => {
     const parts = setup();
-    const plan = planOf(
-      await parts.guard.plan(parts.request('ct_bookings_create'), booking),
+    const planned = await parts.guard.plan(
+      parts.request('ct_bookings_create'),
+      booking,
     );
-    const view = readPlan(plan);
+    const view = readPlan(planOf(planned));
     if (view === undefined) throw new Error('expected a plan');
     const result = await parts.guard.approve({
       ctx: parts.ctx,
@@ -1201,6 +1202,7 @@ describe('the operator', () => {
         intent: booking,
         planHash: view.planHash,
         plannedOn: '2026-11-06' as IsoDate,
+        summary: planned.text?.summary ?? '',
       },
       decide: () => Promise.resolve(true),
     });
@@ -1216,10 +1218,11 @@ describe('the operator', () => {
 
   it('writes nothing when the request stands there since it was queued', async () => {
     const parts = setup();
-    const plan = planOf(
-      await parts.guard.plan(parts.request('ct_bookings_create'), booking),
+    const planned = await parts.guard.plan(
+      parts.request('ct_bookings_create'),
+      booking,
     );
-    const view = readPlan(plan);
+    const view = readPlan(planOf(planned));
     if (view === undefined) throw new Error('expected a plan');
     parts.fake.bookings = [
       {
@@ -1242,6 +1245,7 @@ describe('the operator', () => {
         intent: booking,
         planHash: view.planHash,
         plannedOn: '2026-11-06' as IsoDate,
+        summary: planned.text?.summary ?? '',
       },
       decide: () => Promise.resolve(true),
     });
@@ -1250,6 +1254,108 @@ describe('the operator', () => {
       error: { code: 'conflict', message: writeSentences.changedSinceQueued },
     });
     expect(parts.fake.sent).toEqual([]);
+  });
+
+  // The summary names facts that the hash of the plan does not hold, such
+  // as whether the calendar is public or how many bookings overlap; an
+  // approval that finds other facts now decides and writes nothing
+  // (ADR 0029).
+  const approveAfter = async (
+    parts: ReturnType<typeof setup>,
+    tool: string,
+    intent: typeof create | typeof booking,
+    change: () => void,
+  ) => {
+    const planned = await parts.guard.plan(parts.request(tool), intent);
+    const view = readPlan(planOf(planned));
+    if (view === undefined || planned.text === undefined) {
+      throw new Error('expected a plan');
+    }
+    change();
+    let decided = false;
+    const result = await parts.guard.approve({
+      ctx: parts.ctx,
+      eventId: '00000000-0000-4000-8000-000000000005',
+      entry: {
+        tool,
+        origin: 'core',
+        toolMeta: meta,
+        intent,
+        planHash: view.planHash,
+        plannedOn: '2026-11-06' as IsoDate,
+        summary: planned.text.summary,
+      },
+      decide: () => {
+        decided = true;
+        return Promise.resolve(true);
+      },
+    });
+    return { result, decided, before: planned.text.summary };
+  };
+
+  it('writes nothing when the calendar became public since the write was queued', async () => {
+    const parts = setup({
+      ...fakeOf(),
+      facts: { name: 'Gottesdienste', isPublic: false },
+    });
+    const { result, decided, before } = await approveAfter(
+      parts,
+      'ct_appointments_write',
+      create,
+      () => {
+        parts.fake.facts = { name: 'Gottesdienste', isPublic: true };
+      },
+    );
+    expect(before).not.toContain('öffentlich');
+    expect(result).toMatchObject({
+      kind: 'refused',
+      error: { code: 'conflict', message: writeSentences.changedSinceQueued },
+    });
+    if (result.kind !== 'refused') throw new Error('expected a refusal');
+    expect(result.summary).toContain('Der Kalender ist öffentlich');
+    expect(decided).toBe(false);
+    expect(parts.fake.sent).toEqual([]);
+  });
+
+  it('writes nothing when a booking at the same time came since the request was queued', async () => {
+    const parts = setup();
+    const { result, decided } = await approveAfter(
+      parts,
+      'ct_bookings_create',
+      booking,
+      () => {
+        parts.fake.bookings = [
+          {
+            id: 61,
+            title: 'Andere',
+            resourceId: 13,
+            statusId: 2,
+            appointmentId: null,
+            startDate: start,
+            endDate: end,
+          },
+        ];
+      },
+    );
+    expect(result).toMatchObject({
+      kind: 'refused',
+      error: { code: 'conflict' },
+      summary: expect.stringContaining('eine weitere Buchung') as unknown,
+    });
+    expect(decided).toBe(false);
+    expect(parts.fake.sent).toEqual([]);
+  });
+
+  it('writes when the facts of the summary are the same as when the write was queued', async () => {
+    const parts = setup();
+    const { result, decided } = await approveAfter(
+      parts,
+      'ct_appointments_write',
+      create,
+      () => undefined,
+    );
+    expect(result).toMatchObject({ kind: 'committed' });
+    expect(decided).toBe(true);
   });
 
   // Only the list of its days shows whether a booking is gone (F47), so its

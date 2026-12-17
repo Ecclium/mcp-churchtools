@@ -37,6 +37,7 @@ const planTag = 'ecclium.plan.v1';
 const contentTag = 'ecclium.content.v1';
 const approvalTag = 'ecclium.approval.v1';
 const adoptionTag = 'ecclium.adoption.v1';
+const queueCheckTag = 'ecclium.queue-check.v1';
 
 const encoder = new TextEncoder();
 
@@ -194,5 +195,39 @@ export function adoptionCheckOf(input: AdoptionCheckInput): string {
     String(input.version),
     input.section,
     input.line,
+  ]).slice(0, 16);
+}
+
+/** What the check value of an approval from the queue is made of. */
+export interface QueueApprovalCheckInput {
+  /** The ID of the entry, in lower case. */
+  readonly queueId: string;
+  /** The hash of the plan the entry holds. */
+  readonly planHash: string;
+  /** The summary the entry holds, as `ecclium queue show` shows it. */
+  readonly summary: string;
+}
+
+/**
+ * The check value of an approval from the queue (ADR 0029): the first 16
+ * hex digits of the hash over the ID of the entry, the hash of its plan
+ * and its summary. `ecclium queue show` shows it, and `ecclium queue
+ * approve` writes only with it, so that an approval names the entry the
+ * operator read. It is no secret and no proof of a person: whoever can
+ * call `queue show` can read it.
+ *
+ * @param input - ID, hash of the plan and summary of the entry.
+ * @returns 16 hex digits in lower case.
+ * @throws {TypeError} For a field with a lone surrogate.
+ * @example
+ * ```ts
+ * queueApprovalCheckOf({ queueId, planHash, summary }).length; // 16
+ * ```
+ */
+export function queueApprovalCheckOf(input: QueueApprovalCheckInput): string {
+  return hashOf(queueCheckTag, [
+    input.queueId,
+    input.planHash,
+    input.summary,
   ]).slice(0, 16);
 }

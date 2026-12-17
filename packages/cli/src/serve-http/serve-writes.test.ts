@@ -547,11 +547,32 @@ describe('ecclium serve-http with writes', () => {
 
     const stdout: string[] = [];
     const stderr: string[] = [];
+    // The check value as the operator reads it with `queue show`.
+    const shown: string[] = [];
+    await runQueue({
+      environment: installation.environment,
+      execArgv: [],
+      action: 'show',
+      queueId: String(content['queueId']),
+      output: {
+        stdout: (line) => shown.push(line) > 0,
+        stderr: () => true,
+      },
+      writeSync: (_fd, _buffer, _offset, length) => length,
+      createTransport: transportFor(installation.page),
+      clock,
+    });
+    const check = shown
+      .find((line) => line.startsWith('Prüfwert: '))
+      ?.slice('Prüfwert: '.length);
+    expect(check).toMatch(/^[0-9a-f]{16}$/);
     const code = await runQueue({
       environment: installation.environment,
       execArgv: [],
       action: 'approve',
       queueId: String(content['queueId']),
+      ...(check === undefined ? {} : { confirm: check }),
+      isTerminal: () => true,
       output: {
         stdout: (line) => stdout.push(line) > 0,
         stderr: (line) => stderr.push(line) > 0,

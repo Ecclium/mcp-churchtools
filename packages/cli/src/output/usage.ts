@@ -8,7 +8,7 @@
 
 /** The short form of the call. */
 export const usageLine =
-  'Aufruf: ecclium stdio | ecclium serve-http | ecclium config check [Optionen] | ecclium audit verify [Optionen] | ecclium audit show [Optionen] | ecclium policy init --interactive | ecclium policy init --routine <Routine> --credential <Alias> | ecclium init --public-name <Name> [--http-port <Port>] | ecclium init egress | ecclium doctor [--http | --runner] [--show-values] | ecclium undo <Kennung> [--overwrite] [--runner] | ecclium undo --run <Lauf> [--overwrite] | ecclium marker adopt --run <Lauf> [--confirm <Prüfwert>] | ecclium queue list [--runner] | ecclium queue show <Kennung> [--runner] | ecclium queue approve <Kennung> [--runner] | ecclium queue reject <Kennung> [--runner] | ecclium run-once --due | ecclium run-once <Routine> [--preview] | ecclium runner | ecclium token create <Name> [--write] [--days <Tage>] | ecclium token rotate <Name> [--days <Tage>] | ecclium token revoke <Name> | ecclium token list | ecclium health http | ecclium health runner | ecclium --version';
+  'Aufruf: ecclium stdio | ecclium serve-http | ecclium config check [Optionen] | ecclium audit verify [Optionen] | ecclium audit show [Optionen] | ecclium policy init --interactive | ecclium policy init --routine <Routine> --credential <Alias> | ecclium init --public-name <Name> [--http-port <Port>] | ecclium init egress | ecclium doctor [--http | --runner] [--show-values] | ecclium undo <Kennung> [--overwrite] [--runner] | ecclium undo --run <Lauf> [--overwrite] | ecclium marker adopt --run <Lauf> [--confirm <Prüfwert>] | ecclium queue list [--runner] | ecclium queue show <Kennung> [--runner] | ecclium queue approve <Kennung> --confirm <Prüfwert> [--runner] | ecclium queue reject <Kennung> [--runner] | ecclium run-once --due | ecclium run-once <Routine> [--preview] | ecclium runner | ecclium token create <Name> [--write] [--days <Tage>] | ecclium token rotate <Name> [--days <Tage>] | ecclium token revoke <Name> | ecclium token list | ecclium health http | ecclium health runner | ecclium --version';
 
 /** The help, for `--help` and `-h`. */
 export const helpLines: readonly string[] = Object.freeze([
@@ -44,8 +44,9 @@ export const helpLines: readonly string[] = Object.freeze([
   '  marker adopt --run <Lauf> zeigt den Abschnitt der Periode eines Laufs, den ein Snapshot belegt, zum neuen Signieren nach einem verlorenen Schlüssel, mit der Konfiguration des Runners',
   '    --confirm <Prüfwert> signiert ihn mit dem Prüfwert der Vorschau neu, wenn die Seite noch so steht',
   '  queue list            zeigt, was in der Freigabe-Warteschlange auf Ihre Freigabe wartet',
-  '  queue show <Kennung>  zeigt den ganzen Unterschied eines Eintrags',
-  '  queue approve <Kennung> gibt einen Eintrag frei und schreibt ihn sofort, auf dem Stand des Ziels von jetzt',
+  '  queue show <Kennung>  zeigt den ganzen Unterschied eines Eintrags und seinen Prüfwert',
+  '  queue approve <Kennung> gibt einen Eintrag frei und schreibt ihn sofort, auf dem Stand des Ziels von jetzt, nur in einem Terminal',
+  '    --confirm <Prüfwert> mit ‹queue approve›: der Prüfwert aus ‹queue show›',
   '  queue reject <Kennung> weist einen Eintrag ab und vernichtet seinen Inhalt',
   '    --runner            mit ‹queue›: die Warteschlange des Runners, mit seiner Konfiguration; ‹approve› dann nur für einen Eintrag aus einem Lauf',
   '  run-once --due        führt jede Routine aus, die fällig ist, eine nach der anderen, und endet dann',

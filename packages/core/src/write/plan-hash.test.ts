@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   adoptionCheckOf,
+  queueApprovalCheckOf,
   approvalKeyOf,
   contentHashOf,
   type PlanHashInput,
@@ -161,6 +162,41 @@ describe('adoptionCheckOf', () => {
 
   it('refuses a field with a lone surrogate', () => {
     expect(() => adoptionCheckOf({ ...input, section: '\ud800' })).toThrow(
+      TypeError,
+    );
+  });
+});
+
+describe('queueApprovalCheckOf', () => {
+  const input = {
+    queueId: '00000000-0000-4000-8000-0000000000c1',
+    planHash: 'a'.repeat(64),
+    summary:
+      'An die Seite «Dienstplan» in der Kategorie 12 einen Abschnitt mit 2 Zeilen anhängen.',
+  };
+
+  // Pinned, checked against a second implementation of the encoding: the
+  // value `queue show` gave must still fit after an update.
+  it('keeps its encoding and gives 16 hex digits', () => {
+    expect(queueApprovalCheckOf(input)).toBe('75f4ba951203bcf2');
+  });
+
+  it('changes with the entry, its plan and its summary', () => {
+    const value = queueApprovalCheckOf(input);
+    for (const other of [
+      { queueId: '00000000-0000-4000-8000-0000000000c2' },
+      { planHash: 'b'.repeat(64) },
+      { summary: `${input.summary} ` },
+    ]) {
+      expect(
+        queueApprovalCheckOf({ ...input, ...other }),
+        JSON.stringify(other),
+      ).not.toBe(value);
+    }
+  });
+
+  it('refuses a field with a lone surrogate', () => {
+    expect(() => queueApprovalCheckOf({ ...input, summary: '\ud800' })).toThrow(
       TypeError,
     );
   });

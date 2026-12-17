@@ -1243,6 +1243,83 @@ describe('an approval of the operator (ADR 0029)', () => {
     assertOnlyReads(setupped.double);
   });
 
+  // The summary of the entry and the one of now come from the same text of
+  // the guard, raw on both sides: a title with a backslash and a control
+  // character is no change.
+  it('writes an entry whose title holds a backslash and a control character, unchanged since', async () => {
+    const setupped = setup();
+    const titled = (version: number, text: string): string => {
+      const body = JSON.parse(page(version, text)) as {
+        data: { title: string };
+      };
+      body.data.title = 'Plan C:\\Pfad \u001b[31m\u200b';
+      return JSON.stringify(body);
+    };
+    const reads = (version: number, text: string) => {
+      setupped.double
+        .intercept({ path: '/api/permissions/global', method: 'GET' })
+        .reply(200, rights, json);
+      setupped.double
+        .intercept({ path: pagePath, method: 'GET' })
+        .reply(200, titled(version, text), json);
+    };
+    reads(3, '# Plan');
+    const queued = await setupped.pipeline.call(
+      'ct_example_note_write',
+      note,
+      request(),
+    );
+    if (!queued.ok) throw new Error(queued.error.message);
+    const id = (queued.data as unknown as { queueId: string }).queueId;
+    reads(3, '# Plan\n');
+    setupped.double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, titled(3, '# Plan'), json);
+    setupped.double
+      .intercept({ path: pagePath, method: 'PATCH' })
+      .reply(200, '{}', json);
+    setupped.double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, titled(4, written), json);
+    expect(
+      await setupped.pipeline.approve({ queueId: id }, operator()),
+    ).toMatchObject({ kind: 'approved', version: 4 });
+    expect(writes(setupped)).toBe(1);
+  });
+
+  it('writes and decides nothing when the summary of now is another, names it, and the entry waits', async () => {
+    const setupped = setup();
+    const id = await queueNote(setupped);
+    // The same version under another title.
+    setupped.double
+      .intercept({ path: '/api/permissions/global', method: 'GET' })
+      .reply(200, rights, json);
+    const renamed = JSON.parse(page(3, '# Plan\n')) as {
+      data: { title: string };
+    };
+    renamed.data.title = 'Dienstplan alt';
+    setupped.double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, JSON.stringify(renamed), json);
+    const outcome = await setupped.pipeline.approve(
+      { queueId: id },
+      operator(),
+    );
+    expect(outcome).toMatchObject({
+      kind: 'failed',
+      code: 'conflict',
+      reason: 'changedSinceQueued',
+      used: false,
+      sent: false,
+    });
+    if (outcome.kind !== 'failed') throw new Error('expected a failure');
+    expect(outcome.summary).toContain('«Dienstplan alt»');
+    expect(await setupped.keeper.load(ctxOf, id)).toMatchObject({
+      kind: 'found',
+    });
+    assertOnlyReads(setupped.double);
+  });
+
   it('writes once when two processes approve the same entry at the same time', async () => {
     const store = createMemoryApprovalQueue();
     const first = setup({ store });

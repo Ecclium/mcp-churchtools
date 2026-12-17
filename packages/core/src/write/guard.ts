@@ -424,6 +424,13 @@ export interface ApprovedEntry {
   /** The hash of the plan, which the plan derived now must have. */
   readonly planHash: string;
   /**
+   * The summary the operator was shown, which the plan derived now must
+   * give again: it names facts the hash does not hold, such as the title
+   * of a page, the name of a calendar, whether it is public, and bookings
+   * at the same time.
+   */
+  readonly summary: string;
+  /**
    * The UTC day the write was planned, which its line of the marking
    * names (ADR 0032); for an entry of an earlier version, its own day.
    */
@@ -462,12 +469,14 @@ export type ApproveResult =
   /**
    * Refused or failed before the decision: nothing was decided or
    * written, and the entry still waits. A text the content policy refuses
-   * names its reasons.
+   * names its reasons, and a summary that is another now names the new
+   * one.
    */
   | {
       readonly kind: 'refused';
       readonly error: EccliumError;
       readonly contentViolations?: readonly ContentViolationKind[];
+      readonly summary?: string;
     }
   /** The decision was not kept, so nothing was written. */
   | { readonly kind: 'undecided'; readonly target: WriteTarget }
@@ -2490,6 +2499,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       readonly contentHash: string;
       readonly serverTime: number | null;
       readonly change: UndoChange;
+      readonly summary: string;
     };
     try {
       derived = await approvedBasis(ctx, intent, entry);
@@ -2523,6 +2533,17 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       ctx.log.warn('write_conflict', { code: 'conflict' });
       throw refuse('conflict', writeSentences.changedSinceQueued);
     }
+    // The operator approves what the summary said; a fact in it that the
+    // hash does not hold and that changed since is a change as well, and
+    // the operator reads the summary of now (ADR 0029).
+    if (derived.summary !== entry.summary) {
+      ctx.log.warn('write_conflict', { code: 'conflict' });
+      return Object.freeze({
+        kind: 'refused',
+        error: refuse('conflict', writeSentences.changedSinceQueued),
+        summary: derived.summary,
+      });
+    }
     const { target } = rules;
     const { change } = derived;
     // Only a decision that was counted and kept lets the write go on; a
@@ -2542,9 +2563,9 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     return Object.freeze({ kind: 'committed', target, result, change });
   };
 
-  // What an approval rests on, read now: hash, time and the change the
-  // operator sees. An appointment or a booking that stands there already
-  // is a change since the entry was queued.
+  // What an approval rests on, read now: hash, time, the change the
+  // operator sees and the summary. An appointment or a booking that stands
+  // there already is a change since the entry was queued.
   const approvedBasis = async (
     ctx: TenantContext,
     intent: WikiIntent | CalendarIntent,
@@ -2553,13 +2574,14 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     readonly contentHash: string;
     readonly serverTime: number | null;
     readonly change: UndoChange;
+    readonly summary: string;
   }> => {
     if (isCalendarIntent(intent)) {
       const plan = await planCalendar(calendars, ctx, intent, entry.tool);
       if (plan.skip !== undefined) {
         throw refuse('conflict', writeSentences.changedSinceQueued);
       }
-      return plan;
+      return { ...plan, summary: plan.text.summary };
     }
     const derived = await derive(
       ctx,
@@ -2578,6 +2600,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
           ? { from: derived.before.text, to: derived.text }
           : { from: '', to: derived.text },
       ),
+      summary: textOf(intent, derived).summary,
     };
   };
 

@@ -14,7 +14,11 @@
  * `approval` into the audit file, and `approve` does the same and writes
  * at once: the core plans the write of the entry again from the state of
  * the target now, and writes it only when that plan is the one that was
- * queued. Only `approve` asks ChurchTools. Both decisions count in the
+ * queued, and whose summary reads as the entry's. `show` gives a check
+ * value of the entry, and `approve` writes only at a terminal and with
+ * that value given back with `--confirm`, which makes an approval by a
+ * model with a shell harder but proves no person (ADR 0029). Only
+ * `approve` asks ChurchTools. Both decisions count in the
  * store of quotas first, so that no entry is decided twice. An entry a run
  * of a routine queued is written with the account the policy names for
  * the routine, as the run would have written it, and never with the token
@@ -36,8 +40,10 @@
  *
  * Its exit code follows sysexits, as `texts.ts` maps each case: 0 when the
  * command did its work, `show` of a decided entry included; 64 for a wrong
- * call; 65 for a decision about an entry that was decided already, a
- * target that changed, or a text that is refused; 66 without an entry
+ * call, an approval without a terminal or without a check value of the
+ * right form; 65 for a decision about an entry that was decided already,
+ * a check value of another entry, a target or summary that changed, or a
+ * text that is refused; 66 without an entry
  * under the ID or past its retention, or for an approval whose target is
  * gone in ChurchTools; 69 when ChurchTools was not reached
  * or the outcome of a write is unknown; 70 for an internal error; 74 when
@@ -126,6 +132,7 @@ import {
   rejectedUnrecorded,
   runAccountEnding,
   showFooterOf,
+  summaryNowHeading,
   timeOf,
   usedEnding,
   usedWords,
@@ -145,6 +152,8 @@ export interface QueueOptions {
   readonly action: QueueAction;
   /** The ID of the entry as given, for `show`, `approve` and `reject`. */
   readonly queueId?: string;
+  /** The check value as given with `--confirm`, for `approve`. */
+  readonly confirm?: string | undefined;
   /**
    * Whether `--runner` was given: the command then loads the configuration
    * of the runner, and `approve` writes only an entry of a run.
@@ -160,11 +169,20 @@ export interface QueueOptions {
     ((options: HttpTransportOptions) => HttpTransport) | undefined;
   /** Replaces the clock of the system, for tests. */
   readonly clock?: Clock | undefined;
+  /**
+   * Whether stdin is a terminal; replaced only in code, for tests, since a
+   * variable or an option to skip it would be open to a model as well
+   * (ADR 0029).
+   */
+  readonly isTerminal?: (() => boolean) | undefined;
 }
 
 // The ID of an audit line as Ecclium draws it, in lower case.
 const idPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// The check value of `queue show`, as `approve` takes it: 16 hex digits.
+const checkPattern = /^[0-9a-fA-F]{16}$/;
 
 // The highest count a log line takes.
 const maxCount = 1_000_000;
@@ -336,7 +354,9 @@ const reportShow = (output: Output, outcome: QueueShowOutcome): ExitCode => {
     whole = writeForeign(output, '', line) && whole;
   }
   // An entry of a run is decided with the configuration of the runner.
-  output.stdout(showFooterOf(content.run !== undefined));
+  for (const line of showFooterOf(content.run !== undefined, outcome.check)) {
+    output.stdout(line);
+  }
   if (!whole) output.stderr(outputCutText);
   return exitCodes.ok;
 };
@@ -424,6 +444,14 @@ const approveReportOf = (
     case 'decided':
       return finish(output, decidedEnding(outcome.decision, undefined, false));
     case 'failed':
+      // A summary that reads otherwise now is shown, so that the operator
+      // sees what changed since the write was queued (ADR 0029).
+      if (outcome.summary !== undefined) {
+        output.stdout(summaryNowHeading);
+        if (!writeForeign(output, '', outcome.summary)) {
+          output.stderr(outputCutText);
+        }
+      }
       // The diff of a write that may have reached ChurchTools shows what
       // it was to write; one refused before shows nothing.
       if (outcome.sent && outcome.diff !== undefined) {
@@ -469,6 +497,20 @@ export async function runQueue(options: QueueOptions): Promise<ExitCode> {
     output.stderr(queueProblems.id_invalid.text);
     output.stderr(usageLine);
     return queueProblems.id_invalid.code;
+  }
+  // An approval wants a person at a terminal and the check value of the
+  // preview they read, before any file or the configuration is read. Both
+  // make an approval by a model harder; neither proves a person, since a
+  // terminal can be faked and the value is no secret (ADR 0029).
+  if (action === 'approve') {
+    const terminal = options.isTerminal ?? (() => process.stdin.isTTY);
+    if (!terminal()) return finish(output, queueProblems.no_terminal);
+    if (options.confirm === undefined) {
+      return finish(output, queueProblems.confirm_missing);
+    }
+    if (!checkPattern.test(options.confirm)) {
+      return finish(output, queueProblems.confirm_invalid);
+    }
   }
   // The kind is a literal of the call, never a guess from the variables
   // that are set (ADR 0036).
@@ -620,6 +662,15 @@ export async function runQueue(options: QueueOptions): Promise<ExitCode> {
         // a run never reaches the pipeline with the token of the server.
         if (shown.kind === 'failed') {
           return finish(output, failedEnding(shown));
+        }
+        // Only the entry the operator read: a check value of another entry
+        // ends here, before the pipeline, so nothing is decided and no line
+        // is written.
+        if (
+          shown.kind === 'found' &&
+          shown.check !== options.confirm?.toLowerCase()
+        ) {
+          return finish(output, queueProblems.confirm_mismatch);
         }
         const routine =
           shown.kind === 'found' ? shown.content.run?.routine : undefined;

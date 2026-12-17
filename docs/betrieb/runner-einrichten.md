@@ -240,7 +240,7 @@ Ob der Weg steht, prüft `ecclium-runner doctor --runner` dort, wo der Runner l�
 ## Im Betrieb
 
 - **Anhalten:** Eine leere Datei `writes-off` im Ordner `config/stop` hält jeden Lauf an, `writes-off-routine-<Routine>` die Läufe einer Routine, ohne Neustart ([Runner der Routinen](runner.md#anhalten)).
-- **Freigabe-Warteschlange:** `ecclium-runner queue list --runner` zeigt, was wartet und warum, `queue show --runner <Kennung>` den ganzen Unterschied, `queue approve --runner <Kennung>` gibt frei, `queue reject --runner <Kennung>` weist ab. Ein Eintrag verfällt nach 14 Tagen.
+- **Freigabe-Warteschlange:** `ecclium-runner queue list --runner` zeigt, was wartet und warum, `queue show --runner <Kennung>` den ganzen Unterschied und den Prüfwert, `queue approve --runner <Kennung> --confirm <Prüfwert>` gibt in Ihrem Terminal frei, `queue reject --runner <Kennung>` weist ab. Ein Eintrag verfällt nach 14 Tagen.
 - **Rücknahme:** `ecclium-runner undo --run <Lauf>` nimmt zurück, was ein Lauf ins Wiki geschrieben hat, 30 Tage lang und nur, solange `ECCLIUM_SNAPSHOTS` nicht auf `off` steht ([Runner der Routinen](runner.md#rücknahme)).
 - **Neues Token:** Ersetzen Sie die Token-Datei durch Umbenennen. Nach einem Vorfall ändern Sie zuerst das Passwort des Kontos ([Dienstkonto in ChurchTools](dienstkonto.md#nach-einem-vorfall)).
 - **Sicherung:** Sichern Sie `config` und `data`, Entwürfe in `data/output` nur so lange wie nötig. Die Dateien aus `secrets` sichern Sie getrennt wie andere Zugangsdaten, vor allem `runner_mac_key`. `keys` sichern Sie nie.

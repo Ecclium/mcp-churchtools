@@ -246,6 +246,20 @@ docker compose run --rm -T runner-cli run-once <Kennung>
 docker compose run --rm -T runner-cli doctor --runner
 ```
 
+Eine Freigabe verlangt ein Terminal und den Prüfwert aus `queue show`. Rufen Sie `queue approve` darum ohne `-T` auf, damit Docker Compose dem Befehl Ihr Terminal gibt:
+
+```sh
+docker compose run --rm -T runner-cli queue show --runner <Kennung>
+docker compose run --rm runner-cli queue approve --runner <Kennung> --confirm <Prüfwert>
+```
+
+Einen Eintrag des Servers geben Sie ebenso in `cli` frei, ohne `--runner`:
+
+```sh
+docker compose run --rm -T cli queue show <Kennung>
+docker compose run --rm cli queue approve <Kennung> --confirm <Prüfwert>
+```
+
 Welche Befehle mit der Umgebung des Runners laufen, nennt [Befehle für Betreiber](runner.md#befehle-für-betreiber). Einen Kill-Switch legen Sie als Datei in `config/stop/` an, ohne root und ohne Neustart ([Anhalten](runner.md#anhalten)). `doctor --runner` prüft in `runner-cli` auch den Weg durch Squid ([Prüfen mit `ecclium doctor`](doctor.md)).
 
 ## Aktualisieren

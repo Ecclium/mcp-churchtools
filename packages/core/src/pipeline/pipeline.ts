@@ -138,6 +138,7 @@ import {
   type ConfirmationText,
   createConfirmations,
   queueEntryOf,
+  queueApprovalCheckOf,
   questionSentence,
   writeSentences,
   ContentRefusal,
@@ -621,6 +622,11 @@ export type QueueShowOutcome =
       readonly kind: 'found';
       readonly day: IsoDate;
       readonly content: QueueEntryContent;
+      /**
+       * The check value `ecclium queue approve` asks for, made of the ID,
+       * the hash of the plan and the summary of the entry (ADR 0029).
+       */
+      readonly check: string;
     }
   /**
    * No entry: none under this ID, past its retention, or no queue. Used:
@@ -716,7 +722,8 @@ export type ApproveOutcome =
    * Refused or failed, with the code, the reason where the core knows it,
    * whether the approval is used up, and once it was, the state of the
    * write, whether it may have reached ChurchTools and its diff. An
-   * approval that is not used up leaves the entry waiting.
+   * approval that is not used up leaves the entry waiting. A summary that
+   * is another now than when the write was queued comes as `summary`.
    */
   | {
       readonly kind: 'failed';
@@ -726,6 +733,7 @@ export type ApproveOutcome =
       readonly state?: WriteState;
       readonly sent: boolean;
       readonly diff?: LineDiff;
+      readonly summary?: string;
       readonly unrecorded?: true;
     };
 
@@ -3669,6 +3677,11 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
                 kind: 'found',
                 day: loaded.day,
                 content: loaded.content,
+                check: queueApprovalCheckOf({
+                  queueId: call.queueId,
+                  planHash: loaded.content.planHash,
+                  summary: loaded.content.summary,
+                }),
               });
       }
     } catch {
@@ -4011,6 +4024,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         toolMeta: content.toolMeta,
         intent: content.intent,
         planHash: content.planHash,
+        summary: content.summary,
         plannedOn: content.plannedOn ?? day,
         ...(content.run === undefined ? {} : { run: content.run }),
       },
@@ -4028,7 +4042,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     });
     switch (result.kind) {
       case 'refused': {
-        const { error, contentViolations } = result;
+        const { error, contentViolations, summary } = result;
         const reason =
           contentViolations === undefined ? reasonOf(error) : 'content';
         return ended(
@@ -4039,6 +4053,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
               ...(reason === undefined ? {} : { reason }),
               used: false,
               sent: false,
+              ...(summary === undefined ? {} : { summary }),
             },
             // A text the content policy refuses counts as refused, though
             // its code is validation (ADR 0030).

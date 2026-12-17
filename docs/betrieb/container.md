@@ -15,7 +15,7 @@ Beide entstehen aus `deploy/images/Dockerfile` und haben dieselben Schichten. Si
 
 - Die Laufzeit ist das distroless Image mit Node.js 26 auf Debian 13, ohne Shell und ohne Paketverwaltung. Der Prozess läuft als Benutzer 65532.
 - Ecclium liegt unter `/app`. Alles dort gehört root, und nur root darf es schreiben. Der Prozess kann es nur lesen.
-- Im Entrypoint stehen Node.js und der Einstieg von Ecclium, im Befehl nur der Unterbefehl. Hängen Sie einen anderen Unterbefehl an den Namen des Images, etwa `queue list`, startet er dasselbe Node.js mit demselben Einstieg.
+- Im Entrypoint stehen Node.js und der Einstieg von Ecclium, im Befehl nur der Unterbefehl. Hängen Sie einen anderen Unterbefehl an den Namen des Images, etwa `queue list`, startet er dasselbe Node.js mit demselben Einstieg. `queue approve` verlangt ein Terminal: Starten Sie den Container dafür bei `docker run` mit `-it`.
 - An arm64 gemessen nennt Docker für jedes Image 277 MB. Ecclium selbst trägt 17,5 MB bei, der Rest ist Node.js mit den Bibliotheken von Debian. Weil beide Images dieselben Schichten haben, belegen sie zusammen kaum mehr Platz als eines.
 
 ## Bauen

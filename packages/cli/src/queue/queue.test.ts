@@ -58,6 +58,7 @@ import {
   reasonTexts,
   rejectedEnding,
   showFooterOf,
+  summaryNowHeading,
   timeOf,
   usedEnding,
   usedWords,
@@ -169,9 +170,12 @@ const planHash = hashOf([
   hashOf(['ecclium.content.v1', '1', storedText]),
 ]);
 
-// An entry whose plan the core finds again on version 3 of the page.
+// An entry whose plan and summary the core finds again on version 3 of the
+// page.
 const approvable = (queuedAt: number): QueueEntryContent => ({
   ...content(queuedAt),
+  summary:
+    'Die Seite «Dienstplan» in der Kategorie 12 ändern: 1 Zeile neu, 1 Zeile weg.',
   intent: {
     kind: 'wikiPageUpdate',
     categoryId: 12,
@@ -181,6 +185,19 @@ const approvable = (queuedAt: number): QueueEntryContent => ({
   },
   planHash,
 });
+
+// The check value of an entry as the core documents it in
+// write/plan-hash.ts, which `queue show` gives and `approve` asks for.
+const checkOf = (entryId: string, entry: QueueEntryContent): string =>
+  hashOf([
+    'ecclium.queue-check.v1',
+    entryId,
+    entry.planHash,
+    entry.summary,
+  ]).slice(0, 16);
+
+// What each ID holds as kept last, for the check value of an approval.
+const kept = new Map<string, QueueEntryContent>();
 
 /** Keeps an entry as the pipeline of the server does. */
 const keep = async (
@@ -196,6 +213,7 @@ const keep = async (
     clock: systemClock,
   });
   const queuedAt = Date.parse(`${today()}T00:00:00.000Z`);
+  kept.set(entryId, make(queuedAt));
   await keeper.enqueue(
     {
       tenantId: 'default',
@@ -225,6 +243,13 @@ const run = async (
     readonly answer?: (double: MockedHttpTransport) => void;
     /** Whether the command runs with --runner. */
     readonly runner?: boolean;
+    /**
+     * The check value of `approve`, by default the one of the entry kept
+     * under the ID; null for none.
+     */
+    readonly confirm?: string | null;
+    /** Whether stdin is a terminal, by default yes. */
+    readonly terminal?: boolean;
   } = {},
 ): Promise<Run> => {
   const stdout: string[] = [];
@@ -260,6 +285,14 @@ const run = async (
       },
     });
   };
+  const entry =
+    options.queueId === undefined ? undefined : kept.get(options.queueId);
+  const confirm =
+    options.confirm === undefined
+      ? entry === undefined || options.queueId === undefined
+        ? '0'.repeat(16)
+        : checkOf(options.queueId, entry)
+      : options.confirm;
   const code = await runQueue({
     environment: options.environment ?? {
       ECCLIUM_CHURCHTOOLS_URL: doubleOrigin,
@@ -276,6 +309,8 @@ const run = async (
     action,
     ...(options.queueId === undefined ? {} : { queueId: options.queueId }),
     runner: options.runner === true,
+    ...(confirm === null ? {} : { confirm }),
+    isTerminal: () => options.terminal ?? true,
     output,
     writeSync: (_fd, _buffer, _offset, length) => length,
     createTransport,
@@ -582,7 +617,9 @@ describe('ecclium queue --runner', () => {
     const shown = await run('show', { queueId: id, environment, runner: true });
     expect(shown.code).toBe(exitCodes.ok);
     // The entry of the test comes from no run.
-    expect(shown.stdout.at(-1)).toBe(showFooterOf(false));
+    expect(shown.stdout.slice(-2)).toEqual(
+      showFooterOf(false, checkOf(id, content(0))),
+    );
     const rejected = await run('reject', {
       queueId: id,
       environment,
@@ -715,7 +752,7 @@ describe('ecclium queue approve', () => {
     const result = await run('approve', { queueId: id, answer: writing });
     expect(result.code).toBe(exitCodes.ok);
     expect(result.stdout.slice(0, 2)).toEqual([
-      'Freigegeben: Die Seite «Plan \\u{1b}[31m» in der Kategorie 12 ändern: 1 Zeile neu, 1 Zeile weg.',
+      'Freigegeben: Die Seite «Dienstplan» in der Kategorie 12 ändern: 1 Zeile neu, 1 Zeile weg.',
       approvedDiffHeading,
     ]);
     expect(result.stdout).toEqual(
@@ -912,13 +949,108 @@ describe('ecclium queue approve', () => {
   });
 
   it('lists the commands of an entry in the footers', () => {
-    expect(listFooter).toContain('‹ecclium queue approve <Kennung>›');
+    expect(listFooter).toContain(
+      '‹ecclium queue approve <Kennung> --confirm <Prüfwert>›',
+    );
     expect(listFooter).toContain('‹--runner›');
-    expect(showFooterOf(false)).toContain('‹ecclium queue approve›');
-    expect(showFooterOf(false)).not.toContain('--runner');
+    const [check, server] = showFooterOf(false, '0123456789abcdef');
+    expect(check).toBe('Prüfwert: 0123456789abcdef');
+    expect(server).toContain(
+      '‹ecclium queue approve <Kennung> --confirm <Prüfwert>›',
+    );
+    expect(server).not.toContain('--runner');
     // An entry of a run is decided with the configuration of the runner.
-    expect(showFooterOf(true)).toContain('‹ecclium queue approve --runner›');
-    expect(showFooterOf(true)).toContain('‹ecclium queue reject --runner›');
+    const [, run] = showFooterOf(true, '0123456789abcdef');
+    expect(run).toContain(
+      '‹ecclium queue approve --runner <Kennung> --confirm <Prüfwert>›',
+    );
+    expect(run).toContain('‹ecclium queue reject --runner <Kennung>›');
+  });
+
+  // Neither proves a person: a terminal can be faked and the value is no
+  // secret. Both end before any file is read, so nothing is decided.
+  it('approves nothing without a terminal or without the check value, before anything is read', async () => {
+    await keep(id, approvable);
+    const cases = [
+      [{ terminal: false }, queueProblems.no_terminal],
+      [{ confirm: null }, queueProblems.confirm_missing],
+      [{ confirm: 'abc' }, queueProblems.confirm_invalid],
+      [{ confirm: 'g'.repeat(16) }, queueProblems.confirm_invalid],
+    ] as const;
+    for (const [given, ending] of cases) {
+      const result = await run('approve', {
+        queueId: id,
+        answer: writing,
+        ...given,
+      });
+      expect(result.code, JSON.stringify(given)).toBe(exitCodes.usage);
+      expect(result.stderr).toEqual([ending.text]);
+      expect(result.stdout).toEqual([]);
+      expect(result.requests).toBe(0);
+    }
+    expect(readdirSync(stateDir)).not.toContain('audit');
+    const listed = await run('list');
+    expect(listed.stdout[1]).toContain('wartet auf Ihre Freigabe');
+  });
+
+  it('approves nothing with the check value of another entry, and the entry waits', async () => {
+    await keep(id, approvable);
+    const result = await run('approve', {
+      queueId: id,
+      answer: writing,
+      confirm: checkOf(other, approvable(0)),
+    });
+    expect(result.code).toBe(exitCodes.dataError);
+    expect(result.stderr).toEqual([queueProblems.confirm_mismatch.text]);
+    expect(result.requests).toBe(0);
+    const listed = await run('list');
+    expect(listed.stdout[1]).toContain('wartet auf Ihre Freigabe');
+    // The check value as `show` gives it, in capitals as well, approves.
+    const shown = await run('show', { queueId: id });
+    const line = shown.stdout.find((text) => text.startsWith('Prüfwert: '));
+    const check = line?.slice('Prüfwert: '.length) ?? '';
+    expect(check).toBe(checkOf(id, approvable(0)));
+    const approved = await run('approve', {
+      queueId: id,
+      answer: writing,
+      confirm: check.toUpperCase(),
+    });
+    expect(approved.code).toBe(exitCodes.ok);
+  });
+
+  it('shows the summary of now when it reads otherwise than the entry', () => {
+    const lines: string[] = [];
+    const code = reportApprove(
+      {
+        stdout: (text) => {
+          lines.push(text);
+          return true;
+        },
+        stderr: (text) => {
+          lines.push(text);
+          return true;
+        },
+      },
+      {
+        kind: 'failed',
+        code: 'conflict',
+        reason: 'changedSinceQueued',
+        used: false,
+        sent: false,
+        summary: 'Die Seite «Plan alt» in der Kategorie 12 ändern.',
+      },
+    );
+    expect(code).toBe(exitCodes.dataError);
+    expect(lines).toEqual([
+      summaryNowHeading,
+      'Die Seite «Plan alt» in der Kategorie 12 ändern.',
+      approveFailedEnding({
+        code: 'conflict',
+        reason: 'changedSinceQueued',
+        used: false,
+        sent: false,
+      }).text,
+    ]);
   });
 
   it('names --runner for the undo of an approval only with the runner', () => {

@@ -1844,8 +1844,11 @@ describe('an approval of the operator (ADR 0029)', () => {
     const { guard, request } = setup(options.fake ?? fakeOf(), dir, {
       ...(options.policy === undefined ? {} : { policy: options.policy }),
     });
-    const view = readPlan(planOf(await guard.plan(request, intent)));
-    if (view === undefined) throw new Error('expected a plan');
+    const planned = await guard.plan(request, intent);
+    const view = readPlan(planOf(planned));
+    if (view === undefined || planned.text === undefined) {
+      throw new Error('expected a plan');
+    }
     return {
       plannedOn: view.day ?? day,
       tool: view.tool,
@@ -1857,6 +1860,7 @@ describe('an approval of the operator (ADR 0029)', () => {
       },
       intent: view.intent,
       planHash: view.planHash,
+      summary: planned.text.summary,
     };
   };
 
@@ -2007,6 +2011,27 @@ describe('an approval of the operator (ADR 0029)', () => {
       error: { code: 'conflict' },
     });
     expect(forged.fake.sent).toEqual([]);
+  });
+
+  // The title of a page is in its summary, not in the hash of the plan;
+  // whether ChurchTools raises the version for a new title alone is not
+  // proven, so the summary of now decides (ADR 0029).
+  it('writes and decides nothing when the summary of now is another, and names it', async () => {
+    const entry = await entryOf(append);
+    const renamed = fakeOf();
+    renamed.page = { ...renamed.page, title: 'Dienstplan alt' };
+    const changed = approveWith(entry, { fake: renamed });
+    const result = await changed.result;
+    expect(result).toMatchObject({
+      kind: 'refused',
+      error: { code: 'conflict', message: writeSentences.changedSinceQueued },
+    });
+    if (result.kind !== 'refused') throw new Error('expected a refusal');
+    expect(result.summary).toContain('«Dienstplan alt»');
+    expect(entry.summary).not.toContain('Dienstplan alt');
+    expect(changed.decisions).toEqual([]);
+    expect(changed.fake.sent).toEqual([]);
+    expect(logged.map(({ event }) => event)).toContain('write_conflict');
   });
 
   it('writes nothing when the decision is not kept or fails', async () => {

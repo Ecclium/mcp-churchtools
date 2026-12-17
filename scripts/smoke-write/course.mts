@@ -373,8 +373,11 @@ export async function runWriteCourse(
       : undefined;
   };
 
-  const command = (args: readonly string[]): CommandRun => {
-    const run = runCommand(context.start, args, context.env);
+  const command = (
+    args: readonly string[],
+    input: string | null = '',
+  ): CommandRun => {
+    const run = runCommand(context.start, args, context.env, input);
     commands.push(run);
     see(run.stdout);
     return run;
@@ -1140,8 +1143,16 @@ export async function runWriteCourse(
           return false;
         }
         const listed = command(['queue', 'list']);
+        // The check value of the entry, as the operator reads it.
+        const shown = command(['queue', 'show', queueId]);
+        const check = /^Prüfwert: ([0-9a-f]{16})$/mu.exec(shown.stdout)?.[1];
+        if (check === undefined) return false;
         approvals.push(queueId);
-        const approved = command(['queue', 'approve', queueId]);
+        // At the terminal of the smoke test, which an approval asks for.
+        const approved = command(
+          ['queue', 'approve', queueId, '--confirm', check],
+          null,
+        );
         approvedUndo = undoIdOfApproval(approved.stdout);
         const after = await readAppointment(third, changedId);
         return (
