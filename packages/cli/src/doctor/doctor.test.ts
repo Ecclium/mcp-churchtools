@@ -380,9 +380,9 @@ const setup = (options: SetupOptions = {}) => {
         calls.push({ kind: 'target', ...given });
         return Promise.resolve(
           answers.target?.(given) ??
-            (given.host === 'ecclium-doctor.invalid'
-              ? { ok: false, reason: 'refused', status: 403 }
-              : { ok: true }),
+            (given.tls
+              ? { ok: true }
+              : { ok: false, reason: 'refused', status: 403 }),
         );
       },
       direct: (given: DirectProbeOptions) => {
@@ -501,6 +501,20 @@ describe('ecclium doctor', () => {
         proxy: 'http://egress:3128',
         host: 'ecclium-doctor.invalid',
         port: 443,
+        tls: false,
+      },
+      {
+        kind: 'target',
+        proxy: 'http://egress:3128',
+        host: `ecclium-doctor.${exampleHost}`,
+        port: 443,
+        tls: false,
+      },
+      {
+        kind: 'target',
+        proxy: 'http://egress:3128',
+        host: exampleHost,
+        port: 444,
         tls: false,
       },
       { kind: 'direct', host: exampleHost, port: 443 },
@@ -746,6 +760,44 @@ describe('ecclium doctor', () => {
     );
   });
 
+  // The list of `ecclium init egress` holds each target with exactly its
+  // name and port; a list by suffix or without the rule for the port
+  // refuses the name under `.invalid` all the same.
+  it('reports a proxy that lets a name under that of ChurchTools or another port through', async () => {
+    const { doctor, probesOf } = setup();
+    const bySuffix = probesOf({
+      target: (given) =>
+        given.host.endsWith(`.${exampleHost}`) ? { ok: true } : undefined,
+    });
+    const first = await doctor({ probes: bySuffix.probes });
+    expect(first.code).toBe(exitCodes.dataError);
+    const egressFindings = (lines: readonly string[]) =>
+      findings(lines).filter((line) => line.includes('ChurchTools'));
+    expect(egressFindings(first.stdout)).toEqual([
+      expect.stringContaining(
+        'Befund: Ein Name unter dem von ChurchTools: Der Proxy gibt einen Tunnel.',
+      ) as string,
+    ]);
+    expect(first.stdout).toContain(
+      '  ChurchTools auf einem anderen Port: weist der Proxy mit 403 ab, wie es sein soll.',
+    );
+    const anyPort = probesOf({
+      target: (given) =>
+        given.host === exampleHost && given.port !== 443
+          ? { ok: false, reason: 'refused', status: 503 }
+          : undefined,
+    });
+    const second = await doctor({ probes: anyPort.probes });
+    expect(second.code).toBe(exitCodes.dataError);
+    expect(egressFindings(second.stdout)).toEqual([
+      expect.stringContaining(
+        'Befund: ChurchTools auf einem anderen Port: Der Proxy antwortet nicht mit 403.',
+      ) as string,
+    ]);
+    // The name of ChurchTools shows only with `--show-values`.
+    expect(second.stdout.join('\n')).not.toContain(exampleHost);
+  });
+
   it('stops at a proxy it does not reach and checks no further target', async () => {
     const { doctor, probesOf } = setup();
     const { probes, calls } = probesOf({
@@ -774,7 +826,7 @@ describe('ecclium doctor', () => {
     expect(code).toBe(exitCodes.dataError);
     expect(
       calls.filter((entry) => (entry as { kind: string }).kind === 'target'),
-    ).toHaveLength(4);
+    ).toHaveLength(6);
     expect(stdout).toContain(
       '  Anbieter ‹reserve›: Tunnel über den Proxy und TLS in Ordnung.',
     );

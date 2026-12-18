@@ -6263,6 +6263,14 @@ describe('loadConfig and the settings of the server over HTTP', () => {
     expect(setting(load(valid()), 'httpTokensFile')?.origin).toBe('unset');
   });
 
+  // The runner reads with the read tools for routines whatever the
+  // toolsets say; the variable would only look like a bound (ADR 0055).
+  it('refuses the toolsets for the runner', () => {
+    expect(
+      problems(asRunner({ extra: { ECCLIUM_TOOLSETS: 'wiki' } })),
+    ).toContainEqual(['runner_stdio_only', 'ECCLIUM_TOOLSETS']);
+  });
+
   it('refuses the variables of the server over HTTP for the runner', () => {
     for (const [name, value] of [
       ['ECCLIUM_HTTP_ADDRESS', '127.0.0.1'],

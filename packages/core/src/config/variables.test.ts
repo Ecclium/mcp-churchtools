@@ -119,7 +119,7 @@ describe('the table of variables', () => {
       ['ECCLIUM_REDACTION', 'standard', false, false, true],
       ['ECCLIUM_PSEUDONYM_KEY_FILE', undefined, false, false, true],
       ['ECCLIUM_PSEUDONYM_KEY_PREVIOUS_FILE', undefined, false, false, true],
-      ['ECCLIUM_TOOLSETS', '', false, false, true],
+      ['ECCLIUM_TOOLSETS', '', false, false, false],
       ['ECCLIUM_STATE_DIR', undefined, false, false, true],
       ['ECCLIUM_KEYS_DIR', undefined, false, false, true],
       ['ECCLIUM_KILL_SWITCH_DIR', undefined, false, false, true],

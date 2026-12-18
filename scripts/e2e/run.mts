@@ -1350,6 +1350,18 @@ const main = async (): Promise<number> => {
           'Der Bericht von doctor nennt die Abweisung eines Ziels ausserhalb der Liste nicht.',
         );
       }
+      // The real template refuses a name under that of ChurchTools and
+      // another port of it, which a list by suffix would let through.
+      for (const label of [
+        'Ein Name unter dem von ChurchTools',
+        'ChurchTools auf einem anderen Port',
+      ]) {
+        if (!report.stdout.includes(`${label}: weist der Proxy mit 403 ab`)) {
+          failures.push(
+            `Der Bericht von doctor nennt die Abweisung für «${label}» nicht.`,
+          );
+        }
+      }
     });
   } catch (error) {
     proofs.push({

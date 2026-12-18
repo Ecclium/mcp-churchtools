@@ -1447,6 +1447,12 @@ const problems: Readonly<
           'Der Akteur eines Laufs ist die Routine selbst, ‹runner:› mit ihrer Kennung.',
           'Entfernen Sie die Variable aus der Umgebung des Runners.',
         );
+      case 'ECCLIUM_TOOLSETS':
+        return message(
+          `${quote(raw)} gilt für den Server, nicht für den Runner.`,
+          'Eine Routine liest nur mit den Lese-Tools, die für Routinen zugelassen sind, begrenzt durch die Rechte ihres Kontos. Die Toolsets des Servers wären beim Runner keine Grenze.',
+          'Entfernen Sie die Variable aus der Umgebung des Runners und geben Sie jedem Konto des Runners nur die Rechte seiner Routinen.',
+        );
       case 'ECCLIUM_HTTP_TOKENS_FILE':
         return message(
           `${quote(raw)} gilt für den Server über HTTP und für ‹ecclium token›, nicht für den Runner.`,
@@ -1965,11 +1971,13 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
     `Setzen Sie ${confirmationVariable} auf ‹elicitation-or-queue›, die Voreinstellung über HTTP, oder entfernen Sie die Variable.`,
   ),
   // One text for every setting: the report of the loader names none of
-  // them, and never the path of a certificate.
+  // them, and never the path of a certificate. It names the provider of the
+  // model as well, as the runner shows it too and sends its key there
+  // (ADR 0056).
   trust_store_extended: message(
     'Node.js vertraut nicht nur den mitgelieferten Zertifizierungsstellen.',
-    'Mindestens eine der Einstellungen ‹NODE_EXTRA_CA_CERTS›, ‹NODE_USE_SYSTEM_CA›, ‹SSL_CERT_FILE›, ‹SSL_CERT_DIR›, ‹--use-system-ca› und ‹--use-openssl-ca› ist gesetzt. Wer eine der zusätzlichen Zertifizierungsstellen kontrolliert, kann sich als Ihre ChurchTools-Instanz ausgeben und das Token mitlesen.',
-    'Behalten Sie die Einstellung nur, wenn das Zertifikat Ihrer Instanz von einer eigenen Zertifizierungsstelle stammt. Sonst entfernen Sie sie aus der Konfiguration des KI-Assistenten.',
+    'Mindestens eine der Einstellungen ‹NODE_EXTRA_CA_CERTS›, ‹NODE_USE_SYSTEM_CA›, ‹SSL_CERT_FILE›, ‹SSL_CERT_DIR›, ‹--use-system-ca› und ‹--use-openssl-ca› ist gesetzt. Wer eine der zusätzlichen Zertifizierungsstellen kontrolliert, kann sich als Ihre ChurchTools-Instanz ausgeben, beim Runner auch als Anbieter eines Modells, und das Token oder den Schlüssel mitlesen.',
+    'Behalten Sie die Einstellung nur, wenn das Zertifikat Ihrer Instanz oder Ihres Anbieters von einer eigenen Zertifizierungsstelle stammt. Sonst entfernen Sie sie aus der Konfiguration des KI-Assistenten oder des Runners.',
   ),
   // On every start, because a retention below a year is shorter than what
   // Art. 4 DSV asks of a log (ADR 0028). It is allowed all the same.

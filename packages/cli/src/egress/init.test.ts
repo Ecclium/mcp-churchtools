@@ -204,6 +204,14 @@ describe('ecclium init egress', () => {
     ]);
   });
 
+  it('warns about the trust store as the start of the runner does', () => {
+    const { code, stderr } = setup({
+      extra: { NODE_EXTRA_CA_CERTS: '/etc/ssl/certs/example-ca.pem' },
+    }).init();
+    expect(code).toBe(exitCodes.ok);
+    expect(stderr).toContain(warningText('trust_store_extended'));
+  });
+
   // A list cut short never ends with the mark, so the template lets
   // nothing through with it (ADR 0035).
   it.each([0, 1, 4, 9, 17])(

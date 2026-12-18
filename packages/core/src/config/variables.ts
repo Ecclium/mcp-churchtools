@@ -888,7 +888,7 @@ export const variables: readonly Variable[] = Object.freeze([
     defaultValue: '',
     secret: false,
     stdioOnly: false,
-    runner: true,
+    runner: false,
   }),
   // The folder of state: for the audit file over stdio and for the
   // runner, and required by the server over HTTP, which keeps its audit
