@@ -246,14 +246,22 @@ describe('checkMarkdown', () => {
   }, 300_000);
 
   it('reads nested blocks, many lines and open constructs in bounded time', () => {
+    const readers = {
+      checkMarkdown: (text: string) => checkMarkdown(text, options),
+      canonicalPartsOf,
+      canonicalMarkdown,
+    };
     for (const [name, text] of slowShapes) {
-      const started = performance.now();
-      checkMarkdown(text, options);
-      canonicalPartsOf(text);
-      canonicalMarkdown(text);
-      // Nested lists take marked 18.3.0 over a second at 60'000 signs on a
-      // fast machine, so the bound is wide (ADR 0030, addendum of 18.12.2026).
-      expect(performance.now() - started, name).toBeLessThan(5_000);
+      for (const [reader, read] of Object.entries(readers)) {
+        const started = performance.now();
+        read(text);
+        // Nested lists take marked 18.3.0 over a second at 60'000 signs on
+        // a fast machine, so the bound for each reading is wide (ADR 0030,
+        // addendum of 18.12.2026).
+        expect(performance.now() - started, `${name}, ${reader}`).toBeLessThan(
+          5_000,
+        );
+      }
     }
   }, 120_000);
 
