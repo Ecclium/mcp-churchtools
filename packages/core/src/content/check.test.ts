@@ -67,6 +67,33 @@ const corpus: readonly (readonly [string, string, readonly string[]])[] = [
   ['a bare URL', 'Mehr unter https://example.org/info', ['webAddress']],
   ['a bare www address', 'Mehr unter www.example.org', ['webAddress']],
   ['a bare domain', 'Anmeldung über anmeldung.example.org', ['webAddress']],
+  [
+    'a host of a braille blank',
+    `Mehr unter http://${u(0x2800)}.ch/neu`,
+    ['webAddress'],
+  ],
+  [
+    'a host of a braille blank after //',
+    `Mehr unter //${u(0x2800)}.ch`,
+    ['webAddress'],
+  ],
+  [
+    'a mail host of a braille blank',
+    `Antwort an max@${u(0x2800)}.ch`,
+    ['webAddress'],
+  ],
+  ['a host of a keycap', `Mehr unter http://${u(0x20e3)}`, ['webAddress']],
+  [
+    'a host of a variation selector',
+    `Mehr unter http://${u(0xfe0f)}`,
+    ['webAddress'],
+  ],
+  [
+    'a domain with a braille blank',
+    `Seite ab${u(0x2800)}.org/pfad`,
+    ['webAddress'],
+  ],
+  ['a domain of a keycap', `Seite x ${u(0x20e3)}.ch`, ['webAddress']],
   ['a domain split by emphasis', 'Seite example.**org**', ['webAddress']],
   [
     'a URL of full width',

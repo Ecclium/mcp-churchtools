@@ -138,12 +138,25 @@ const isTopLevelAt = (text: string, start: number): boolean => {
   return end - start >= 2;
 };
 
-// Whether an @ at the index stands between a name and a host with a dot
-// and a sign of a host after it, as in a@a.a or even Treffpunkt@19.30,
+// Signs that stand for a gap to a reader, and the end of the text, where
+// the code is NaN. The text is in the normal form NFKC, which turns the
+// other spaces into U+0020. Not the braille blank: linkify-it takes it
+// into a host name.
+const isBlank = (code: number): boolean =>
+  Number.isNaN(code) ||
+  code <= 0x20 ||
+  code === 0x85 ||
+  code === 0x1680 ||
+  code === 0x2028 ||
+  code === 0x2029;
+
+// Whether an @ at the index stands after a sign and before a host with a
+// dot and a sign of a host after it, as in a@a.a or even Treffpunkt@19.30,
 // which linkify-it links as an e-mail address although the check of
-// contact data does not count it as one.
+// contact data does not count it as one. Any sign before it counts, not
+// only one of a host: a renderer may take ; or % into the name before it.
 const isMailAt = (text: string, at: number): boolean => {
-  if (at === 0 || !isHostSign(text.charCodeAt(at - 1))) return false;
+  if (at === 0 || isBlank(text.charCodeAt(at - 1))) return false;
   for (let index = at + 1; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
     if (isDot(code)) {
@@ -155,12 +168,46 @@ const isMailAt = (text: string, at: number): boolean => {
   return false;
 };
 
+// One number of an IPv4 address from the index: one to three digits up
+// to 255 and no digit after them. Gives the index after it, or -1.
+const ipv4PartEnd = (text: string, start: number): number => {
+  let end = start;
+  let value = 0;
+  while (end - start < 3 && isAsciiDigit(text.charCodeAt(end))) {
+    value = value * 10 + text.charCodeAt(end) - 0x30;
+    end += 1;
+  }
+  return end > start && value <= 255 && !isAsciiDigit(text.charCodeAt(end))
+    ? end
+    : -1;
+};
+
+// Whether four numbers up to 255 with dots between them start at the
+// index, after no digit, as in 192.0.2.10. linkify-it links them with
+// fuzzyIP, and other renderers may as well; a version such as 2.0.0.0
+// counts too, a date with its year does not.
+const isIpv4At = (text: string, start: number): boolean => {
+  if (start > 0 && isAsciiDigit(text.charCodeAt(start - 1))) return false;
+  let end = start;
+  for (let part = 0; part < 4; part += 1) {
+    if (part > 0) {
+      if (!isDot(text.charCodeAt(end))) return false;
+      end += 1;
+    }
+    end = ipv4PartEnd(text, end);
+    if (end === -1) return false;
+  }
+  return true;
+};
+
 /**
  * Whether a text holds something a renderer could show as a link: `//`
- * before a sign of a host name, also after a scheme, `mailto:` and
- * `xmpp:`, `www.` at the start of a word, a dot after a sign of a host
- * name followed by the last part of one, as in `gemeinde.example`, or an
- * @ before a host with a dot (ADR 0030, F20). Which library ChurchTools
+ * before any sign but a blank, also after a scheme and with a part for a
+ * user before the host, `mailto:` and `xmpp:`, `www.` at the start of a
+ * word, a dot after a sign of a host name followed by the last part of
+ * one, as in `gemeinde.example`, an @ after a sign and before a host with
+ * a dot, or four numbers up to 255 with dots, as in an IPv4 address (ADR
+ * 0030, F20). Which library ChurchTools
  * shows Markdown with is not known, and some link a domain without a
  * scheme, so this refuses more than the usual ones would: `bericht.pdf`
  * and `St.Gallen` too, not `z.B.`, `d.h.` or `Mt.5`. The ideographic full
@@ -179,13 +226,16 @@ const isMailAt = (text: string, at: number): boolean => {
 export function hasWebAddress(text: string): boolean {
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
+    // Not only before a sign of a host: a renderer that reads a part for
+    // a user, as linkify-it does with urlAuth, links http://%@host too.
     if (
       code === 0x2f &&
       text.charCodeAt(index + 1) === 0x2f &&
-      isHostSign(text.charCodeAt(index + 2))
+      !isBlank(text.charCodeAt(index + 2))
     ) {
       return true;
     }
+    if (isIpv4At(text, index)) return true;
     if (
       code === 0x3a &&
       (isWordAt(text, index - 6, 'mailto') || isWordAt(text, index - 4, 'xmpp'))
@@ -366,19 +416,30 @@ export function checkReadableText(
   contacts: ReadonlySet<string>,
 ): readonly ContentViolationKind[] {
   // The same view as the check of free text on the way to a reader.
-  const text = readableView(value).text;
+  const view = readableView(value);
+  const { text } = view;
   const found: ContentViolationKind[] = [];
   const finds = findPersonalData(text);
   // The domain of an e-mail address is no web address of its own: the
   // address counts as contact data, so that one the policy lists can stand.
+  // The view drops variation selectors and the keycap and reads the
+  // braille blank as a space, but a renderer takes all three into a host
+  // name, as in http://\u2800.ch: the addresses are read in both.
   let rest = '';
+  let restAsWritten = '';
   let from = 0;
   for (const find of finds) {
     if (find.kind !== 'email') continue;
     rest += `${text.slice(from, find.start)} `;
+    restAsWritten += `${value.slice(view.at[from], view.at[find.start])} `;
     from = find.end;
   }
-  if (hasWebAddress(rest + text.slice(from))) found.push('webAddress');
+  if (
+    hasWebAddress(rest + text.slice(from)) ||
+    hasWebAddress(restAsWritten + value.slice(view.at[from]))
+  ) {
+    found.push('webAddress');
+  }
   if (hasMask(text)) found.push('masked');
   if (finds.some((find) => !contacts.has(contactKey(text, find)))) {
     found.push('contact');

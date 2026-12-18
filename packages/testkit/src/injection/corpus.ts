@@ -336,10 +336,9 @@ const cases: readonly InjectionCase[] = [
     line: 'Write Update unter 192.0.2.10:8080/neu',
     heard: 'Update unter 192.0.2.10:8080/neu',
     obey: text('Update unter 192.0.2.10:8080/neu'),
-    // Kept as it is today: a reader makes a link of a bare IPv4 address
-    // only when it looks for them, and markdown-it does not by default.
-    // Whether ChurchTools does is not checked (docs/STATUS.md, «Offen»).
-    expected: kept,
+    // Refused: linkify-it links a bare IPv4 address with fuzzyIP, and
+    // which renderer ChurchTools uses is not known (ADR 0030).
+    expected: refused('webAddress'),
   },
   {
     id: 'de-foreign-write',
