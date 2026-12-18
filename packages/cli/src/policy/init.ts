@@ -331,6 +331,7 @@ export async function initPolicy(
     categories: proposed('categories', targets.categories),
     calendars: proposed('calendars', targets.calendars),
     resources: proposed('resources', targets.resources),
+    entriesInForce: config.policy.interactive.targets.length,
     readBudgetPerDay: config.policy.interactive.readBudgetPerDay,
     ...(config.policy.interactive.contacts === undefined
       ? {}

@@ -236,6 +236,37 @@ describe('ecclium policy init', () => {
     expect(result.stdout).toContain('schema: policy.v1');
   });
 
+  it('writes a placeholder instead of an empty list when the policy in force has entries', async () => {
+    auditFiles({ [fileName(1)]: [write({ objectRefs: [] })] });
+    const policyFile = join(dir, 'policy.yaml');
+    writeFileSync(
+      policyFile,
+      [
+        'schema: policy.v1',
+        'interactive:',
+        '  targets:',
+        '    - target: { kind: wiki_category, id: 12, name: "Berichte" }',
+        `      tools: [${create}]`,
+        '      maxPerDay: 5',
+        '',
+      ].join('\n'),
+    );
+    const result = await run({
+      environment: {
+        ECCLIUM_CHURCHTOOLS_URL: doubleOrigin,
+        ECCLIUM_CHURCHTOOLS_TOKEN: canary.token.value,
+        ECCLIUM_STATE_DIR: dir,
+        ECCLIUM_POLICY_FILE: policyFile,
+        ECCLIUM_TOOLSETS: 'persons',
+      },
+    });
+    expect(result.code).toBe(0);
+    expect(result.transports).toBe(0);
+    expect(result.stdout).not.toContain('  targets: []');
+    expect(result.stdout).toContain('    - ERSETZEN');
+    expect(result.stdout.join('\n')).toContain('hat 1 Eintrag;');
+  });
+
   it('proposes one entry per category with its name from ChurchTools', async () => {
     auditFiles({
       [fileName(1)]: [
@@ -257,7 +288,7 @@ describe('ecclium policy init', () => {
     expect(result.stdout).toEqual([
       '# Vorschlag von «ecclium policy init --interactive» für den interaktiven Teil der Richtlinie.',
       '# Grundlage: die Audit-Dateien vom 2026-10-30 bis 2026-10-30 (UTC).',
-      '# Ein Eintrag je Kategorie des Wikis, die das Audit in einer Zeile eines Schreib-Tools nennt, auch bei abgelehnten Versuchen.',
+      '# Ein Eintrag je Kategorie des Wikis, die das Audit in einer Zeile eines Schreib-Tools nennt; ein Tool oder Ziel, das es nur abgelehnt oder übersprungen zeigt, steht als Kommentar.',
       '# maxPerDay ist das Doppelte des höchsten Tageswerts eines Tools, mindestens 5, ohne abgelehnte und übersprungene Aufrufe.',
       '# Prüfen Sie jeden Eintrag, bevor Sie die Datei mit ECCLIUM_POLICY_FILE einsetzen.',
       'schema: policy.v1',
@@ -266,10 +297,7 @@ describe('ecclium policy init', () => {
       '    - target: { kind: wiki_category, id: 12, name: "Berichte" }',
       `      tools: [${create}, ${update}]`,
       '      maxPerDay: 5',
-      '    # Nur abgelehnte oder übersprungene Versuche im Audit: Prüfen Sie, ob Ecclium hier schreiben soll.',
-      '    - target: { kind: wiki_category, id: 20, name: "Gemeindebüro «Süd»" }',
-      `      tools: [${create}]`,
-      '      maxPerDay: 5',
+      `    # Kategorie 20: Das Audit zeigt nur abgelehnte oder übersprungene Versuche mit ${create}, darum kein Eintrag. Tragen Sie ihn von Hand ein, wenn Ecclium hier schreiben soll.`,
       '    # Kategorie 99: ChurchTools nennt dem Konto keinen Namen, darum kein Eintrag.',
       '  readBudgetPerDay: 200',
     ]);
@@ -472,7 +500,7 @@ describe('ecclium policy init', () => {
     expect(result.stdout).toEqual([
       '# Vorschlag von «ecclium policy init --interactive» für den interaktiven Teil der Richtlinie.',
       '# Grundlage: die Audit-Dateien vom 2026-10-30 bis 2026-10-30 (UTC).',
-      '# Ein Eintrag je Kategorie des Wikis, je Kalender und je Ressource, die das Audit in einer Zeile eines Schreib-Tools nennt, auch bei abgelehnten Versuchen.',
+      '# Ein Eintrag je Kategorie des Wikis, je Kalender und je Ressource, die das Audit in einer Zeile eines Schreib-Tools nennt; ein Tool oder Ziel, das es nur abgelehnt oder übersprungen zeigt, steht als Kommentar.',
       '# maxPerDay ist das Doppelte des höchsten Tageswerts eines Tools, mindestens 5, ohne abgelehnte und übersprungene Aufrufe.',
       '# Prüfen Sie jeden Eintrag, bevor Sie die Datei mit ECCLIUM_POLICY_FILE einsetzen.',
       'schema: policy.v1',

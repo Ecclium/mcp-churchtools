@@ -192,7 +192,7 @@ describe('a proposal', () => {
     expect(loads(text)).toBe(false);
   });
 
-  it('marks a target that the audit shows only refused', () => {
+  it('marks a target without a counted write', () => {
     const text = renderPolicyProposal({
       categories: [category(12, 'Berichte', [create], 0)],
       readBudgetPerDay: 200,
@@ -202,9 +202,75 @@ describe('a proposal', () => {
       '    - target: { kind: wiki_category, id: 12, name: "Berichte" }',
     );
     expect(lines[entry - 1]).toBe(
-      '    # Nur abgelehnte oder übersprungene Versuche im Audit: Prüfen Sie, ob Ecclium hier schreiben soll.',
+      '    # Kein gezählter Schreibvorgang im Audit: Prüfen Sie, ob Ecclium hier schreiben soll.',
     );
     expect(load(text).interactive.targets).toHaveLength(1);
+  });
+
+  it('names a tool the audit shows only refused in a comment, not under tools', () => {
+    const text = renderPolicyProposal({
+      categories: [
+        { ...category(12, 'Berichte'), refusedTools: [update, 'ct_Bad'] },
+        { ...category(13, 'Andere', [], 0), refusedTools: [create] },
+      ],
+      readBudgetPerDay: 200,
+    });
+    const lines = text.split('\n');
+    const entry = lines.indexOf(
+      '    - target: { kind: wiki_category, id: 12, name: "Berichte" }',
+    );
+    expect(lines[entry - 1]).toBe(
+      `    # Nur abgelehnt oder übersprungen im Audit, darum nicht unter tools: ${update}. Tragen Sie sie von Hand ein, wenn Ecclium so schreiben soll.`,
+    );
+    expect(text).toContain(
+      `    # Kategorie 13: Das Audit zeigt nur abgelehnte oder übersprungene Versuche mit ${create}, darum kein Eintrag. Tragen Sie ihn von Hand ein, wenn Ecclium hier schreiben soll.`,
+    );
+    expect(text).not.toContain('ct_Bad');
+    expect(load(text).interactive.targets).toEqual([
+      {
+        target: { kind: 'wiki_category', id: 12, name: 'Berichte' },
+        tools: [create],
+        maxPerDay: 5,
+      },
+    ]);
+  });
+
+  it('keeps a file from loading when only refused targets remain', () => {
+    const text = renderPolicyProposal({
+      categories: [
+        { ...category(13, 'Andere', [], 0), refusedTools: [create] },
+      ],
+      readBudgetPerDay: 200,
+    });
+    expect(text).toContain('    - ERSETZEN');
+    expect(loads(text)).toBe(false);
+  });
+
+  it('writes no empty list without targets when the policy in force has entries', () => {
+    const one = renderPolicyProposal({
+      categories: [],
+      entriesInForce: 1,
+      readBudgetPerDay: 200,
+    });
+    expect(one).toContain('Die Richtlinie, die gilt, hat 1 Eintrag;');
+    expect(one).toContain('    - ERSETZEN');
+    expect(loads(one)).toBe(false);
+    expect(
+      renderPolicyProposal({
+        categories: [],
+        entriesInForce: 3,
+        readBudgetPerDay: 200,
+      }),
+    ).toContain('hat 3 Einträge;');
+    expect(
+      load(
+        renderPolicyProposal({
+          categories: [],
+          entriesInForce: 0,
+          readBudgetPerDay: 200,
+        }),
+      ).interactive.targets,
+    ).toEqual([]);
   });
 
   it('puts the targets before the read budget, so that a cut text does not load', () => {
@@ -272,7 +338,7 @@ describe('a proposal', () => {
       readBudgetPerDay: 200,
     });
     expect(text).toContain(
-      '# Ein Eintrag je Kategorie des Wikis, je Kalender und je Ressource, die das Audit in einer Zeile eines Schreib-Tools nennt, auch bei abgelehnten Versuchen.',
+      '# Ein Eintrag je Kategorie des Wikis, je Kalender und je Ressource, die das Audit in einer Zeile eines Schreib-Tools nennt; ein Tool oder Ziel, das es nur abgelehnt oder übersprungen zeigt, steht als Kommentar.',
     );
     expect(text).toContain(
       '    - target: { kind: calendar, id: 8, name: "Gottesdienste" }',
