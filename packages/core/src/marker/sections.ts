@@ -204,7 +204,8 @@ const moved = (
     // A paragraph on one line is read as a marking of its own already.
     if (part.line !== undefined) return false;
     const own = lines.slice(part.first, part.first + part.breaks + 1);
-    if (opensCode.test(own[0] ?? '')) return false;
+    // Anchored at the start of the block, so its first line decides.
+    if (opensCode.test(own.join('\n'))) return false;
     return own.some((line) => {
       const marking = readMarkingLine(
         line.replace(/\r$/u, '').replace(leadingSigns, ''),

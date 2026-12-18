@@ -2573,7 +2573,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       sent: true,
       target: committed.target,
       version: committed.version,
-      ...(committed.undoId === undefined ? {} : { undoId: committed.undoId }),
+      // The policy confirms a write of a run only with its snapshot, so
+      // it always has the ID to take it back (ADR 0031).
+      undoId: committed.undoId as string,
     });
     return {
       ok: true,
@@ -3070,7 +3072,8 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
             state: 'verified',
             target,
             version: done.version as number,
-            ...(done.undoId === undefined ? {} : { undoId: done.undoId }),
+            // Always there: a run writes only with a snapshot (ADR 0031).
+            undoId: done.undoId as string,
           });
         }
         if (done.writeState === 'queued') {
