@@ -1447,6 +1447,12 @@ const problems: Readonly<
           'Der Akteur eines Laufs ist die Routine selbst, ‹runner:› mit ihrer Kennung.',
           'Entfernen Sie die Variable aus der Umgebung des Runners.',
         );
+      case 'ECCLIUM_TOOLSETS':
+        return message(
+          `${quote(raw)} gilt für den Server, nicht für den Runner.`,
+          'Eine Routine liest nur mit den Lese-Tools, die für Routinen zugelassen sind, begrenzt durch die Rechte ihres Kontos. Die Toolsets des Servers wären beim Runner keine Grenze.',
+          'Entfernen Sie die Variable aus der Umgebung des Runners und geben Sie jedem Konto des Runners nur die Rechte seiner Routinen.',
+        );
       case 'ECCLIUM_HTTP_TOKENS_FILE':
         return message(
           `${quote(raw)} gilt für den Server über HTTP und für ‹ecclium token›, nicht für den Runner.`,

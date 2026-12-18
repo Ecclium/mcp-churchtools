@@ -19,7 +19,7 @@ Die Spalte «Server nur über stdio» sagt, ob der Server die Variable nur im Be
 | `ECCLIUM_REDACTION` | `standard`, `off`, `strict` | `standard` | nein | nein | ja |
 | `ECCLIUM_PSEUDONYM_KEY_FILE` | absoluter Pfad | keine | nein | nein | ja |
 | `ECCLIUM_PSEUDONYM_KEY_PREVIOUS_FILE` | absoluter Pfad | keine | nein | nein | ja |
-| `ECCLIUM_TOOLSETS` | Liste aus `persons`, `events`, `calendars`, `wiki`, `songs`, `docs`, `api`, mit Komma getrennt, oder `all` für alle ausser `api`, oder `all,api` | leer | nein | nein | ja |
+| `ECCLIUM_TOOLSETS` | Liste aus `persons`, `events`, `calendars`, `wiki`, `songs`, `docs`, `api`, mit Komma getrennt, oder `all` für alle ausser `api`, oder `all,api` | leer | nein | nein | nein |
 | `ECCLIUM_STATE_DIR` | absoluter Pfad | keine | nein | nein | ja |
 | `ECCLIUM_KEYS_DIR` | absoluter Pfad | keine | nein | nein | ja |
 | `ECCLIUM_KILL_SWITCH_DIR` | absoluter Pfad | keine | nein | nein | ja |
@@ -97,7 +97,7 @@ Nur während eines Wechsels des Schlüssels für Pseudonyme: absoluter Pfad eine
 
 ## `ECCLIUM_TOOLSETS`
 
-Legt fest, welche Bereiche von Tools der Server anbietet: eine mit Komma getrennte Liste aus `persons` (Personen und Gruppen), `events` (Events und Dienste), `calendars` (Kalender, Termine, Ressourcen und Buchungen), `wiki`, `songs`, `docs` (der Index der Dokumentation von ChurchTools) und `api` (der lesende Zugriff auf jede Operation der API, die Ecclium freigibt), ohne Leerzeichen, oder `all` für alle ausser `api`, oder `all,api` für alle. Leer oder nicht gesetzt bietet der Server nur `ct_whoami` an. `persons`, `events` und `api` verlangen im Betrieb über stdio `ECCLIUM_STATE_DIR` für die Audit-Datei. Die Variable ersetzt `ECCLIUM_SEARCH_TOOLS`: Statt `ECCLIUM_SEARCH_TOOLS=true` gilt `ECCLIUM_TOOLSETS=persons`.
+Legt fest, welche Bereiche von Tools der Server anbietet: eine mit Komma getrennte Liste aus `persons` (Personen und Gruppen), `events` (Events und Dienste), `calendars` (Kalender, Termine, Ressourcen und Buchungen), `wiki`, `songs`, `docs` (der Index der Dokumentation von ChurchTools) und `api` (der lesende Zugriff auf jede Operation der API, die Ecclium freigibt), ohne Leerzeichen, oder `all` für alle ausser `api`, oder `all,api` für alle. Leer oder nicht gesetzt bietet der Server nur `ct_whoami` an. `persons`, `events` und `api` verlangen im Betrieb über stdio `ECCLIUM_STATE_DIR` für die Audit-Datei. Die Variable ersetzt `ECCLIUM_SEARCH_TOOLS`: Statt `ECCLIUM_SEARCH_TOOLS=true` gilt `ECCLIUM_TOOLSETS=persons`. Den Runner hält sie vom Start ab: Seine Routinen lesen nur mit den Lese-Tools, die für Routinen zugelassen sind, begrenzt durch die Rechte ihres Kontos.
 
 ## `ECCLIUM_STATE_DIR`
 
