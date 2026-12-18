@@ -3987,6 +3987,30 @@ describe('loadConfig for the runner', () => {
     expect(archive.opened).toEqual([accountTokenPath('archiv')]);
   });
 
+  // Two aliases with one token are one account (ADR 0033): every pair is
+  // compared, the own account among them, and only a pair warns.
+  it('warns when two accounts of the runner have the same token', () => {
+    const same = `${token()}\n`;
+    const twoAliases = asRunner({
+      policy: runnerPolicy(['bericht', 'archiv']),
+      files: {
+        [accountTokenPath('bericht')]: memoryFiles(same).fs,
+        [accountTokenPath('archiv')]: memoryFiles(same).fs,
+      },
+    });
+    expect(twoAliases.ok).toBe(true);
+    expect(twoAliases.report.warnings).toContain('runner_tokens_same');
+    const apart = asRunner({
+      policy: runnerPolicy(['bericht', 'archiv']),
+      files: {
+        [accountTokenPath('bericht')]: memoryFiles().fs,
+        [accountTokenPath('archiv')]: memoryFiles().fs,
+      },
+    });
+    expect(apart.ok).toBe(true);
+    expect(apart.report.warnings).not.toContain('runner_tokens_same');
+  });
+
   // A report names the field of the first entry with the account, never
   // the alias or the path, so that it fits into a public issue.
   it('stops at a refused file of an account and names the field of its first entry', () => {
@@ -4398,6 +4422,19 @@ describe('loadConfig and its problems', () => {
     secret_file_check_outside_image: () =>
       inImage({ ...valid(), ...relaxed }, { official: false }),
     secret_file_check_relaxed: () => inImage({ ...valid(), ...relaxed }),
+    runner_tokens_same: () => {
+      const same = `${token()}\n`;
+      return asRunner({
+        // With a proxy, so that the start warns of nothing else.
+        extra: {
+          ECCLIUM_EGRESS: undefined,
+          ECCLIUM_EGRESS_PROXY: 'http://egress:3128',
+        },
+        policy: runnerPolicy(['bericht']),
+        own: memoryFiles(same).fs,
+        files: { [accountTokenPath('bericht')]: memoryFiles(same).fs },
+      });
+    },
     invalid_integer: () =>
       load({ ...valid(), ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE: '0' }),
     invalid_retention: () =>

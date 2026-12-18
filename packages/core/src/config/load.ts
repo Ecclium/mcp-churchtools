@@ -22,6 +22,7 @@ import {
   parseEgressProxy,
   parseModelEndpoint,
   parseOAuthIssuer,
+  sameSecret,
   Secret,
 } from '../http/index.js';
 import type { KeyMaterial } from '../keys/index.js';
@@ -2047,9 +2048,10 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   // The token of the runner is that of its own account, `ct_token_runner`
   // (ADR 0023). Before the first run, the start checks the file of every
   // other account the policy names, so that a run never meets a file it
-  // refuses only then. The token of such a file is dropped at once: each
-  // run reads it anew (ADR 0033). A problem names the field of the first
-  // entry with the alias, never the path or the alias itself.
+  // refuses only then. The token of such a file is dropped once the start
+  // has compared it with the others: each run reads it anew (ADR 0033). A
+  // problem names the field of the first entry with the alias, never the
+  // path or the alias itself.
   if (runner) {
     if (runnerTokensDir !== undefined) {
       const own = readRunnerToken(
@@ -2058,8 +2060,14 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
         tokenFiles as TokenFileSystem | undefined,
         secretFileCheck,
       );
-      if (own.ok) token = own.value;
-      else report(runnerTokenCodeOf(own.code), runnerTokensName);
+      // Two aliases with one token are one account: the rights of the one
+      // reach the routines of the other, and `ecclium doctor` judges them
+      // twice as if apart (ADR 0033). Compared in constant time.
+      const read: Secret[] = [];
+      if (own.ok) {
+        token = own.value;
+        read.push(own.value);
+      } else report(runnerTokenCodeOf(own.code), runnerTokensName);
       const checked = new Set<string>([runnerOwnAlias]);
       for (const [index, entry] of (policy?.unattended ?? []).entries()) {
         if (checked.has(entry.credential)) continue;
@@ -2077,7 +2085,9 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
             runnerTokensName,
             { field: `unattended[${String(index)}].credential` },
           );
-        }
+        } else if (read.some((seen) => sameSecret(seen, other.value))) {
+          warnings.add('runner_tokens_same');
+        } else read.push(other.value);
       }
     }
     setting(

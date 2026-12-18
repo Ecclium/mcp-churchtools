@@ -130,6 +130,29 @@ describe('the texts of ecclium doctor', () => {
     );
   });
 
+  it('report two accounts of one person as one finding', () => {
+    const fine: AccountCheck['rights'] = {
+      kind: 'judged',
+      rights: { beyond: [], missing: [], exceptions: [] },
+      cut: false,
+    };
+    const { lines, findings } = accountsSection([
+      { ...account(fine), credential: 'runner', personId: 7 },
+      { ...account(fine), credential: 'archiv', personId: 8 },
+      { ...account(fine), credential: 'berichte', personId: 7 },
+    ]);
+    expect(findings).toBe(1);
+    expect(lines.filter((line) => line.includes('derselben Person'))).toEqual([
+      '  Befund: Die Konten ‹runner›, ‹berichte› gehören derselben Person in ChurchTools. Ihre Routinen lesen und schreiben mit denselben Rechten, und die Trennung der Konten in der Richtlinie gilt nicht. Geben Sie jedem Konto ein eigenes Dienstkonto.',
+    ]);
+    expect(
+      accountsSection([
+        { ...account(fine), credential: 'runner', personId: 7 },
+        { ...account(fine), credential: 'berichte' },
+      ]).findings,
+    ).toBe(0);
+  });
+
   it('report a list of categories ct_whoami cut short as not judged whole, and its exception without advice to remove it', () => {
     const { lines, findings } = accountsSection([
       account({
