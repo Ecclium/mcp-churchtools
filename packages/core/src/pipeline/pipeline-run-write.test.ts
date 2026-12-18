@@ -223,7 +223,7 @@ const appendTool = (
     description,
     input: z.strictObject({
       categoryId: refersTo(z.number().int().positive(), 'wiki_category'),
-      guid: refersTo(z.string().regex(wikiPageGuidPattern), 'wiki_page'),
+      guid: refersTo(z.string().regex(wikiPageGuidPattern()), 'wiki_page'),
       section: classify(z.string().max(70_000), 'untrusted'),
       baseVersion: classify(z.number().int().min(0), 'none'),
     }),

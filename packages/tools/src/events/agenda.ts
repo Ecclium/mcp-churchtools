@@ -62,9 +62,9 @@ const output = z.object({
     .array(
       z.object({
         position: classify(z.number().int(), 'none'),
-        type: classify(z.string().regex(agendaItemTypePattern), 'none'),
+        type: classify(z.string().regex(agendaItemTypePattern()), 'none'),
         title: text(maxNameLength),
-        start: classify(z.string().regex(dateTimePattern), 'none').nullable(),
+        start: classify(z.string().regex(dateTimePattern()), 'none').nullable(),
         duration: classify(z.number().int().nonnegative(), 'none').nullable(),
         isBeforeEvent: classify(z.boolean(), 'none'),
         note: text(maxAgendaNoteLength).nullable(),

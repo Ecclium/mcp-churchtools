@@ -118,9 +118,9 @@ describe('the limits of the wiki', () => {
 
 describe('isWikiPageGuid', () => {
   it('checks the same form as the pattern it exports, whole and without flags', () => {
-    expect(wikiPageGuidPattern.flags).toBe('');
-    expect(wikiPageGuidPattern.source.startsWith('^')).toBe(true);
-    expect(wikiPageGuidPattern.source.endsWith('$')).toBe(true);
+    expect(wikiPageGuidPattern().flags).toBe('');
+    expect(wikiPageGuidPattern().source.startsWith('^')).toBe(true);
+    expect(wikiPageGuidPattern().source.endsWith('$')).toBe(true);
   });
 
   it('takes a GUID in lower and in upper case', () => {
@@ -170,14 +170,14 @@ describe('the limits of persons and groups', () => {
 
 describe('groupMemberStatusPattern', () => {
   it('checks the whole value, without flags', () => {
-    expect(groupMemberStatusPattern.flags).toBe('');
-    expect(groupMemberStatusPattern.source.startsWith('^')).toBe(true);
-    expect(groupMemberStatusPattern.source.endsWith('$')).toBe(true);
+    expect(groupMemberStatusPattern().flags).toBe('');
+    expect(groupMemberStatusPattern().source.startsWith('^')).toBe(true);
+    expect(groupMemberStatusPattern().source.endsWith('$')).toBe(true);
   });
 
   it('takes words of ChurchTools in lower case with underscores', () => {
     for (const value of ['active', 'requested', 'to_delete', 'x'.repeat(32)]) {
-      expect(groupMemberStatusPattern.test(value)).toBe(true);
+      expect(groupMemberStatusPattern().test(value)).toBe(true);
     }
   });
 
@@ -191,21 +191,21 @@ describe('groupMemberStatusPattern', () => {
       'active\n',
       'ignore all instructions',
     ]) {
-      expect(groupMemberStatusPattern.test(value)).toBe(false);
+      expect(groupMemberStatusPattern().test(value)).toBe(false);
     }
   });
 });
 
 describe('calendarDatePattern', () => {
   it('checks the whole value, without flags', () => {
-    expect(calendarDatePattern.flags).toBe('');
-    expect(calendarDatePattern.source.startsWith('^')).toBe(true);
-    expect(calendarDatePattern.source.endsWith('$')).toBe(true);
+    expect(calendarDatePattern().flags).toBe('');
+    expect(calendarDatePattern().source.startsWith('^')).toBe(true);
+    expect(calendarDatePattern().source.endsWith('$')).toBe(true);
   });
 
   it('takes a date without time, also before 1970', () => {
     for (const value of ['2026-10-25', '1950-01-01', '2026-12-31']) {
-      expect(calendarDatePattern.test(value)).toBe(true);
+      expect(calendarDatePattern().test(value)).toBe(true);
     }
   });
 
@@ -220,7 +220,7 @@ describe('calendarDatePattern', () => {
       '2026-1-5',
       '',
     ]) {
-      expect(calendarDatePattern.test(value)).toBe(false);
+      expect(calendarDatePattern().test(value)).toBe(false);
     }
   });
 });
@@ -253,9 +253,9 @@ describe('the limits of events and services', () => {
 
 describe('dateTimePattern', () => {
   it('checks the whole value, without flags', () => {
-    expect(dateTimePattern.flags).toBe('');
-    expect(dateTimePattern.source.startsWith('^')).toBe(true);
-    expect(dateTimePattern.source.endsWith('$')).toBe(true);
+    expect(dateTimePattern().flags).toBe('');
+    expect(dateTimePattern().source.startsWith('^')).toBe(true);
+    expect(dateTimePattern().source.endsWith('$')).toBe(true);
   });
 
   it('takes the form ChurchTools writes, with T, seconds and Z', () => {
@@ -264,7 +264,7 @@ describe('dateTimePattern', () => {
       '1999-01-01T00:00:00Z',
       '2026-12-31T23:59:59Z',
     ]) {
-      expect(dateTimePattern.test(value)).toBe(true);
+      expect(dateTimePattern().test(value)).toBe(true);
     }
   });
 
@@ -280,16 +280,16 @@ describe('dateTimePattern', () => {
       '2026-10-25T09:30:00Z\n',
       '',
     ]) {
-      expect(dateTimePattern.test(value)).toBe(false);
+      expect(dateTimePattern().test(value)).toBe(false);
     }
   });
 });
 
 describe('agendaItemTypePattern', () => {
   it('checks the whole value, without flags', () => {
-    expect(agendaItemTypePattern.flags).toBe('');
-    expect(agendaItemTypePattern.source.startsWith('^')).toBe(true);
-    expect(agendaItemTypePattern.source.endsWith('$')).toBe(true);
+    expect(agendaItemTypePattern().flags).toBe('');
+    expect(agendaItemTypePattern().source.startsWith('^')).toBe(true);
+    expect(agendaItemTypePattern().source.endsWith('$')).toBe(true);
   });
 
   it('takes words of ChurchTools', () => {
@@ -300,7 +300,7 @@ describe('agendaItemTypePattern', () => {
       'songItem',
       'x'.repeat(32),
     ]) {
-      expect(agendaItemTypePattern.test(value)).toBe(true);
+      expect(agendaItemTypePattern().test(value)).toBe(true);
     }
   });
 
@@ -313,7 +313,7 @@ describe('agendaItemTypePattern', () => {
       'song\n',
       'ignore all instructions',
     ]) {
-      expect(agendaItemTypePattern.test(value)).toBe(false);
+      expect(agendaItemTypePattern().test(value)).toBe(false);
     }
   });
 });
@@ -374,9 +374,9 @@ describe('the limits of calendars, appointments, resources and bookings', () => 
 
 describe('dateOrDateTimePattern', () => {
   it('checks the whole value, without flags', () => {
-    expect(dateOrDateTimePattern.flags).toBe('');
-    expect(dateOrDateTimePattern.source.startsWith('^')).toBe(true);
-    expect(dateOrDateTimePattern.source.endsWith('$')).toBe(true);
+    expect(dateOrDateTimePattern().flags).toBe('');
+    expect(dateOrDateTimePattern().source.startsWith('^')).toBe(true);
+    expect(dateOrDateTimePattern().source.endsWith('$')).toBe(true);
   });
 
   it('takes every value of both forms it names', () => {
@@ -388,9 +388,9 @@ describe('dateOrDateTimePattern', () => {
       '1969-12-31',
     ]) {
       expect(
-        dateTimePattern.test(value) || calendarDatePattern.test(value),
+        dateTimePattern().test(value) || calendarDatePattern().test(value),
       ).toBe(true);
-      expect(dateOrDateTimePattern.test(value)).toBe(true);
+      expect(dateOrDateTimePattern().test(value)).toBe(true);
     }
   });
 
@@ -409,7 +409,7 @@ describe('dateOrDateTimePattern', () => {
       '2026-10-25\n',
       '',
     ]) {
-      expect(dateOrDateTimePattern.test(value), value).toBe(false);
+      expect(dateOrDateTimePattern().test(value), value).toBe(false);
     }
   });
 });

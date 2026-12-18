@@ -35,8 +35,8 @@ const input = z.strictObject({
 const output = z.object({
   id: classify(z.number().int().positive(), 'none'),
   name: classify(z.string().max(maxNameLength), 'untrusted'),
-  startDate: classify(z.string().regex(dateTimePattern), 'none'),
-  endDate: classify(z.string().regex(dateTimePattern), 'none'),
+  startDate: classify(z.string().regex(dateTimePattern()), 'none'),
+  endDate: classify(z.string().regex(dateTimePattern()), 'none'),
   isCanceled: classify(z.boolean(), 'none'),
   calendarId: classify(z.number().int().positive(), 'none').nullable(),
   calendarName: classify(z.string().max(maxNameLength), 'untrusted'),

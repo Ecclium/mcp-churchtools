@@ -56,24 +56,24 @@ export const fewerDaysNeeded = `These days hold more than ${String(maxEvents)} e
 
 // Strict, so that an argument the model made up ends as a validation error.
 const input = z.strictObject({
-  from: classify(z.string().regex(calendarDatePattern), 'none'),
-  to: classify(z.string().regex(calendarDatePattern), 'none'),
+  from: classify(z.string().regex(calendarDatePattern()), 'none'),
+  to: classify(z.string().regex(calendarDatePattern()), 'none'),
   page: classify(z.number().int().min(1).max(maxEventPage), 'none').optional(),
 });
 
 // People of the congregation name events and calendars, so both names are
 // untrusted and stand in the data envelope. An event names no person.
 const output = z.object({
-  from: classify(z.string().regex(calendarDatePattern), 'none'),
-  to: classify(z.string().regex(calendarDatePattern), 'none'),
+  from: classify(z.string().regex(calendarDatePattern()), 'none'),
+  to: classify(z.string().regex(calendarDatePattern()), 'none'),
   page: classify(z.number().int().min(1).max(maxEventPage), 'none'),
   events: z
     .array(
       z.object({
         id: classify(z.number().int().positive(), 'none'),
         name: classify(z.string().max(maxNameLength), 'untrusted'),
-        startDate: classify(z.string().regex(dateTimePattern), 'none'),
-        endDate: classify(z.string().regex(dateTimePattern), 'none'),
+        startDate: classify(z.string().regex(dateTimePattern()), 'none'),
+        endDate: classify(z.string().regex(dateTimePattern()), 'none'),
         isCanceled: classify(z.boolean(), 'none'),
         calendarId: classify(z.number().int().positive(), 'none').nullable(),
         calendarName: classify(z.string().max(maxNameLength), 'untrusted'),

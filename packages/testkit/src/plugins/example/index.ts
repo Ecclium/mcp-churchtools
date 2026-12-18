@@ -124,7 +124,7 @@ export const exampleWriteTool = defineWriteTool({
   },
   input: z.strictObject({
     categoryId: refersTo(z.number().int().positive(), 'wiki_category'),
-    guid: refersTo(z.string().regex(wikiPageGuidPattern), 'wiki_page'),
+    guid: refersTo(z.string().regex(wikiPageGuidPattern()), 'wiki_page'),
     baseVersion: classify(z.number().int().min(0), 'none'),
     note: classify(text(200), 'untrusted'),
   }),

@@ -72,8 +72,8 @@ const calendarId = refersTo(
 // Strict, so that an argument the model made up ends as a validation error.
 const input = z.strictObject({
   calendarIds: z.array(calendarId).min(1).max(maxListIds),
-  from: classify(z.string().regex(calendarDatePattern), 'none'),
-  to: classify(z.string().regex(calendarDatePattern), 'none'),
+  from: classify(z.string().regex(calendarDatePattern()), 'none'),
+  to: classify(z.string().regex(calendarDatePattern()), 'none'),
   page: classify(
     z.number().int().min(1).max(maxAppointmentPage),
     'none',
@@ -85,8 +85,8 @@ const input = z.strictObject({
 // field of its own; street, town and coordinates of the place are never
 // read.
 const output = z.object({
-  from: classify(z.string().regex(calendarDatePattern), 'none'),
-  to: classify(z.string().regex(calendarDatePattern), 'none'),
+  from: classify(z.string().regex(calendarDatePattern()), 'none'),
+  to: classify(z.string().regex(calendarDatePattern()), 'none'),
   page: classify(z.number().int().min(1).max(maxAppointmentPage), 'none'),
   appointments: z
     .array(
@@ -103,8 +103,8 @@ const output = z.object({
           z.string().max(maxNameLength),
           'untrusted',
         ).nullable(),
-        startDate: classify(z.string().regex(dateOrDateTimePattern), 'none'),
-        endDate: classify(z.string().regex(dateOrDateTimePattern), 'none'),
+        startDate: classify(z.string().regex(dateOrDateTimePattern()), 'none'),
+        endDate: classify(z.string().regex(dateOrDateTimePattern()), 'none'),
       }),
     )
     .max(appointmentsPerCall),

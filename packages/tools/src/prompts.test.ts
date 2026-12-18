@@ -143,7 +143,7 @@ describe.each(prompts)('the texts of %s', (name, prompt) => {
 
   it('has a German name in the form of a prompt name', () => {
     expect(prompt.name).toBe(name);
-    expect(promptNamePattern.test(prompt.name)).toBe(true);
+    expect(promptNamePattern().test(prompt.name)).toBe(true);
   });
 
   it('writes ss, quotes «so», no dash of the em and no exclamation mark', () => {

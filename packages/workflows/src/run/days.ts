@@ -157,7 +157,7 @@ export function runDaysOf(
       const day = value.slice(0, 10);
       if (
         name.endsWith('Date') &&
-        dateOrDateTimePattern.test(value) &&
+        dateOrDateTimePattern().test(value) &&
         isDay(day)
       ) {
         take(day);

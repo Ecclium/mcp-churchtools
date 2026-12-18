@@ -63,7 +63,7 @@ const categoryId = refersTo(
   z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   'wiki_category',
 );
-const guid = refersTo(z.string().regex(wikiPageGuidPattern), 'wiki_page');
+const guid = refersTo(z.string().regex(wikiPageGuidPattern()), 'wiki_page');
 // The number of a version of the page, no object of its own.
 const baseVersion = classify(
   z.number().int().positive().max(Number.MAX_SAFE_INTEGER),

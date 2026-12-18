@@ -65,8 +65,8 @@ const resourceId = refersTo(
 // Strict, so that an argument the model made up ends as a validation error.
 const input = z.strictObject({
   resourceIds: z.array(resourceId).min(1).max(maxListIds),
-  from: classify(z.string().regex(calendarDatePattern), 'none'),
-  to: classify(z.string().regex(calendarDatePattern), 'none'),
+  from: classify(z.string().regex(calendarDatePattern()), 'none'),
+  to: classify(z.string().regex(calendarDatePattern()), 'none'),
   page: classify(
     z.number().int().min(1).max(maxBookingPage),
     'none',
@@ -77,8 +77,8 @@ const input = z.strictObject({
 // data envelope. The person who answered a booking and the whole resource
 // are never read.
 const output = z.object({
-  from: classify(z.string().regex(calendarDatePattern), 'none'),
-  to: classify(z.string().regex(calendarDatePattern), 'none'),
+  from: classify(z.string().regex(calendarDatePattern()), 'none'),
+  to: classify(z.string().regex(calendarDatePattern()), 'none'),
   page: classify(z.number().int().min(1).max(maxBookingPage), 'none'),
   bookings: z
     .array(
@@ -88,8 +88,8 @@ const output = z.object({
         resourceId: classify(z.number().int().positive(), 'none'),
         statusId: classify(z.number().int().nonnegative(), 'none'),
         appointmentId: classify(z.number().int().positive(), 'none').nullable(),
-        startDate: classify(z.string().regex(dateOrDateTimePattern), 'none'),
-        endDate: classify(z.string().regex(dateOrDateTimePattern), 'none'),
+        startDate: classify(z.string().regex(dateOrDateTimePattern()), 'none'),
+        endDate: classify(z.string().regex(dateOrDateTimePattern()), 'none'),
       }),
     )
     .max(bookingsPerCall),

@@ -415,7 +415,7 @@ const isDescription = (value: unknown): value is string | null =>
 // A time in UTC that exists: the pattern takes 30 February, which the
 // round trip through Date turns into 2 March.
 const isTime = (value: unknown): value is string => {
-  if (typeof value !== 'string' || !dateTimePattern.test(value)) return false;
+  if (typeof value !== 'string' || !dateTimePattern().test(value)) return false;
   const time = Date.parse(value);
   return (
     Number.isFinite(time) &&

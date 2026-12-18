@@ -160,7 +160,7 @@ const pageFits = (page: RoutineProposalPage): boolean =>
   Number.isSafeInteger(page.categoryId) &&
   page.categoryId >= 1 &&
   page.categoryId <= policyLimits.id &&
-  wikiPageGuidPattern.test(page.guid) &&
+  wikiPageGuidPattern().test(page.guid) &&
   policyNameFits(page.name);
 
 /**

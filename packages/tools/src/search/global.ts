@@ -121,7 +121,7 @@ const output = z.object({
         // The form of a GUID also here, so that no other identifier passes
         // outside the data envelope even if a layer before let it through.
         guid: classify(
-          z.string().regex(wikiPageGuidPattern),
+          z.string().regex(wikiPageGuidPattern()),
           'none',
         ).nullable(),
         title: classify(z.string().max(maxNameLength), 'untrusted'),

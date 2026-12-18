@@ -539,7 +539,7 @@ const brokenLinks = async (
       const name =
         target.toLowerCase() === 'main'
           ? mainPageName
-          : wikiPageGuidPattern.test(target)
+          : wikiPageGuidPattern().test(target)
             ? plain(target, hiddenGuid)
             : plain(target);
       found.push({

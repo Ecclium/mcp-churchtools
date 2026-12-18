@@ -169,7 +169,7 @@ const version = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
 const id = z.int().min(1).max(Number.MAX_SAFE_INTEGER);
 // The GUID as ChurchTools gave it, in either case: `ecclium undo` compares
 // it without case, as the target of the audit does in lower case.
-const guid = z.string().regex(wikiPageGuidPattern);
+const guid = z.string().regex(wikiPageGuidPattern());
 const tool = z.string().regex(toolNamePattern);
 
 // The forms a part may take, checked again when it is opened: a record

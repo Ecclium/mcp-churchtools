@@ -55,7 +55,10 @@ export const calendarTitle = classify(
  * on the full minute and the end after the start, the core checks and
  * names in its sentence, which says more than a pattern could.
  */
-export const calendarTime = classify(z.string().regex(dateTimePattern), 'none');
+export const calendarTime = classify(
+  z.string().regex(dateTimePattern()),
+  'none',
+);
 
 /** A description from the model, which the content policy checks. */
 export const calendarDescription = classify(

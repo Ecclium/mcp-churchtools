@@ -139,7 +139,7 @@ export const isToolName = (value: unknown): value is ToolName =>
  * @returns Whether it fits.
  */
 export const isPromptName = (value: unknown): value is string =>
-  matches(value, promptNamePattern, 63);
+  matches(value, promptNamePattern(), 63);
 
 /**
  * Tells whether a value is a SHA-256 in lower-case hex.

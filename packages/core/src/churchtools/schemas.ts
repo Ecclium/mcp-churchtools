@@ -161,7 +161,7 @@ export const personSchema = z.object({
  */
 export const maxPersonGroupEntries = 1000;
 
-const memberStatus = z.string().regex(groupMemberStatusPattern);
+const memberStatus = z.string().regex(groupMemberStatusPattern());
 
 /**
  * The answer of `GET /api/persons/{personId}/groups` without parameters,
@@ -187,7 +187,7 @@ export const personGroupListSchema = z.object({
     .max(maxPersonGroupEntries),
 });
 
-const calendarDate = z.string().regex(calendarDatePattern);
+const calendarDate = z.string().regex(calendarDatePattern());
 
 /**
  * The six details of the lowest security level of groups that the read
@@ -263,7 +263,7 @@ export const groupMemberListSchema = z
     (root) => root.meta?.pagination !== undefined || root.data.length === 0,
   );
 
-const dateTime = z.string().regex(dateTimePattern);
+const dateTime = z.string().regex(dateTimePattern());
 
 /**
  * The most events the client asks for: one more than a list gives, so that
@@ -380,7 +380,7 @@ export const agendaSchema = z.object({
       .array(
         z.object({
           position: z.number().int(),
-          type: z.string().regex(agendaItemTypePattern),
+          type: z.string().regex(agendaItemTypePattern()),
           title: text(maxNameLength).nullable(),
           start: dateTime.nullable().optional(),
           duration: count.nullable().optional(),
@@ -447,7 +447,7 @@ export const maxSpanEntries = 1000;
 
 // The start and end of an appointment or a booking: the form with time the
 // probe saw, or a day alone, which an entry for whole days may have.
-const dayOrDateTime = z.string().regex(dateOrDateTimePattern);
+const dayOrDateTime = z.string().regex(dateOrDateTimePattern());
 
 const span = z.object({ startDate: dayOrDateTime, endDate: dayOrDateTime });
 
@@ -883,7 +883,7 @@ export const bookingCreatedSchema = z.object({ data: storedBookingSchema });
 
 // A start or an end the client sends: a time in UTC, never a day alone,
 // because whole days are not shown by a probe (ADR 0072).
-const sentDateTime = z.string().regex(dateTimePattern);
+const sentDateTime = z.string().regex(dateTimePattern());
 
 // One whole number the client always sends, as an integer of the range of
 // that number, so that the contract check compares it with the integer
