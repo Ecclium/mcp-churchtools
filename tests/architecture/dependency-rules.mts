@@ -28,12 +28,14 @@ const testFile = String.raw`\.test\.ts$`;
 
 /**
  * What opens or resolves network connections: the built-in modules for HTTP,
- * sockets, TLS, UDP, DNS and the inspector, and the HTTP client undici.
+ * sockets, TLS, UDP, DNS, QUIC and the inspector, and the HTTP client undici.
  * dependency-cruiser drops the prefix node: of a built-in module, the pattern
- * allows it all the same.
+ * allows it all the same. While node:quic still needs a flag of Node.js,
+ * dependency-cruiser does not know it as built in and refuses it as
+ * unresolvable instead.
  */
 export const networkTargets: readonly string[] = [
-  '^(node:)?(http|https|http2|net|tls|dgram|dns|inspector)(/promises)?$',
+  '^(node:)?(http|https|http2|net|tls|dgram|dns|inspector|quic)(/promises)?$',
   // The internal modules behind http and tls, which Node.js still lets
   // code import by name.
   '^(node:)?_(http|tls)_[a-z]+$',

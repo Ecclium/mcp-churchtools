@@ -36,7 +36,7 @@ pre-commit:
       run: |
         empty=$(git hash-object -t tree /dev/null)
         out=$(git -c core.quotePath=false --attr-source="$empty" diff --cached --numstat --no-renames) || exit 1
-        printf '%s\n' "$out" | awk -F '\t' '($1 == "-" || tolower($3) ~ /\.(pdf|docx?|xls[xm]?|od[ts]|sqlite3?|db|zip|7z|rar|tar|tgz|gz)$/) && $3 !~ /^brand\// && !seen[$3]++ { print "Binär- oder Exportdatei ausserhalb von brand/: " $3 > "/dev/stderr"; bad = 1 } END { exit bad }'
+        printf '%s\n' "$out" | awk -F '\t' '{ name = $3; sub(/^"/, "", name); sub(/"?[ \t]*$/, "", name) } ($1 == "-" || tolower(name) ~ /\.(pdf|docx?|xls[xm]?|od[ts]|sqlite3?|db|zip|7z|rar|tar|tgz|gz)$/) && name !~ /^brand\// && !seen[$3]++ { print "Binär- oder Exportdatei ausserhalb von brand/: " $3 > "/dev/stderr"; bad = 1 } END { exit bad }'
     # gitleaks reads a .gitleaksignore on its own, and one line there
     # silences any finding. Allowed findings belong in the allowlists of
     # .gitleaks.toml, where they are reviewed.

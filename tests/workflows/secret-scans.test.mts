@@ -342,10 +342,16 @@ describe('the scans of names, titles and messages in CI', () => {
       history.git(['rm', '--quiet', '--', 'data/members.xlsx']);
       history.git(['commit', '--quiet', '--message', 'docs: remove it']);
       commitText(history, 'docs/brand/liste.PDF', '%PDF-1.7\n', 'docs: add');
+      // Git puts a name with a quote in quotes, and a name may end in a
+      // space; both must not hide the extension.
+      commitText(history, 'data/a"b.pdf', '%PDF-1.7\n', 'docs: add');
+      commitText(history, 'data/c.pdf ', '%PDF-1.7\n', 'docs: add');
       for (const result of both(history)) {
         expect(result.status, result.output).toBe(1);
         expect(result.output).toContain(message('data/members.xlsx'));
         expect(result.output).toContain(message('docs/brand/liste.PDF'));
+        expect(result.output).toContain(message('"data/a\\"b.pdf"'));
+        expect(result.output).toContain(message('data/c.pdf '));
       }
 
       // Only merge commits add these files, and a later merge removes one.

@@ -300,6 +300,19 @@ describe('the commit hooks', () => {
       expect(result.output).toContain(message('docs/brand/liste.PDF'));
       expect(commitCount()).toBe(before);
 
+      // Git puts a name with a quote in quotes, and a name may end in a
+      // space; both must not hide the extension.
+      repository.git(['reset', '--quiet']);
+      for (const name of ['exports/a"b.pdf', 'exports/c.pdf ']) {
+        writeFileSync(join(repository.path, name), '%PDF-1.7\n');
+        repository.git(['add', '--', name]);
+      }
+      const quoted = commit('docs: add an export');
+      expect(quoted.status, quoted.output).not.toBe(0);
+      expect(quoted.output).toContain(message('"exports/a\\"b.pdf"'));
+      expect(quoted.output).toContain(message('exports/c.pdf '));
+      expect(commitCount()).toBe(before);
+
       repository.git(['reset', '--quiet']);
       rmSync(join(repository.path, 'exports'), { recursive: true });
       rmSync(join(repository.path, 'docs'), { recursive: true });

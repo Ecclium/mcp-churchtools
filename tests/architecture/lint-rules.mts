@@ -32,6 +32,7 @@ export const concernIds = [
   'mcp-sdk',
   'dynamic-import',
   'require',
+  'vm',
   'util-module',
   'subprocess',
   'network',
@@ -125,7 +126,8 @@ function messages(boundaries: Boundaries): Record<Concern, string> {
     'dynamic-import':
       '[arch:dynamic-import] import() takes a fixed string, so that the architecture checks see what it loads (ADR 0022).',
     require:
-      '[arch:require] Modules are loaded only with import, and no code runs from a string: never through node:module, require, process.getBuiltinModule, eval or Function, which the architecture checks do not see (ADR 0022).',
+      '[arch:require] Modules are loaded only with import, and no code runs from a string: never through node:module, require, process.getBuiltinModule, node:repl, eval or Function, which the architecture checks do not see (ADR 0022).',
+    vm: '[arch:vm] Only the tests of the packages load node:vm, to build values of another realm. It runs code from a string, which the architecture checks do not see (ADR 0022).',
     'util-module': `[arch:util-module] Only the command of the command line, for parseArgs, the canary values of testkit and the tests of the packages load node:util. Its ES module makes fd 2 non-blocking, and the writers then lose log and audit lines. Take type checks from node:util/types (${adr('utilModule')}).`,
     subprocess:
       '[arch:subprocess] The packages start no child processes, workers or cluster members, which can share stdout with the MCP protocol (ADR 0053).',
@@ -146,7 +148,8 @@ function messages(boundaries: Boundaries): Record<Concern, string> {
 /**
  * Built-in modules that open or resolve network connections, or listen on a
  * port like the inspector. A fixed list: another library that opens
- * connections itself is a new dependency, which the review checks.
+ * connections itself is a new dependency, which the review checks. quic
+ * still needs a flag of Node.js, and is listed before it needs none.
  */
 const networkModules = [
   'http',
@@ -159,6 +162,7 @@ const networkModules = [
   'dns/promises',
   'inspector',
   'inspector/promises',
+  'quic',
   // The internal modules behind http and tls, which Node.js still lets
   // code import by name.
   '_http_agent',
@@ -367,7 +371,8 @@ function restrictions(
           ...whole('diagnostics', 'diagnostics_channel'),
           ...(forbid('util-module') ? whole('util-module', 'util', 'sys') : []),
           ...(forbid('stdout') ? whole('stdout', 'tty') : []),
-          ...whole('require', 'module'),
+          ...whole('require', 'module', 'repl'),
+          ...(forbid('vm') ? whole('vm', 'vm') : []),
           ...whole('subprocess', 'child_process', 'worker_threads', 'cluster'),
           {
             name: 'jose',
@@ -456,7 +461,10 @@ function restrictions(
         selector: importOf('diagnostics_channel', node),
         message: message.diagnostics,
       })),
-      { selector: importOf('module'), message: message.require },
+      { selector: importOf('module|repl'), message: message.require },
+      ...(forbid('vm')
+        ? [{ selector: importOf('vm'), message: message.vm }]
+        : []),
       {
         selector: importOf('child_process|worker_threads|cluster'),
         message: message.subprocess,
@@ -646,14 +654,15 @@ export function architectureLintConfig(
     (a, b) => a.length - b.length,
   );
   // Tests of the packages may load node:util: some check what Node.js
-  // prints with inspect. They may also compile JSON schemas with the Ajv
+  // prints with inspect. They may load node:vm to build values of another
+  // realm. They may also compile JSON schemas with the Ajv
   // of the MCP SDK, to check results against the schema the mount reports
   // and to prove that elicitInput meets the throwing validator (ADR 0059).
   // The build leaves out *.test.ts only, so only that form counts as a
   // test. A later block replaces the rules as a whole, so each block has a
   // sibling for its tests that lifts both as well.
   const forTests = (allowed: ReadonlySet<Concern>): Set<Concern> =>
-    new Set([...allowed, 'util-module', 'mcp-json-schema']);
+    new Set([...allowed, 'util-module', 'vm', 'mcp-json-schema']);
   const tests = 'packages/*/src/**/*.test.ts';
   return [
     {

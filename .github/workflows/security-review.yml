@@ -71,12 +71,19 @@ jobs:
       - name: Write the change to a file
         # The model gets no shell, so it reads the change from this file in
         # the working tree. The variable that names the model goes into the
-        # options of the action, so it may only be a plain name.
+        # options of the action, so it may only be a plain name. The comment
+        # names the head of the event, so the test merge must hold that head,
+        # or the review would read other commits than the comment names.
         env:
           MODEL: ${{ vars.SECURITY_REVIEW_MODEL }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [[ ! "$MODEL" =~ ^[a-z0-9][a-z0-9.-]*$ ]]; then
             echo 'SECURITY_REVIEW_MODEL is no plain name of a model.' >&2
+            exit 1
+          fi
+          if [ "$(git rev-parse HEAD^2)" != "$HEAD_SHA" ]; then
+            echo 'The test merge holds another head than the pull request names.' >&2
             exit 1
           fi
           git diff HEAD^1 HEAD >security-review.diff
@@ -111,7 +118,14 @@ jobs:
   comment:
     name: comment
     needs: review
-    if: needs.review.result == 'success' && needs.review.outputs.result != ''
+    # Also after a review that failed or was skipped, so that an earlier
+    # comment never stands for a commit the review has not read. Not after
+    # a cancelled run: a newer push has started its own. Like the review,
+    # it runs only with the variable and for branches of this repository.
+    if: >-
+      !cancelled() &&
+      vars.SECURITY_REVIEW_MODEL != '' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -123,55 +137,70 @@ jobs:
         # environment and is checked before anything is posted. Every
         # character with a meaning in Markdown is escaped and mentions are
         # broken, so the comment shows the text as it is and pings nobody.
+        # Without a result to post, an earlier comment is replaced by a note
+        # without any text of the model, and no new comment is written.
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REVIEW: ${{ needs.review.result }}
           RESULT: ${{ needs.review.outputs.result }}
         run: |
           marker='<!-- security-review -->'
-          if ! jq -e '(.summary | type) == "string" and (.findings | type) == "array" and all(.findings[]; type == "object")' <<<"$RESULT" >/dev/null; then
-            echo 'The review returned no result in the expected form.' >&2
-            exit 1
-          fi
-          # A key can hide behind the escapes of JSON, so the decoded strings
-          # are searched as well. No pipe into grep -q: with pipefail, jq
-          # killed by an early exit of grep would read as no match.
-          decoded=$(jq -r '.. | strings' <<<"$RESULT")
-          if grep -Eq 'sk-ant-|gh[oprsu]_|github_pat_' <<<"$RESULT$decoded"; then
-            echo 'The result looks like it contains a key or a token and is not posted.' >&2
-            exit 1
-          fi
           comment="$RUNNER_TEMP/security-review.md"
-          jq -r --arg marker "$marker" --arg sha "$HEAD_SHA" '
-            def text($n): tostring | .[0:$n]
-              | gsub("(?<c>[\\\\`*_{}\\[\\]()<>#+!|~.:&-])"; "\\\(.c)")
-              | gsub("@"; "@\u200b");
-            def path: tostring | .[0:300] | gsub("[`\r\n]"; "");
-            def severity: if IN("high", "medium", "low") then . else "unknown" end;
-            def finding:
-              "- **\(.severity | severity)** `\(.file | path)\(if (.line | type) == "number" then ":\(.line | floor)" else "" end)`: \(.title | text(200))\n\n  \(.detail | text(1500) | gsub("\n"; "\n  "))";
-            (.findings | length) as $count
-            | [
-                $marker,
-                "### Security review (advisory)",
-                "Commit \($sha[0:12]).",
-                (.summary | text(2000)),
-                (if $count == 0 then "No findings." else (.findings[0:25] | map(finding) | join("\n\n")) end),
-                (if $count > 25 then "\($count - 25) more findings are not shown." else empty end),
-                "---",
-                "Written by a language model, which can miss problems and report wrong ones. This review is advisory and no required check."
-              ]
-            | join("\n\n")
-          ' <<<"$RESULT" >"$comment"
+          problem=''
+          if [ "$REVIEW" != success ] || [ -z "$RESULT" ]; then
+            problem='The review did not complete.'
+          elif ! jq -e '(.summary | type) == "string" and (.findings | type) == "array" and all(.findings[]; type == "object")' <<<"$RESULT" >/dev/null; then
+            problem='The review returned no result in the expected form.'
+          else
+            # A key can hide behind the escapes of JSON, so the decoded
+            # strings are searched as well. No pipe into grep -q: with
+            # pipefail, jq killed by an early exit of grep would read as no
+            # match.
+            decoded=$(jq -r '.. | strings' <<<"$RESULT")
+            if grep -Eq 'sk-ant-|gh[oprsu]_|github_pat_' <<<"$RESULT$decoded"; then
+              problem='The result looks like it contains a key or a token and is not posted.'
+            fi
+          fi
+          if [ -n "$problem" ]; then
+            printf '%s\n\n### Security review (advisory)\n\nReview did not complete for commit %s.\n' "$marker" "${HEAD_SHA:0:12}" >"$comment"
+          else
+            jq -r --arg marker "$marker" --arg sha "$HEAD_SHA" '
+              def text($n): tostring | .[0:$n]
+                | gsub("(?<c>[\\\\`*_{}\\[\\]()<>#+!|~.:&-])"; "\\\(.c)")
+                | gsub("@"; "@\u200b");
+              def path: tostring | .[0:300] | gsub("[`\r\n]"; "");
+              def severity: if IN("high", "medium", "low") then . else "unknown" end;
+              def finding:
+                "- **\(.severity | severity)** `\(.file | path)\(if (.line | type) == "number" then ":\(.line | floor)" else "" end)`: \(.title | text(200))\n\n  \(.detail | text(1500) | gsub("\n"; "\n  "))";
+              (.findings | length) as $count
+              | [
+                  $marker,
+                  "### Security review (advisory)",
+                  "Commit \($sha[0:12]).",
+                  (.summary | text(2000)),
+                  (if $count == 0 then "No findings." else (.findings[0:25] | map(finding) | join("\n\n")) end),
+                  (if $count > 25 then "\($count - 25) more findings are not shown." else empty end),
+                  "---",
+                  "Written by a language model, which can miss problems and report wrong ones. This review is advisory and no required check."
+                ]
+              | join("\n\n")
+            ' <<<"$RESULT" >"$comment"
+          fi
           existing=$(gh api --paginate "repos/$REPOSITORY/issues/$PULL_REQUEST/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- security-review -->"))) | .id' | tail -n 1)
-          if [ -z "$existing" ]; then
-            gh api --method POST "repos/$REPOSITORY/issues/$PULL_REQUEST/comments" -F "body=@$comment" >/dev/null
-          elif [[ "$existing" =~ ^[0-9]+$ ]]; then
+          if [[ "$existing" =~ ^[0-9]+$ ]]; then
             gh api --method PATCH "repos/$REPOSITORY/issues/comments/$existing" -F "body=@$comment" >/dev/null
-          else
+          elif [ -n "$existing" ]; then
             echo 'The earlier comment of the review could not be found.' >&2
+            exit 1
+          elif [ -z "$problem" ]; then
+            gh api --method POST "repos/$REPOSITORY/issues/$PULL_REQUEST/comments" -F "body=@$comment" >/dev/null
+          fi
+          # A review that was skipped is no error of this job.
+          if [ -n "$problem" ] && [ "$REVIEW" != skipped ]; then
+            echo "$problem" >&2
             exit 1
           fi

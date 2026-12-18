@@ -395,15 +395,17 @@ regexes = ['''^200[12]::$''']
 [[rules]]
 id = "opsec-local-user-path"
 description = "Home directory path with a real user name (use ~ or $HOME)"
-# /Users/<name>/ and /home/<name>/ reveal a user name and often the layout
-# of someone's machine. Generic names of CI runners, containers and
-# documentation are allowed.
-regex = '''(?:/Users/|/home/|\b[A-Za-z]:\\{1,2}Users\\{1,2})([A-Za-z0-9._-]+)(?:/|\\)'''
+# /Users/<name> and /home/<name> reveal a user name and often the layout
+# of someone's machine, with or without a path after the name: at the end
+# of a line, in quotes or before a colon as well. The name ends before a
+# final dot, so that a placeholder at the end of a sentence stays one.
+# Generic names of CI runners, containers and documentation are allowed.
+regex = '''(?:/Users/|/home/|\b[A-Za-z]:\\{1,2}Users\\{1,2})([A-Za-z0-9._-]*[A-Za-z0-9_-])'''
 secretGroup = 1
 keywords = ["/users/", "/home/", "\\users\\"]
 tags = ["opsec"]
 [[rules.allowlists]]
-regexes = ['''(?i)^(?:user|username|you|yourname|your-name|me|name|example|runner|node|nonroot|vscode|ubuntu|debian|admin|shared|public)$''']
+regexes = ['''(?i)^(?:user|username|you|yourname|your-name|me|name|example|demo|runner|node|nonroot|vscode|ubuntu|debian|admin|shared|public)$''']
 
 
 # ---------------------------------------------------------------------------
