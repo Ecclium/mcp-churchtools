@@ -67,13 +67,19 @@ const hidden: readonly number[] = [
   0x1bca3,
   0x1d173,
   0x1d17a,
+  0x13430,
+  0x1343f,
+  0xe0080,
+  0xe00ff,
+  0xe01f0,
+  0xe0fff,
 ];
 
 // Neighbours of the ranges and characters that text needs.
 const visible: readonly number[] = [
   0x09, 0x0a, 0x20, 0x7e, 0xa0, 0xe4, 0x061b, 0x061d, 0x200a, 0x2010, 0x2029,
   0x202f, 0x205f, 0x2070, 0xfe00, 0xfe0f, 0xfefe, 0xff10, 0xffe8, 0xfffc,
-  0xdffff, 0xe0080, 0xe00ff, 0xe01f0, 0xac, 0xae, 0x034e, 0x0350, 0x1f600,
+  0xdffff, 0xe1000, 0x1342f, 0x13440, 0xac, 0xae, 0x034e, 0x0350, 0x1f600,
   0x17b3, 0x17b6, 0x180a, 0x1810, 0x1bc9f, 0x1bca4, 0x1d172, 0x1d17b,
 ];
 
@@ -126,6 +132,35 @@ describe('removeHiddenCharacters', () => {
       0x928,
     );
     expect(removeHiddenCharacters(text)).toEqual({ text, removed: 0 });
+  });
+
+  it('keeps one variation selector after a sign and removes the rest of a run', () => {
+    const many = u(...Array.from({ length: 32 }, () => 0xfe0f));
+    expect(removeHiddenCharacters(`a${many}b`)).toEqual({
+      text: `a${u(0xfe0f)}b`,
+      removed: 31,
+    });
+    // At the start of a text there is no sign for a selector to change.
+    expect(removeHiddenCharacters(`${u(0xfe0e)}a`)).toEqual({
+      text: 'a',
+      removed: 1,
+    });
+    // A blank or a line break has no form for a selector to choose.
+    expect(
+      removeHiddenCharacters(
+        `a ${u(0xfe0f)}\n${u(0xfe00)}${u(0x2800, 0xfe01)}b`,
+      ),
+    ).toEqual({ text: `a \n${u(0x2800)}b`, removed: 3 });
+    // A hidden sign between two selectors does not let the second stay.
+    expect(removeHiddenCharacters(`a${u(0xfe00, 0x200b, 0xfe01)}`)).toEqual({
+      text: `a${u(0xfe00)}`,
+      removed: 2,
+    });
+    const heart = u(0x2764, 0xfe0f);
+    expect(removeHiddenCharacters(`${heart}${heart}`)).toEqual({
+      text: `${heart}${heart}`,
+      removed: 0,
+    });
   });
 
   it('keeps a lone surrogate and an empty text', () => {
