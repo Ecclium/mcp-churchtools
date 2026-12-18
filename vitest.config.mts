@@ -57,7 +57,11 @@ export default defineConfig({
       // core keeps, its system text, the level of its model and the content
       // policy for what it writes (ADR 0033), and of the check of a JWT in
       // the OAuth mode, which decides who signs in with a token of the
-      // sign-in service of the operator (ADR 0074).
+      // sign-in service of the operator (ADR 0074). The bridge over HTTP,
+      // which takes every request from the network first, keeps at least
+      // the coverage it has reached; the rest are faults of the system and
+      // of the logger that no test provokes without mocking node:http
+      // (ADR 0073).
       thresholds: {
         'packages/core/src/**': {
           statements: 80,
@@ -178,6 +182,12 @@ export default defineConfig({
           branches: 100,
           functions: 100,
           lines: 100,
+        },
+        'packages/server/src/http/**': {
+          statements: 97,
+          branches: 95,
+          functions: 97,
+          lines: 97,
         },
       },
     },

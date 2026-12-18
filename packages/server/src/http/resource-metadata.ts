@@ -62,6 +62,14 @@ export interface OAuthAnswers {
   readonly insufficientScope: string;
 }
 
+// The names of loopback, as the loader of the configuration takes them
+// for an address with http.
+const loopbackNames: readonly string[] = Object.freeze([
+  'localhost',
+  '127.0.0.1',
+  '[::1]',
+]);
+
 // The longest issuer the place takes, well above what the loader allows.
 const maxIssuerLength = 1024;
 
@@ -72,14 +80,18 @@ const maxIssuerLength = 1024;
 // quote or a comma in a host, which would break the challenge, so the host
 // must also fit the grammar of the allowed hosts, the same the loader
 // checks it with; that keeps a quote, a comma, a backslash and a line
-// break out of the headers.
+// break out of the headers. Only a name of loopback may come with http,
+// as the loader allows, so that a token never travels in the clear to
+// another host (ADR 0074).
 const isResource = (value: unknown, mcpPath: string): value is string => {
   if (typeof value !== 'string') return false;
   const url = URL.parse(value);
+  if (url === null) return false;
+  const host = parseAllowedHost(url.host);
   return (
-    url !== null &&
-    (url.protocol === 'https:' || url.protocol === 'http:') &&
-    parseAllowedHost(url.host) !== undefined &&
+    host !== undefined &&
+    (url.protocol === 'https:' ||
+      (url.protocol === 'http:' && loopbackNames.includes(host.name))) &&
     value === `${url.protocol}//${url.host}${mcpPath}`
   );
 };

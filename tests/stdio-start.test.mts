@@ -87,6 +87,10 @@ const hooks = new URL('fixtures/stdio/hooks.mts', import.meta.url).href;
 const preload = (name: string): string =>
   `--import=${new URL(`fixtures/start/${name}`, import.meta.url).href}`;
 
+// Every child preloads the hook and the network guard, so every start
+// warns about preloaded code, as the last of its notices (ADR 0056).
+const preloaded = warningText('preload_option_set');
+
 const host = 'demo.example';
 const canary = makeCanaries();
 const [firstName = '', lastName = ''] = canary.name.cores;
@@ -333,9 +337,9 @@ const expectNoticesThenJson = (
 ): void => {
   expect(stderr.endsWith('\n')).toBe(true);
   const lines = linesOf(stderr);
-  expect(lines.slice(0, notices.length)).toEqual(notices);
+  expect(lines.slice(0, notices.length + 1)).toEqual([...notices, preloaded]);
   expect(
-    lines.slice(notices.length).filter((line) => !isJsonLine(line)),
+    lines.slice(notices.length + 1).filter((line) => !isJsonLine(line)),
   ).toEqual([]);
 };
 
@@ -540,7 +544,10 @@ describe('a call whose connection fails', { timeout }, () => {
     expect(auditOf(stderr)).toEqual([
       expect.objectContaining(callAudit('error', 'network')),
     ]);
-    const blocked = linesOf(stderr).filter((line) => !isJsonLine(line));
+    expect(linesOf(stderr)[0]).toBe(preloaded);
+    const blocked = linesOf(stderr)
+      .slice(1)
+      .filter((line) => !isJsonLine(line));
     expect(blocked.length).toBeGreaterThan(0);
     for (const line of blocked) {
       expect(line).toContain(blockedMarker);
@@ -684,8 +691,9 @@ describe(
       async (how, event) => {
         const { code, stdout, stderr } = await crash(how);
         const lines = linesOf(stderr);
-        expect(lines).toHaveLength(1);
-        expect(withoutTs(JSON.parse(lines[0] ?? '{}') as Json)).toEqual({
+        expect(lines).toHaveLength(2);
+        expect(lines[0]).toBe(preloaded);
+        expect(withoutTs(JSON.parse(lines[1] ?? '{}') as Json)).toEqual({
           level: 'error',
           event,
           code: 'internal',
@@ -1127,6 +1135,7 @@ describe('the audit file of the real start', { timeout }, () => {
     expect(stdout).toBe('');
     expect(linesOf(stderr)).toEqual([
       problemText({ code: 'state_dir_mode', variable: 'ECCLIUM_STATE_DIR' }),
+      preloaded,
     ]);
     expect(existsSync(join(stateDir, 'audit'))).toBe(false);
     assertNoCanary(stderr, [canary.token], 'stderr');
@@ -1146,6 +1155,7 @@ describe('the audit file of the real start', { timeout }, () => {
         variable: 'ECCLIUM_STATE_DIR',
       }),
       warningText('persons_toolset_enabled'),
+      preloaded,
     ]);
   });
 
@@ -1164,6 +1174,7 @@ describe('the audit file of the real start', { timeout }, () => {
         code: 'search_tools_replaced',
         variable: 'ECCLIUM_SEARCH_TOOLS',
       }),
+      preloaded,
     ]);
   });
 
@@ -1180,6 +1191,7 @@ describe('the audit file of the real start', { timeout }, () => {
       expect(code).toBe(78);
       expect(stdout).toBe('');
       expect(linesOf(stderr)).toEqual([
+        preloaded,
         auditFileText('audit_file_folder_unavailable'),
       ]);
       expect(stderr).not.toContain(stateDir);

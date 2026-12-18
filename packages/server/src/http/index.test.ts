@@ -1303,6 +1303,10 @@ describe('the OAuth mode over HTTP', () => {
       { resource: 'https://user@mcp.example.org/mcp' },
     ],
     ['an address of another scheme', { resource: 'ftp://mcp.example.org/mcp' }],
+    [
+      'an address with http on another host than loopback',
+      { resource: 'http://mcp.example.org/mcp' },
+    ],
     ['an address that is no text', { resource: 7 }],
     [
       'an issuer without https',
@@ -1363,6 +1367,14 @@ describe('the OAuth mode over HTTP', () => {
       );
     },
   );
+
+  it.each([
+    'http://localhost:8765/mcp',
+    'http://127.0.0.1:8765/mcp',
+    'http://[::1]:8765/mcp',
+  ])('takes http for the loopback address %s', (resource) => {
+    expect(() => setup({ oauth: { ...oauth, resource } })).not.toThrow();
+  });
 
   it('cannot be built with an OAuth mode that is no object', () => {
     expect(() =>

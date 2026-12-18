@@ -189,6 +189,51 @@ describe('collectWriteTargets', () => {
     expect(Object.isFrozen(targets.categories[0]?.refusedTools)).toBe(true);
   });
 
+  it('sets a queued call apart whose entry the operator rejected, also in a later file (ADR 0031)', () => {
+    const queuedLine = write('queued', { tool: update });
+    const eventId = (JSON.parse(queuedLine) as { eventId: string }).eventId;
+    const kept = write('queued');
+    const decision = (
+      queueId: string,
+      decided: 'approved' | 'rejected',
+      fields: Record<string, unknown> = {},
+    ): string => {
+      events += 1;
+      return JSON.stringify({
+        v: 1,
+        eventId: `00000000-0000-4000-8000-${String(events).padStart(12, '0')}`,
+        ts: '2026-10-31T08:00:00.000Z',
+        type: 'approval',
+        tenantId: 'default',
+        actor: { kind: 'service', id: 'stdio:local-stdio' },
+        mode: 'operator',
+        outcome: 'ok',
+        queueId,
+        decision: decided,
+        objectRefs: [],
+        durationMs: 4,
+        ...fields,
+      });
+    };
+    const keptId = (JSON.parse(kept) as { eventId: string }).eventId;
+    const targets = collectWriteTargets(
+      folderOf({
+        [nameOf(1)]: [queuedLine, kept],
+        [nameOf(2)]: [
+          decision(eventId, 'rejected'),
+          // A second rejection that failed decides nothing.
+          decision(keptId, 'rejected', {
+            outcome: 'error',
+            errorCode: 'conflict',
+          }),
+        ],
+      }),
+    );
+    expect(targets.categories).toEqual([
+      { id: 12, tools: [create], refusedTools: [update], highestPerDay: 1 },
+    ]);
+  });
+
   it('leaves out other modes, reading tools, other IDs and broken lines', () => {
     const targets = collectWriteTargets(
       folderOf({

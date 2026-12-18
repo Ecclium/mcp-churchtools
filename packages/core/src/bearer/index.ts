@@ -14,6 +14,7 @@ export {
   type BearerTokensFileResult,
   bearerTokensFileVersion,
   checkBearerTokens,
+  checkBearerTokensFolder,
   defaultBearerTokenDays,
   maxBearerTokenDays,
   maxBearerTokens,

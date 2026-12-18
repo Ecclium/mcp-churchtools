@@ -3,8 +3,8 @@
  * Prometheus (ADR 0073): answers per status, refused sign-ins per reason,
  * answers 429 per limit, lines of the type `auth` per outcome, fetches of
  * the keys of the sign-in service in the OAuth mode per outcome
- * (ADR 0074), calls of tools per result, and whether ChurchTools answered
- * `/readyz` last.
+ * (ADR 0074), calls of tools per result, lines the audit file lost, and
+ * whether ChurchTools answered `/readyz` last.
  *
  * Why own code and no library: a handful of counters with closed sets of
  * labels do not need one, and the text stays under our control, as for
@@ -98,6 +98,7 @@ export const httpMetricNames = Object.freeze({
   authLines: 'ecclium_http_auth_lines_total',
   keyFetches: 'ecclium_http_oauth_key_fetches_total',
   toolCalls: 'ecclium_http_tool_calls_total',
+  auditLinesLost: 'ecclium_http_audit_lines_lost_total',
   ready: 'ecclium_http_ready',
 } as const);
 
@@ -117,6 +118,8 @@ const helps = Object.freeze({
     'Abrufe der Schlüssel des Anmeldediensts im OAuth-Modus seit dem Start, je Ausgang: fetched mit einem Satz, den der Server benutzen kann, failed sonst; ohne OAuth-Modus bleiben beide bei 0.',
   toolCalls:
     'Aufrufe von Tools über HTTP seit dem Start, je Ergebnis: ok, question für einen Schreibvorgang, der auf eine Antwort wartet, sonst der Fehlercode.',
+  auditLinesLost:
+    'Zeilen des Audits seit dem Start, die nicht ganz in die Audit-Datei kamen; jede Zahl über 0 verlangt einen Blick auf Platte und Rechte des Zustandsordners.',
   ready:
     'Ob ChurchTools bei der letzten Frage von /readyz für das Konto des Servers antwortete: 1 ja, 0 nein; ohne Wert, solange niemand fragte.',
 });
@@ -154,16 +157,22 @@ const maxCount = Number.MAX_SAFE_INTEGER;
 
 type Family = keyof typeof helps;
 
-/** What {@link createHttpMetrics} takes, for tests only. */
+/** What {@link createHttpMetrics} takes. */
 export interface HttpMetricsOptions {
-  /** The highest count; `Number.MAX_SAFE_INTEGER` if left out. */
+  /** For tests, the highest count; `Number.MAX_SAFE_INTEGER` if left out. */
   readonly maxCount?: number;
+  /**
+   * The lines the audit file lost since the start, read at each render, so
+   * that the number is the one of the writer; 0 if left out.
+   */
+  readonly auditLinesLost?: () => number;
 }
 
 /**
  * Builds the counters of one process, every one at 0.
  *
- * @param options - For tests, the highest count.
+ * @param options - The lines the audit file lost, and for tests the
+ *   highest count.
  * @returns The counters, frozen. They hold their counts.
  * @throws {TypeError} When the highest count is no whole number from 1.
  * @example
@@ -188,6 +197,18 @@ export function createHttpMetrics(
   const authLines = counts(authLineOutcomes);
   const keyFetches = counts(keyFetchOutcomes);
   const toolCalls = counts(toolCallResults);
+  // A count of the writer that is no whole number from 0, or a reader that
+  // throws, shows 0: rendering never throws.
+  const auditLinesLost = (): number => {
+    try {
+      const lost = options.auditLinesLost?.() ?? 0;
+      return Number.isSafeInteger(lost) && lost > 0
+        ? Math.min(lost, highest)
+        : 0;
+    } catch {
+      return 0;
+    }
+  };
 
   // Only a label of the list counts; anything else is left out.
   const bump = (map: Map<string, number>, label: unknown): void => {
@@ -269,6 +290,9 @@ export function createHttpMetrics(
           'counter',
           samplesOf('toolCalls', 'result', toolCalls),
         ),
+        ...family('auditLinesLost', 'counter', [
+          `${httpMetricNames.auditLinesLost} ${String(auditLinesLost())}`,
+        ]),
         ...family(
           'ready',
           'gauge',

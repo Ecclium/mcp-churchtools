@@ -18,6 +18,7 @@ export const helpLines: readonly string[] = Object.freeze([
   '  config check          prüft die Konfiguration aus der Umgebung, ohne ChurchTools anzufragen',
   '    --show-values       zeigt bei der Prüfung auch den Host, ein abweichendes Subjekt, den Zustands- und den Schlüsselordner',
   '    --runner            prüft die Konfiguration des Runners und seine Routinen, ohne ChurchTools und die Modelle anzufragen',
+  '    --http              prüft die Konfiguration des Servers über HTTP, ohne ChurchTools anzufragen',
   '  audit verify          prüft die Audit-Dateien gegen ihre Ketten, braucht nur ‹ECCLIUM_STATE_DIR›',
   '    --log <Datei>       prüft auch gegen die Anker aus diesem Log, ‹-› liest stdin, mehrmals möglich',
   '  audit show            zählt die Aufrufe in den Audit-Dateien je Tag und Tool',

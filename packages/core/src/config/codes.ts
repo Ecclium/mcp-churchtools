@@ -33,6 +33,8 @@ export const configProblemCodes = Object.freeze([
   'yaml_debug_output_enabled',
   'tls_keylog_enabled',
   'tls_trace_enabled',
+  // An option that opens the inspector of Node.js (ADR 0056).
+  'debugger_enabled',
   'empty_value',
   'value_too_long',
   'invalid_choice',
@@ -162,6 +164,8 @@ export const configWarningCodes = Object.freeze([
   'snapshots_off',
   'echo_over_http',
   'trust_store_extended',
+  // An option that loads code before Ecclium (ADR 0056).
+  'preload_option_set',
   'audit_retention_short',
   'audit_retention_without_state_dir',
   'egress_off',

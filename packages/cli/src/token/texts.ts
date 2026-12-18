@@ -85,6 +85,8 @@ export function tokensFileText(
       return `Die Datei aus ${file} ist kein Text in UTF-8 ohne Byte Order Mark. ${check}`;
     case 'bearer_tokens_file_unsafe':
       return `Die Datei aus ${file} liess sich nicht sicher öffnen. Das Dateisystem meldete einen Fehler, den Ecclium nicht zeigt, weil er den Pfad nennt. Prüfen Sie den Pfad und die Ordner darüber.`;
+    case 'bearer_tokens_folder_unsafe':
+      return `Der Ordner der Datei aus ${file} gehört einem anderen Benutzer als dem, unter dem Ecclium läuft, Gruppe oder andere Benutzer dürfen in ihm schreiben, oder er ist ein symbolischer Link. Wer im Ordner schreiben darf, kann die Datei austauschen und so bestimmen, wer den Server benutzen darf. Geben Sie dem Ordner die Rechte 700 oder 755.`;
     case 'bearer_tokens_yaml_syntax':
     case 'bearer_tokens_yaml_unsupported':
       return `Die Datei aus ${file} ist kein YAML, das Ecclium annimmt${at}. Anker, Verweise, Tags und mehrere Dokumente nimmt Ecclium nicht an. ${check}`;

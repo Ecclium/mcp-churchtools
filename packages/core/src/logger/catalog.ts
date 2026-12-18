@@ -447,6 +447,9 @@ export const logEvents = Object.freeze({
   audit_chain_anchor: entry('info', 'file', 'seq', 'hash'),
   audit_chain_write_anchor: entry('info', 'file', 'seq', 'hash'),
   audit_file_closed: entry('info', 'count'),
+  // Lines the audit file lost in the last minute, over HTTP, at most one
+  // line a minute (ADR 0028, ADR 0073).
+  audit_lines_lost: entry('warn', 'count'),
   audit_files_deleted: entry('info', 'count'),
   audit_files_not_deleted: entry('warn', 'count'),
   // The day keys past their retention, at the start over stdio and on each

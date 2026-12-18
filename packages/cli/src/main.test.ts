@@ -1062,6 +1062,20 @@ describe('ecclium run-once in the command line', () => {
     expect(result.stdout).not.toContain('ct_whoami');
   });
 
+  it('loads the kind http with config check --http, and refuses --http with --runner', async () => {
+    const transports: Transport[] = [];
+    const result = await runAsync(['config', 'check', '--http'], {
+      load: (sources) => {
+        transports.push(sources.transport);
+        return loadConfig(sources);
+      },
+    });
+    expect(transports).toEqual(['http']);
+    expect(result.code).toBe(exitCodes.invalidConfig);
+    const both = await runAsync(['config', 'check', '--http', '--runner']);
+    expect(both.code).toBe(exitCodes.usage);
+  });
+
   it('lists run-once and the check of the runner in the help', () => {
     const result = capture(['--help'], {});
     expect(result.code).toBe(exitCodes.ok);

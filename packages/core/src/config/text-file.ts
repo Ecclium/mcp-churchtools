@@ -287,6 +287,62 @@ export function readConfigTextFile(
 }
 
 /**
+ * Checks a folder of the configuration on its open descriptor, without
+ * following a link: a folder of the user Ecclium runs as, which group and
+ * others cannot write. Whoever may write the folder could swap a file in
+ * it for another one.
+ *
+ * @param path - The absolute path of the folder.
+ * @param fs - The file functions, only for tests.
+ * @returns The reason of the first check that failed, or undefined for a
+ *   safe folder. It never throws for a folder.
+ * @example
+ * ```ts
+ * if (checkConfigFolder('/path/to/config') !== undefined) refuse();
+ * ```
+ */
+export function checkConfigFolder(
+  path: string,
+  fs: ConfigDirectorySystem = nodeFileSystem,
+): ConfigFileReason | undefined {
+  if (!isAbsolute(path)) return 'relative';
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_DIRECTORY } = fs.constants;
+  const uid = fs.getuid();
+  if (
+    O_RDONLY === undefined ||
+    O_NOFOLLOW === undefined ||
+    O_NONBLOCK === undefined ||
+    O_DIRECTORY === undefined ||
+    uid === undefined
+  ) {
+    return 'platform';
+  }
+
+  let fd: number;
+  try {
+    fd = fs.openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_DIRECTORY);
+  } catch (error) {
+    // Some systems, macOS among them, refuse a link to a folder under
+    // O_DIRECTORY as no folder rather than as a link. Asking once more
+    // only tells the operator which of the two it is; both are refused.
+    return codeOf(error) === 'ENOTDIR'
+      ? linkOrNot(fs, path)
+      : openReason(error);
+  }
+  try {
+    const stats = fs.fstatSync(fd);
+    if (!stats.isDirectory()) return 'not_directory';
+    if (stats.uid !== uid) return 'owner';
+    if ((stats.mode & 0o022) !== 0) return 'mode';
+    return undefined;
+  } catch {
+    return 'unsafe';
+  } finally {
+    closeQuietly(fs, fd);
+  }
+}
+
+/**
  * Lists a folder of the configuration, such as the folder of the routines.
  * The folder is opened without following a link and checked on the open
  * descriptor; the names come after the check, from the same path. Folders
@@ -311,41 +367,7 @@ export function listConfigDirectory(
   if (typeof path !== 'string') {
     throw new TypeError('The path of the folder must be a string.');
   }
-  if (!isAbsolute(path)) return refuse('relative');
-  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_DIRECTORY } = fs.constants;
-  const uid = fs.getuid();
-  if (
-    O_RDONLY === undefined ||
-    O_NOFOLLOW === undefined ||
-    O_NONBLOCK === undefined ||
-    O_DIRECTORY === undefined ||
-    uid === undefined
-  ) {
-    return refuse('platform');
-  }
-
-  let fd: number;
-  try {
-    fd = fs.openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_DIRECTORY);
-  } catch (error) {
-    // Some systems, macOS among them, refuse a link to a folder under
-    // O_DIRECTORY as no folder rather than as a link. Asking once more
-    // only tells the operator which of the two it is; both are refused.
-    return codeOf(error) === 'ENOTDIR'
-      ? refuse(linkOrNot(fs, path))
-      : refuse(openReason(error));
-  }
-  let checked: ConfigFileReason | undefined;
-  try {
-    const stats = fs.fstatSync(fd);
-    if (!stats.isDirectory()) checked = 'not_directory';
-    else if (stats.uid !== uid) checked = 'owner';
-    else if ((stats.mode & 0o022) !== 0) checked = 'mode';
-  } catch {
-    checked = 'unsafe';
-  } finally {
-    closeQuietly(fs, fd);
-  }
+  const checked = checkConfigFolder(path, fs);
   if (checked !== undefined) return refuse(checked);
 
   // Read as unknown: the functions of a test, or a changed library, could

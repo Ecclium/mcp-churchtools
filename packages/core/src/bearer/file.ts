@@ -13,7 +13,9 @@
  * files of the configuration opens it without following a link and checks
  * it on the open descriptor: a regular file of the user that group and
  * others do not write, because whoever writes it decides who may use the
- * server. Then the reader of YAML and the schema below take over.
+ * server. Then the reader of YAML and the schema below take over. Its
+ * folder must be safe the same way, checked by the start of the server,
+ * since whoever writes the folder could swap the file.
  *
  * The serializer writes a fixed form with every value in double quotes,
  * so that a name such as `null` or a hash of digits stays a string. Every
@@ -25,11 +27,15 @@
  *
  * @packageDocumentation
  */
+import { dirname } from 'node:path';
+
 import { isIsoDate } from '@ecclium/mcp-churchtools-plugin-api';
 import { z } from 'zod';
 
 import type { SecretFileCheck } from '../config/secret-files.js';
 import {
+  checkConfigFolder,
+  type ConfigDirectorySystem,
   type ConfigFileSystem,
   readConfigTextFile,
 } from '../config/text-file.js';
@@ -72,6 +78,9 @@ export const bearerTokensFileCodes = Object.freeze([
   'bearer_tokens_file_bom',
   'bearer_tokens_file_encoding',
   'bearer_tokens_file_unsafe',
+  // The folder of the file: of another user, written by group or others,
+  // a link or no folder (ADR 0074).
+  'bearer_tokens_folder_unsafe',
 ] as const);
 
 /**
@@ -301,6 +310,34 @@ export function readBearerTokensFile(
     return refuse(`bearer_tokens_${yaml.code}`, undefined, yaml.line);
   }
   return checkBearerTokens(yaml.value);
+}
+
+/**
+ * Checks the folder of the file of the tokens like the folder the command
+ * `ecclium token` writes into: a folder of the user, opened without
+ * following a link, that group and others cannot write. With `relaxed`,
+ * in the official image, owner and rights stay unchecked as for the file
+ * (ADR 0038), so there is nothing left to check.
+ *
+ * @param path - The absolute path of the file, not of the folder.
+ * @param check - How owner and rights are checked.
+ * @param fs - The file functions, only for tests.
+ * @returns The refusal, or undefined for a safe folder.
+ * @example
+ * ```ts
+ * const unsafe = checkBearerTokensFolder('/config/http-tokens.yaml', 'strict');
+ * if (unsafe !== undefined) report(unsafe.code);
+ * ```
+ */
+export function checkBearerTokensFolder(
+  path: string,
+  check: SecretFileCheck,
+  fs?: ConfigDirectorySystem,
+): BearerTokensFileResult | undefined {
+  if (check === 'relaxed') return undefined;
+  return checkConfigFolder(dirname(path), fs) === undefined
+    ? undefined
+    : refuse('bearer_tokens_folder_unsafe');
 }
 
 // Every value the serializer writes: letters, digits and hyphens only, so

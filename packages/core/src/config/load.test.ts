@@ -3031,7 +3031,7 @@ describe('loadConfig and the settings of Node.js for TLS', () => {
     ['-use-system-ca'],
     ['--use-system-cax'],
     ['--title=--use-system-ca'],
-    ['--import', 'use-system-ca'],
+    ['--title', 'use-system-ca'],
   ])('does not warn for the options of the start %j', (...execArgv) => {
     expect(started(execArgv).report.warnings).toEqual([]);
   });
@@ -3088,6 +3088,43 @@ describe('loadConfig and the settings of Node.js for TLS', () => {
       ['tls_keylog_enabled', 'NODE_OPTIONS'],
       ['tls_trace_enabled'],
       ['tls_trace_enabled', 'NODE_OPTIONS'],
+    ]);
+  });
+
+  it.each([
+    [['--inspect']],
+    [['--inspect=127.0.0.1:9229']],
+    [['--inspect-brk']],
+    [['--inspect_wait']],
+    [['--inspect-port=0']],
+    [['--debug-port', '9229']],
+  ])('refuses the inspector in the options of the start %j', (execArgv) => {
+    expect(problems(started(execArgv))).toEqual([['debugger_enabled']]);
+  });
+
+  it.each(['--inspect', '--max-old-space-size=100 --inspect-brk=0.0.0.0:9229'])(
+    'refuses the inspector in NODE_OPTIONS=%j and names it',
+    (value) => {
+      expect(problems(load({ ...valid(), NODE_OPTIONS: value }))).toEqual([
+        ['debugger_enabled', 'NODE_OPTIONS'],
+      ]);
+    },
+  );
+
+  it.each([
+    ['NODE_OPTIONS', '--require ./agent.js'],
+    ['NODE_OPTIONS', '-r ./agent.js'],
+    ['NODE_OPTIONS', '--import=./agent.mjs'],
+    ['NODE_OPTIONS', '--experimental-loader ./hook.mjs'],
+  ])('warns for code loaded before Ecclium in %s=%j', (name, value) => {
+    const result = load({ ...valid(), [name]: value });
+    expect(result.report.problems).toEqual([]);
+    expect(result.report.warnings).toEqual(['preload_option_set']);
+  });
+
+  it('warns for code loaded before Ecclium in the options of the start', () => {
+    expect(started(['--loader', './hook.mjs']).report.warnings).toEqual([
+      'preload_option_set',
     ]);
   });
 
@@ -4341,6 +4378,7 @@ describe('loadConfig and its problems', () => {
     debug_output_enabled: () => load({ ...valid(), NODE_DEBUG: 'undici' }),
     tls_keylog_enabled: () => started(['--tls-keylog=/path/to/keys']),
     tls_trace_enabled: () => load({ ...valid(), NODE_OPTIONS: '--trace-tls' }),
+    debugger_enabled: () => started(['--inspect']),
     empty_value: () => load({ ...valid(), ECCLIUM_READ_ONLY: '' }),
     invalid_toolsets: () => load({ ...valid(), ECCLIUM_TOOLSETS: 'groups' }),
     value_too_long: () => load({ ...valid(), ECCLIUM_READ_ONLY: 'xxxxxx' }),
@@ -4852,6 +4890,7 @@ describe('loadConfig and its problems', () => {
       ),
     trust_store_extended: () =>
       load({ ...valid(), NODE_EXTRA_CA_CERTS: '/path/to/ca.pem' }),
+    preload_option_set: () => started(['--import', './agent.mjs']),
     audit_retention_short: () =>
       load(
         {

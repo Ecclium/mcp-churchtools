@@ -218,6 +218,7 @@ export {
   type BearerTokensFileResult,
   bearerTokensFileVersion,
   checkBearerTokens,
+  checkBearerTokensFolder,
   createBearerSignIn,
   createBearerToken,
   createHttpSignIn,

@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import {
   createBearerToken,
@@ -41,6 +41,7 @@ import { verifyAudit } from '../commands/audit-verify.js';
 import { exitCodes } from '../exit-codes.js';
 import { problemText, startText, warningText } from '../messages/index.js';
 import { createOutput } from '../output/index.js';
+import { tokensFileText } from '../token/texts.js';
 import {
   runServeHttp,
   type ServeHttpHost,
@@ -410,6 +411,23 @@ describe('ecclium serve-http', () => {
     });
     await expect(session.run).resolves.toBe(exitCodes.invalidConfig);
     expect(session.listened).toEqual([]);
+  });
+
+  it('does not start strictly when others may write the folder of the file of the tokens: 78, a fixed text, and binds nothing', async () => {
+    const session = setup({
+      extra: {
+        load: (sources) => {
+          const path = sources.environment['ECCLIUM_HTTP_TOKENS_FILE'];
+          if (path !== undefined) chmodSync(dirname(path), 0o777);
+          return loadConfig(sources);
+        },
+      },
+    });
+    await expect(session.run).resolves.toBe(exitCodes.invalidConfig);
+    expect(session.listened).toEqual([]);
+    expect(session.text()).toContain(
+      tokensFileText('bearer_tokens_folder_unsafe'),
+    );
   });
 
   // In the official image the start and every request read that file with

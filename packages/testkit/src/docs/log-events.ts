@@ -489,6 +489,8 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'Der Anker der offenen Audit-Datei nach jedem Aufruf, der geschrieben haben kann, auch nach `ecclium undo` und `ecclium queue approve`: `file` nennt die Datei, `seq` und `hash` den Kopf ihrer Kette. Danach können weitere Zeilen folgen. `ecclium audit verify` prüft, dass die Zeile, die er nennt, noch dieselbe ist.',
     audit_file_closed:
       'Die Audit-Datei ist geschlossen. `count` nennt die Zeilen, die nicht ganz in die Datei kamen.',
+    audit_lines_lost:
+      'Seit der letzten Zeile dieser Art kamen Zeilen des Audits nicht ganz in die Audit-Datei, über HTTP höchstens eine solche Zeile je Minute. `count` nennt ihre Zahl. Prüfen Sie Platz und Rechte im Zustandsordner; `ecclium_http_audit_lines_lost_total` unter `/metrics` zählt dieselben Zeilen seit dem Start.',
     audit_files_deleted:
       'Ecclium hat Audit-Dateien nach ihrer Frist oder leere Dateien gelöscht. `count` nennt ihre Zahl.',
     audit_files_not_deleted:

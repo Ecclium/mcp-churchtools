@@ -3,6 +3,7 @@ import {
   closeSync,
   constants,
   fstatSync,
+  mkdirSync,
   mkdtempSync,
   openSync,
   readSync,
@@ -20,6 +21,7 @@ import {
   addDays,
   bearerTokensCodes,
   checkBearerTokens,
+  checkBearerTokensFolder,
   maxBearerTokens,
   readBearerTokensFile,
   serializeBearerTokens,
@@ -300,6 +302,38 @@ describe('readBearerTokensFile', () => {
       ok: false,
       code: 'bearer_tokens_file_not_regular',
     });
+  });
+
+  it('refuses the folder of the file when group or others write it, a link to it, or a missing one, unless relaxed (ADR 0038)', () => {
+    const safe = join(folder, 'safe');
+    mkdirSync(safe, { mode: 0o700 });
+    chmodSync(safe, 0o755);
+    expect(
+      checkBearerTokensFolder(join(safe, 'tokens.yaml'), 'strict'),
+    ).toBeUndefined();
+    const refused = {
+      ok: false,
+      code: 'bearer_tokens_folder_unsafe',
+    };
+    for (const mode of [0o775, 0o757]) {
+      const open = join(folder, `open-${mode.toString(8)}`);
+      mkdirSync(open);
+      chmodSync(open, mode);
+      expect(
+        checkBearerTokensFolder(join(open, 'tokens.yaml'), 'strict'),
+      ).toEqual(refused);
+      expect(
+        checkBearerTokensFolder(join(open, 'tokens.yaml'), 'relaxed'),
+      ).toBeUndefined();
+    }
+    const linked = join(folder, 'linked');
+    symlinkSync(safe, linked);
+    expect(
+      checkBearerTokensFolder(join(linked, 'tokens.yaml'), 'strict'),
+    ).toEqual(refused);
+    expect(
+      checkBearerTokensFolder(join(folder, 'gone', 'tokens.yaml'), 'strict'),
+    ).toEqual(refused);
   });
 
   it('refuses a file over 64 KiB and YAML it does not take, with the line', () => {

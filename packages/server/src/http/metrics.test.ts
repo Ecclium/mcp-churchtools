@@ -89,6 +89,9 @@ const fresh = [
   'ecclium_http_tool_calls_total{result="confirmation_required"} 0',
   'ecclium_http_tool_calls_total{result="license_required"} 0',
   'ecclium_http_tool_calls_total{result="internal"} 0',
+  '# HELP ecclium_http_audit_lines_lost_total Zeilen des Audits seit dem Start, die nicht ganz in die Audit-Datei kamen; jede Zahl über 0 verlangt einen Blick auf Platte und Rechte des Zustandsordners.',
+  '# TYPE ecclium_http_audit_lines_lost_total counter',
+  'ecclium_http_audit_lines_lost_total 0',
   '# HELP ecclium_http_ready Ob ChurchTools bei der letzten Frage von /readyz für das Konto des Servers antwortete: 1 ja, 0 nein; ohne Wert, solange niemand fragte.',
   '# TYPE ecclium_http_ready gauge',
 ];
@@ -253,6 +256,36 @@ describe('counting', () => {
     for (const maxCount of [0, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 2]) {
       expect(() => createHttpMetrics({ maxCount })).toThrow(TypeError);
     }
+  });
+
+  it('reads the lost lines of the audit file at each render, and shows 0 for a count it cannot take', () => {
+    const lost = { count: 0 };
+    const metrics = createHttpMetrics({
+      maxCount: 5,
+      auditLinesLost: () => lost.count,
+    });
+    const line = (): string | undefined =>
+      metrics
+        .render(undefined)
+        .split('\n')
+        .find((entry) =>
+          entry.startsWith(`${httpMetricNames.auditLinesLost} `),
+        );
+    expect(line()).toBe('ecclium_http_audit_lines_lost_total 0');
+    lost.count = 3;
+    expect(line()).toBe('ecclium_http_audit_lines_lost_total 3');
+    lost.count = 9;
+    expect(line()).toBe('ecclium_http_audit_lines_lost_total 5');
+    for (const count of [-1, 1.5, Number.NaN]) {
+      lost.count = count;
+      expect(line()).toBe('ecclium_http_audit_lines_lost_total 0');
+    }
+    const throwing = createHttpMetrics({
+      auditLinesLost: () => {
+        throw new Error('gone');
+      },
+    });
+    expect(throwing.render(undefined)).toBe(textOf());
   });
 
   it('keeps the counts of two processes apart', () => {
