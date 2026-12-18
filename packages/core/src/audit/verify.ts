@@ -100,6 +100,8 @@ export interface AuditAnchorCollector {
  * - `line_too_long`: a whole line longer than a line of the log may be.
  * - `chain_mixed`: a line with a chain in a file without one, or the other
  *   way round.
+ * - `chain_missing`: no line of the file carries a chain, unless
+ *   `allowUnchained` lets such files through.
  * - `chain_name`: the first link is not the hash of the name of the file.
  * - `chain_link`: a `prevHash` is not the hash of the line before.
  * - `chain_seq`: a `seq` does not follow the one before.
@@ -122,6 +124,7 @@ export const auditFindingKinds = Object.freeze([
   'line_form',
   'line_too_long',
   'chain_mixed',
+  'chain_missing',
   'chain_name',
   'chain_link',
   'chain_seq',
@@ -206,6 +209,12 @@ export interface AuditVerifyOptions {
   readonly retentionMonths: number;
   /** The clock that gives the current UTC day. */
   readonly clock: Clock;
+  /**
+   * Lets files without a chain through, from a version before the chain.
+   * Without it such a file is a finding: it looks the same as a file
+   * whose chain fields someone stripped (ADR 0028).
+   */
+  readonly allowUnchained?: boolean | undefined;
 }
 
 /** The most findings a report lists. */
@@ -410,6 +419,8 @@ export function createAnchorCollector(
 interface FileState {
   /** Whether its lines carry a chain, once a valid line shows it. */
   mode: 'unknown' | 'chained' | 'unchained';
+  /** Whether a line differs from the mode of the file. */
+  mixed: boolean;
   /** The seq the next whole line must carry. */
   expected: number;
   /** The hash the next whole line must carry as prevHash. */
@@ -519,7 +530,7 @@ const compareAnchors = (
 export function verifyAuditFiles(
   options: AuditVerifyOptions,
 ): AuditVerifyReport {
-  const { folder, anchors, retentionMonths, clock } = options;
+  const { folder, anchors, retentionMonths, clock, allowUnchained } = options;
   if (
     !Number.isInteger(retentionMonths) ||
     retentionMonths < 1 ||
@@ -589,6 +600,7 @@ export function verifyAuditFiles(
     );
     const state: FileState = {
       mode: 'unknown',
+      mixed: false,
       expected: 1,
       previous: sha256(name),
       whole: 0,
@@ -606,6 +618,7 @@ export function verifyAuditFiles(
       state.whole += 1;
       fileLines += 1;
       const kind = checkLine(state, line, anchored);
+      if (kind === 'chain_mixed') state.mixed = true;
       if (kind !== undefined) add(kind, name, line.number);
       state.previous = line.hash;
       state.lastHash = line.hash;
@@ -632,7 +645,11 @@ export function verifyAuditFiles(
     checked += 1;
     lines += fileLines;
     pieces += filePieces;
-    if (state.mode === 'unchained') unchained += 1;
+    if (state.mode === 'unchained') {
+      unchained += 1;
+      // A file with a chained line has its finding already.
+      if (allowUnchained !== true && !state.mixed) add('chain_missing', name);
+    }
     if (anchor !== undefined) {
       const kind = compareAnchors(state, anchor, earlier);
       if (kind === undefined) {

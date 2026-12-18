@@ -21,6 +21,7 @@ export const helpLines: readonly string[] = Object.freeze([
   '    --http              prüft die Konfiguration des Servers über HTTP, ohne ChurchTools anzufragen',
   '  audit verify          prüft die Audit-Dateien gegen ihre Ketten, braucht nur ‹ECCLIUM_STATE_DIR›',
   '    --log <Datei>       prüft auch gegen die Anker aus diesem Log, ‹-› liest stdin, mehrmals möglich',
+  '    --allow-unchained   lässt Dateien ohne Kette aus einer Version vor der Kette zu, statt sie als Befund zu nennen',
   '  audit show            zählt die Aufrufe in den Audit-Dateien je Tag und Tool',
   '    --object <Kennung>  zeigt stattdessen die Aufrufe, die eine Kennung wie ‹person:42› nennen',
   '    --run <Lauf>        zeigt stattdessen einen Lauf einer Routine: Ausgang, Lesungen und Schreibvorgänge',

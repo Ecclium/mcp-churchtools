@@ -137,12 +137,17 @@ const capture = (run: (output: Output) => number): Captured => {
   return { code, stdout, stderr };
 };
 
-const verify = (stateDir: string | undefined, logs: readonly string[] = []) =>
+const verify = (
+  stateDir: string | undefined,
+  logs: readonly string[] = [],
+  allowUnchained = false,
+) =>
   capture((output) =>
     verifyAudit({
       environment:
         stateDir === undefined ? {} : { ECCLIUM_STATE_DIR: stateDir },
       logs,
+      allowUnchained,
       output,
       clock: { now: () => Date.UTC(2026, 9, 31, 12) },
     }),
@@ -294,14 +299,19 @@ describe('ecclium audit verify', () => {
     );
   });
 
-  it('counts files without a chain and gives 0 for them', () => {
+  it('gives 65 for a file without a chain and 0 when it is let through', () => {
     const { stateDir } = makeState({ [name]: [event(), event()] });
 
     const result = verify(stateDir);
+    const allowed = verify(stateDir, [], true);
 
-    expect(result.code).toBe(exitCodes.ok);
+    expect(result.code).toBe(exitCodes.dataError);
     expect(result.stdout).toContain(
-      '  Dateien ohne Kette, aus einer Version von Ecclium vor der Kette: 1',
+      `  - ${name}: Keine Zeile dieser Datei trägt eine Kette. Stammt die Datei aus einer Version von Ecclium vor der Kette, lassen Sie sie mit ‹--allow-unchained› zu. Sonst hat jemand die Felder der Kette entfernt.`,
+    );
+    expect(allowed.code).toBe(exitCodes.ok);
+    expect(allowed.stdout).toContain(
+      '  Dateien ohne Kette, zugelassen mit ‹--allow-unchained›: 1',
     );
   });
 
@@ -724,6 +734,7 @@ const verifyReport = (
     { kind: 'line_form', file: fileName(1), line: 2 },
     { kind: 'line_too_long', file: fileName(1), line: 3 },
     { kind: 'chain_mixed', file: fileName(1), line: 4 },
+    { kind: 'chain_missing', file: fileName(7) },
     { kind: 'chain_name', file: fileName(1), line: 1 },
     { kind: 'chain_link', file: fileName(1), line: 12_345 },
     { kind: 'chain_seq', file: fileName(1), line: 6 },

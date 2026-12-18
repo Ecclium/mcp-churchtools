@@ -200,7 +200,7 @@ interface Command {
 const commands: readonly Command[] = Object.freeze(
   [
     { words: ['config', 'check'], options: ['show-values', 'runner', 'http'] },
-    { words: ['audit', 'verify'], options: ['log'] },
+    { words: ['audit', 'verify'], options: ['log', 'allow-unchained'] },
     {
       words: ['audit', 'show'],
       options: ['object', 'run', 'since', 'until'],
@@ -269,6 +269,8 @@ const options = Object.freeze({
   version: Object.freeze({ type: 'boolean' }),
   // Several logs, such as rotated ones (ADR 0028).
   log: Object.freeze({ type: 'string', multiple: true }),
+  // Files from a version before the chain (ADR 0028).
+  'allow-unchained': Object.freeze({ type: 'boolean' }),
   object: Object.freeze({ type: 'string' }),
   run: Object.freeze({ type: 'string' }),
   since: Object.freeze({ type: 'string' }),
@@ -302,7 +304,11 @@ type Call =
       readonly runner: boolean;
       readonly http: boolean;
     }
-  | { readonly kind: 'verify'; readonly logs: readonly string[] }
+  | {
+      readonly kind: 'verify';
+      readonly logs: readonly string[];
+      readonly allowUnchained: boolean;
+    }
   | {
       readonly kind: 'show';
       readonly object: string | undefined;
@@ -444,7 +450,11 @@ const readCall = (args: readonly string[]): Call => {
   }
   switch (chosen.words.join(' ')) {
     case 'audit verify':
-      return { kind: 'verify', logs: values.log ?? [] };
+      return {
+        kind: 'verify',
+        logs: values.log ?? [],
+        allowUnchained: values['allow-unchained'] === true,
+      };
     case 'audit show':
       return {
         kind: 'show',
@@ -704,7 +714,12 @@ function runCommand(
         });
       }
       case 'verify':
-        return verifyAudit({ environment: taken, logs: call.logs, output });
+        return verifyAudit({
+          environment: taken,
+          logs: call.logs,
+          allowUnchained: call.allowUnchained,
+          output,
+        });
       case 'show':
         return showAudit({
           environment: taken,
