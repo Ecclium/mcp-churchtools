@@ -17,7 +17,11 @@
  * also a refused one, since a target without an entry is what the
  * operator wants to see. A tool the audit shows on a target only refused
  * or skipped stands apart from the others, since nothing says that the
- * operator wants it there: it may be a wish of the model. For the daily limit the refused and the skipped
+ * operator wants it there: it may be a wish of the model. A call that went
+ * into the queue of approvals and whose entry the operator rejected counts
+ * the same way, since the operator said no to it; the line of the decision
+ * names the entry by the `eventId` of that call (ADR 0031) and may stand
+ * in a later file. For the daily limit the refused and the skipped
  * calls do not count, and neither does a call that ended with a question
  * to the person: its answer is a call of its own, whose line carries the
  * state of the write (ADR 0029). Every other one counts, also one that
@@ -138,6 +142,22 @@ const listOf = (
       }),
   );
 
+// Counts one call of a tool on a target: tried unless refused, and for the
+// limit of the day when its state counts.
+const count = (
+  target: Growing,
+  tool: string,
+  refused: boolean,
+  counts: boolean,
+  day: string,
+): void => {
+  if (!refused) target.tried.add(tool);
+  if (counts) {
+    const key = `${day} ${tool}`;
+    target.perDay.set(key, (target.perDay.get(key) ?? 0) + 1);
+  }
+};
+
 /**
  * Collects the categories of the wiki, the calendars and the resources
  * that write tools reached.
@@ -162,6 +182,17 @@ export function collectWriteTargets(folder: AuditFolder): WriteTargets {
   let read = 0;
   let unread = 0;
   let moved = false;
+  // The calls that went into the queue, by their eventId, until all files
+  // are read: only then is it known whether the operator rejected one.
+  const queued = new Map<
+    string,
+    {
+      readonly day: string;
+      readonly tool: string;
+      readonly targets: readonly Growing[];
+    }
+  >();
+  const rejected = new Set<string>();
   for (const name of folder.names) {
     const outcome = folder.read(name, (line) => {
       if (line.piece) return;
@@ -173,6 +204,15 @@ export function collectWriteTargets(folder: AuditFolder): WriteTargets {
       if (last === undefined || day > last) last = day;
       const { tool, writeState } = event;
       if (
+        event.type === 'approval' &&
+        event.decision === 'rejected' &&
+        event.outcome === 'ok' &&
+        event.queueId !== undefined
+      ) {
+        rejected.add(event.queueId);
+        return;
+      }
+      if (
         event.type !== 'tool_call' ||
         event.mode !== 'interactive' ||
         tool === undefined ||
@@ -181,6 +221,7 @@ export function collectWriteTargets(folder: AuditFolder): WriteTargets {
         return;
       }
       const counts = countingStates.includes(writeState);
+      const waiting: Growing[] = [];
       for (const ref of event.objectRefs) {
         const match = targetRef.exec(ref);
         const id = Number(match?.[2]);
@@ -195,16 +236,21 @@ export function collectWriteTargets(folder: AuditFolder): WriteTargets {
         // tool that planned it, which a policy names (ADR 0029).
         if (tool === 'ct_write_confirm') continue;
         target.tools.add(tool);
-        if (!refusedStates.includes(writeState)) target.tried.add(tool);
-        if (counts) {
-          const key = `${day} ${tool}`;
-          target.perDay.set(key, (target.perDay.get(key) ?? 0) + 1);
-        }
+        if (writeState === 'queued') waiting.push(target);
+        else
+          count(target, tool, refusedStates.includes(writeState), counts, day);
+      }
+      if (waiting.length > 0) {
+        queued.set(event.eventId, { day, tool, targets: waiting });
       }
     });
     if (outcome === 'read') read += 1;
     else if (outcome === 'moved') moved = true;
     else if (outcome !== 'gone') unread += 1;
+  }
+  for (const [eventId, { day, tool, targets }] of queued) {
+    if (rejected.has(eventId)) continue;
+    for (const target of targets) count(target, tool, false, true, day);
   }
   return Object.freeze({
     categories: listOf(found.wiki_category),
