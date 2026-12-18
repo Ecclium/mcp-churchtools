@@ -97,6 +97,7 @@ const labels: Readonly<Record<SettingKey, string>> = Object.freeze({
   oauthAllowJwtType: 'OAuth-Typ JWT',
   oauthScopeRead: 'Scope zum Lesen',
   oauthScopeWrite: 'Scope zum Schreiben',
+  oauthKeysOrigin: 'OAuth-Schlüssel',
   stdioSubject: 'Subjekt über stdio',
   logLevel: 'Stufe des Logs',
 });
@@ -239,6 +240,8 @@ const valueOf = (setting: SettingReport, showValues: boolean): Value => {
         return { text: 'kein OAuth-Modus' };
       case 'oauthResource':
         return { text: 'keine' };
+      case 'oauthKeysOrigin':
+        return { text: 'der des Ausstellers' };
       default:
         throw new TypeError(inconsistent);
     }

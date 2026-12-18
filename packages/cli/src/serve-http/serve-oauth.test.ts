@@ -139,7 +139,10 @@ const serviceWith = (keys: TestIssuer['jwks']): Service => ({
 });
 
 const opened: { close: () => Promise<void> }[] = [];
+// The doubles of ChurchTools the starts built, to read their requests.
+const churchTools: MockedHttpTransport[] = [];
 afterEach(async () => {
+  churchTools.length = 0;
   await Promise.all(
     opened.splice(0).map((double) => double.close().catch(() => undefined)),
   );
@@ -238,6 +241,7 @@ const ctTransport = (settings: HttpTransportOptions) => {
     })
     .persist();
   opened.push(double);
+  churchTools.push(double);
   return double.transport;
 };
 
@@ -454,6 +458,29 @@ const authLines = (session: ReturnType<typeof start>): readonly Json[] =>
   session.logLines().filter((line) => line['type'] === 'auth');
 
 describe('ecclium serve-http in the OAuth mode', () => {
+  it('reads the keys on the one other origin the operator allowed (ADR 0074)', async () => {
+    const issuer = createTestIssuer('ES256');
+    const service = serviceWith(issuer.jwks);
+    service.metadata = {
+      status: 200,
+      body: {
+        issuer: issuerUrl,
+        jwks_uri: `https://keys.example.net${keysPath}`,
+      },
+    };
+    const session = start(
+      environmentOf({ ECCLIUM_OAUTH_KEYS_ORIGIN: 'https://keys.example.net' }),
+      service,
+    );
+    await session.bound;
+    expect(service.built.map(({ origin }) => origin)).toEqual([
+      issuerOrigin,
+      'https://keys.example.net',
+    ]);
+    expect(keyFetches(service)).toBe(1);
+    await expect(session.stop()).resolves.toBe(exitCodes.terminated);
+  });
+
   it('starts with the issuer and the address alone, says so in numbers and signs a JWT in', async () => {
     const issuer = createTestIssuer('ES256');
     const service = serviceWith(issuer.jwks);
@@ -574,6 +601,20 @@ describe('ecclium serve-http in the OAuth mode', () => {
       },
       exitCodes.invalidConfig,
       oauthMetadataText('keys_address'),
+    ],
+    [
+      'the keys lie on another origin than the issuer',
+      (service: Service) => {
+        service.metadata = {
+          status: 200,
+          body: {
+            issuer: issuerUrl,
+            jwks_uri: `https://keys.example.net${keysPath}`,
+          },
+        };
+      },
+      exitCodes.invalidConfig,
+      oauthMetadataText('keys_origin'),
     ],
     [
       'the keys are no set of keys',
@@ -1125,6 +1166,36 @@ describe('ecclium serve-http in the OAuth mode', () => {
       errorCode: 'permission',
     });
     expect(authLines(session)).toEqual([]);
+    await session.stop();
+  });
+
+  it('sends ChurchTools only the token of the service account, never the token of a client (ADR 0037)', async () => {
+    const issuer = createTestIssuer('ES256');
+    const bearer = createBearerToken();
+    const session = start(
+      {
+        ...environmentOf(),
+        ECCLIUM_HTTP_TOKENS_FILE: tokensFileWith(privateDir('tokens'), bearer),
+      },
+      serviceWith(issuer.jwks),
+    );
+    const app = await session.bound;
+    const jwt = tokenOf(issuer);
+    for (const token of [jwt, bearer]) {
+      const response = await post(app, token, 'tools/call', {
+        name: 'ct_whoami',
+        arguments: {},
+      });
+      expect(response.status).toBe(200);
+    }
+    const calls = churchTools.flatMap((double) => double.calls());
+    expect(calls.map((call) => call.path)).toContain('/api/whoami');
+    for (const call of calls) {
+      expect(call.headers['authorization']).toBe(`Login ${canary.token.value}`);
+      const sent = JSON.stringify(call);
+      expect(sent).not.toContain(jwt);
+      expect(sent).not.toContain(bearer);
+    }
     await session.stop();
   });
 

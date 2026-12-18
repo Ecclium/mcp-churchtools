@@ -183,6 +183,18 @@ export default defineConfig({
           functions: 100,
           lines: 100,
         },
+        'packages/core/src/bearer/**': {
+          statements: 100,
+          branches: 100,
+          functions: 100,
+          lines: 100,
+        },
+        'packages/core/src/identity/**': {
+          statements: 100,
+          branches: 100,
+          functions: 100,
+          lines: 100,
+        },
         'packages/server/src/http/**': {
           statements: 97,
           branches: 95,

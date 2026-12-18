@@ -97,6 +97,7 @@ export const variableNames = Object.freeze([
   'ECCLIUM_OAUTH_ALLOW_JWT_TYP',
   'ECCLIUM_OAUTH_SCOPE_READ',
   'ECCLIUM_OAUTH_SCOPE_WRITE',
+  'ECCLIUM_OAUTH_KEYS_ORIGIN',
   'ECCLIUM_STDIO_SUBJECT',
   'ECCLIUM_LOG_LEVEL',
 ] as const);
@@ -1316,6 +1317,16 @@ export const variables: readonly Variable[] = Object.freeze([
     runner: false,
   }),
   row({
+    name: 'ECCLIUM_OAUTH_KEYS_ORIGIN',
+    kind: 'origin',
+    maxLength: 2048,
+    choices: [],
+    defaultValue: undefined,
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
+  row({
     name: 'ECCLIUM_STDIO_SUBJECT',
     kind: 'subject',
     maxLength: 32,
@@ -1534,6 +1545,10 @@ export const variableSchemas: Readonly<
     .string()
     .max(maxOAuthScopeLength)
     .refine((value) => isOAuthScopeName(value)),
+  ECCLIUM_OAUTH_KEYS_ORIGIN: z
+    .string()
+    .max(2048)
+    .refine((value) => parseChurchToolsOrigin(value).ok),
   ECCLIUM_STDIO_SUBJECT: z.string().max(32).regex(stdioSubjectPattern),
   ECCLIUM_LOG_LEVEL: choiceOf('ECCLIUM_LOG_LEVEL'),
 });
@@ -1607,6 +1622,8 @@ export const environmentSchema = z.strictObject({
   ECCLIUM_OAUTH_SCOPE_READ: variableSchemas.ECCLIUM_OAUTH_SCOPE_READ.optional(),
   ECCLIUM_OAUTH_SCOPE_WRITE:
     variableSchemas.ECCLIUM_OAUTH_SCOPE_WRITE.optional(),
+  ECCLIUM_OAUTH_KEYS_ORIGIN:
+    variableSchemas.ECCLIUM_OAUTH_KEYS_ORIGIN.optional(),
   ECCLIUM_STDIO_SUBJECT: variableSchemas.ECCLIUM_STDIO_SUBJECT.optional(),
   ECCLIUM_LOG_LEVEL: variableSchemas.ECCLIUM_LOG_LEVEL.optional(),
 });

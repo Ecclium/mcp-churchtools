@@ -26,6 +26,7 @@ const readOnly = '‹ECCLIUM_READ_ONLY›';
 const issuer = '‹ECCLIUM_OAUTH_ISSUER›';
 const algorithms = '‹ECCLIUM_OAUTH_ALGORITHMS›';
 const proxy = '‹ECCLIUM_EGRESS_PROXY›';
+const keysOrigin = '‹ECCLIUM_OAUTH_KEYS_ORIGIN›';
 
 /** Fixed texts of the start and the end. */
 export const serveHttpTexts = Object.freeze({
@@ -189,6 +190,8 @@ export function oauthMetadataText(problem: OAuthMetadataProblem): string {
       return `Die Metadaten des Anmeldediensts nennen einen anderen Aussteller als ${issuer}. Setzen Sie die Variable genau auf den Wert ‹issuer› aus den Metadaten, Zeichen für Zeichen, auch mit oder ohne ‹/› am Ende.`;
     case 'keys_address':
       return 'Die Metadaten des Anmeldediensts nennen in ‹jwks_uri› keine Adresse mit ‹https›, die Ecclium annimmt: einen Namen mit Punkt, keine IP-Adresse und nicht ‹localhost›, einen Pfad ohne Query. Der Server muss den Dienst unter seinem Namen erreichen, wie ein Client. Stellen Sie im Anmeldedienst die Adresse ein, unter der er öffentlich erreichbar ist, bei Keycloak etwa mit der Option ‹hostname›.';
+    case 'keys_origin':
+      return `Die Metadaten des Anmeldediensts nennen in ‹jwks_uri› Schlüssel auf einem anderen Origin als dem des Ausstellers aus ${issuer}. Ecclium liest Schlüssel nur dort, damit geänderte Metadaten den Server nicht zu Schlüsseln auf einem fremden Server schicken. Liegen die Schlüssel Ihres Dienstes bewusst auf einem anderen Origin, nennen Sie genau diesen in ${keysOrigin}, etwa ‹https://keys.example.org›.`;
     case 'internal':
       return 'Der Start im OAuth-Modus scheiterte an einem inneren Fehler. Das Log nennt die Zeilen des ausgehenden Wegs.';
   }

@@ -204,6 +204,7 @@ const oauthResource = quote('ECCLIUM_OAUTH_RESOURCE');
 const oauthAlgorithms = quote('ECCLIUM_OAUTH_ALGORITHMS');
 const oauthScopeRead = quote('ECCLIUM_OAUTH_SCOPE_READ');
 const oauthScopeWrite = quote('ECCLIUM_OAUTH_SCOPE_WRITE');
+const oauthKeysOrigin = quote('ECCLIUM_OAUTH_KEYS_ORIGIN');
 const exampleIssuer = '‹https://login.example.org/realms/ecclium›';
 const exampleResource = '‹https://mcp.example.org/mcp›';
 const egressProxy = quote('ECCLIUM_EGRESS_PROXY');
@@ -815,6 +816,12 @@ const problems: Readonly<
       `Host und Port der Adresse in ${name} nimmt der Server über HTTP nicht an.`,
       `Der Server antwortet nur auf Anfragen, deren Kopfzeile ‹Host› genau einem Eintrag in ${allowedHosts} gleicht, ohne die Liste nur ‹localhost›, ‹127.0.0.1› und ‹[::1]› mit dem Port aus ${httpPort}. Ein Client, der sich unter dieser Adresse verbindet, erhielte 403.`,
       `Nehmen Sie den Host der Adresse genau so in ${allowedHosts} auf, mit dem Port, wenn die Adresse einen nennt, oder korrigieren Sie die Adresse.`,
+    ),
+  oauth_keys_origin_invalid: (name = oauthKeysOrigin) =>
+    message(
+      `Der Wert in ${name} ist kein Origin, den Ecclium annimmt.`,
+      'Der Origin besteht genau aus ‹https://› und einem Namen mit Punkt, allenfalls mit Port, ohne Pfad, Query und Fragment, in seiner eindeutigen Form, wie die Adresse einer ChurchTools-Instanz. Nur auf diesem Origin liest der Server dann die Schlüssel des Anmeldediensts.',
+      `Setzen Sie ${name} auf den Origin aus ‹jwks_uri› der Metadaten Ihres Anmeldediensts, etwa ‹https://keys.example.org›, oder entfernen Sie die Variable, dann gilt der Origin des Ausstellers.`,
     ),
   http_sign_in_required: (name = httpTokensFile) =>
     message(

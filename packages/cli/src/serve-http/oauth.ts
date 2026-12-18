@@ -79,6 +79,7 @@ const metadataCodes: Readonly<Record<OAuthMetadataProblem, ExitCode>> =
     form: exitCodes.invalidConfig,
     issuer: exitCodes.invalidConfig,
     keys_address: exitCodes.invalidConfig,
+    keys_origin: exitCodes.invalidConfig,
     internal: exitCodes.internal,
   });
 const keysCodes: Readonly<Record<OAuthKeysProblem, ExitCode>> = Object.freeze({
@@ -144,6 +145,7 @@ export async function startOAuth(
     metadataTransport = transport;
     metadata = await readOAuthMetadata({
       issuer: oauth.issuer,
+      keysOrigin: oauth.keysOrigin,
       read: async (path) => (await transport.get(path)).body,
     });
   } catch {

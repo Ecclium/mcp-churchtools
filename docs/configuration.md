@@ -55,6 +55,7 @@ Die Spalte «Server nur über stdio» sagt, ob der Server die Variable nur im Be
 | `ECCLIUM_OAUTH_ALLOW_JWT_TYP` | `true`, `false` | `false` | nein | nein | nein |
 | `ECCLIUM_OAUTH_SCOPE_READ` | Name eines Scopes mit höchstens 128 Zeichen | `ecclium:read` | nein | nein | nein |
 | `ECCLIUM_OAUTH_SCOPE_WRITE` | Name eines Scopes mit höchstens 128 Zeichen | `ecclium:write` | nein | nein | nein |
+| `ECCLIUM_OAUTH_KEYS_ORIGIN` | Adresse mit `https` | keine | nein | nein | nein |
 | `ECCLIUM_STDIO_SUBJECT` | Bezeichnung mit höchstens 32 Zeichen | `local-stdio` | nein | ja | nein |
 | `ECCLIUM_LOG_LEVEL` | `debug`, `info`, `warn`, `error` | `info` | nein | nein | ja |
 
@@ -237,6 +238,10 @@ Der Scope des Anmeldediensts, mit dem ein JWT lesen darf. Der Server sucht ihn i
 ## `ECCLIUM_OAUTH_SCOPE_WRITE`
 
 Der Scope des Anmeldediensts, mit dem ein JWT lesen und schreiben darf, wie ein Bearer-Token mit dem Scope `write`. Er muss sich vom Scope zum Lesen unterscheiden. Vergeben Sie ihn im Anmeldedienst nur Personen, die über Ecclium schreiben sollen. Nur mit `ECCLIUM_OAUTH_ISSUER`. Für den Runner nicht erlaubt.
+
+## `ECCLIUM_OAUTH_KEYS_ORIGIN`
+
+Der eine Origin, auf dem die Schlüssel des Anmeldediensts im OAuth-Modus liegen dürfen, wenn er nicht der des Ausstellers ist, etwa `https://keys.example.org` ([ADR 0074](adr/0074-bearer-tokens-und-oauth-pruefung.md)). Nennen die Metadaten in `jwks_uri` einen anderen Origin, bricht der Start ab, damit geänderte Metadaten den Server nicht zu Schlüsseln auf einem fremden Server schicken. Nur `https` und ein Name mit Punkt, allenfalls mit Port, ohne Pfad. Er ersetzt den Origin des Ausstellers, er kommt nicht dazu. Nur mit `ECCLIUM_OAUTH_ISSUER`. Für den Runner nicht erlaubt. Nicht gesetzt: der Origin des Ausstellers.
 
 ## `ECCLIUM_STDIO_SUBJECT`
 

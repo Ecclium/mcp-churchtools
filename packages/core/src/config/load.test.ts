@@ -900,6 +900,12 @@ describe('loadConfig with a good configuration', () => {
         { kind: 'choice', value: 'ecclium:write' },
       ],
       [
+        'oauthKeysOrigin',
+        'ECCLIUM_OAUTH_KEYS_ORIGIN',
+        'unset',
+        { kind: 'none' },
+      ],
+      [
         'stdioSubject',
         'ECCLIUM_STDIO_SUBJECT',
         'default',
@@ -4337,6 +4343,11 @@ describe('loadConfig and its problems', () => {
       load({ ...valid(), ECCLIUM_OAUTH_RESOURCE: loopbackResource }, 'http'),
     oauth_resource_required: () =>
       load({ ...valid(), ECCLIUM_OAUTH_ISSUER: oauthIssuer }, 'http'),
+    oauth_keys_origin_invalid: () =>
+      load({
+        ...valid(),
+        ECCLIUM_OAUTH_KEYS_ORIGIN: 'https://keys.example.org/jwks',
+      }),
     oauth_resource_host_not_allowed: () =>
       load(
         {
@@ -6646,6 +6657,7 @@ describe('loadConfig and the OAuth mode', () => {
     'ECCLIUM_OAUTH_ALLOW_JWT_TYP',
     'ECCLIUM_OAUTH_SCOPE_READ',
     'ECCLIUM_OAUTH_SCOPE_WRITE',
+    'ECCLIUM_OAUTH_KEYS_ORIGIN',
   ] as const;
   // A good value for each, the defaults written out.
   const oauthValues: Readonly<Record<(typeof oauthNames)[number], string>> = {
@@ -6655,6 +6667,7 @@ describe('loadConfig and the OAuth mode', () => {
     ECCLIUM_OAUTH_ALLOW_JWT_TYP: 'false',
     ECCLIUM_OAUTH_SCOPE_READ: 'ecclium:read',
     ECCLIUM_OAUTH_SCOPE_WRITE: 'ecclium:write',
+    ECCLIUM_OAUTH_KEYS_ORIGIN: 'https://login.example.org',
   };
 
   it('starts over HTTP with the issuer and the address alone', () => {
@@ -6672,6 +6685,7 @@ describe('loadConfig and the OAuth mode', () => {
       algorithms: ['ES256', 'EdDSA'],
       allowJwtType: false,
       scopes: { read: 'ecclium:read', write: 'ecclium:write' },
+      keysOrigin: undefined,
     });
     expect(Object.isFrozen(result.config.oauth)).toBe(true);
     expect(Object.isFrozen(result.config.oauth?.scopes)).toBe(true);
@@ -6722,11 +6736,16 @@ describe('loadConfig and the OAuth mode', () => {
         ECCLIUM_OAUTH_ALLOW_JWT_TYP: 'true',
         ECCLIUM_OAUTH_SCOPE_READ: 'mcp.read',
         ECCLIUM_OAUTH_SCOPE_WRITE: 'mcp.write',
+        ECCLIUM_OAUTH_KEYS_ORIGIN: 'https://keys.example.org:8443/',
       },
       'http',
     );
     expect(problems(result)).toEqual([]);
     if (!result.ok) throw new Error('not loaded');
+    expect(setting(result, 'oauthKeysOrigin')).toMatchObject({
+      origin: 'environment',
+      shown: { kind: 'origin', host: 'keys.example.org', port: '8443' },
+    });
     expect(result.config.oauth).toEqual({
       issuer: `${oauthIssuer}/`,
       issuerOrigin: 'https://login.example.org',
@@ -6734,6 +6753,7 @@ describe('loadConfig and the OAuth mode', () => {
       algorithms: ['RS256', 'ES256'],
       allowJwtType: true,
       scopes: { read: 'mcp.read', write: 'mcp.write' },
+      keysOrigin: 'https://keys.example.org:8443',
     });
     expect(setting(result, 'oauthResource')?.shown).toEqual({
       kind: 'resource',
@@ -6896,6 +6916,7 @@ describe('loadConfig and the OAuth mode', () => {
         ECCLIUM_OAUTH_ALLOW_JWT_TYP: 'yes',
         ECCLIUM_OAUTH_SCOPE_READ: `${marker} read`,
         ECCLIUM_OAUTH_SCOPE_WRITE: `${marker}"`,
+        ECCLIUM_OAUTH_KEYS_ORIGIN: `https://${marker}.example.org/jwks`,
       },
       'http',
     );
@@ -6906,6 +6927,7 @@ describe('loadConfig and the OAuth mode', () => {
       ['invalid_choice', 'ECCLIUM_OAUTH_ALLOW_JWT_TYP'],
       ['oauth_scope_invalid', 'ECCLIUM_OAUTH_SCOPE_READ'],
       ['oauth_scope_invalid', 'ECCLIUM_OAUTH_SCOPE_WRITE'],
+      ['oauth_keys_origin_invalid', 'ECCLIUM_OAUTH_KEYS_ORIGIN'],
     ]);
     expect(JSON.stringify(result.report)).not.toContain(marker);
     for (const name of oauthNames) {

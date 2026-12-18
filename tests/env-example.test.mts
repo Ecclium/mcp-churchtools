@@ -75,6 +75,7 @@ const commentedOnly: readonly string[] = [
   'ECCLIUM_OAUTH_ALLOW_JWT_TYP',
   'ECCLIUM_OAUTH_SCOPE_READ',
   'ECCLIUM_OAUTH_SCOPE_WRITE',
+  'ECCLIUM_OAUTH_KEYS_ORIGIN',
 ];
 
 const text = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');

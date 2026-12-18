@@ -110,6 +110,8 @@ export const variableDescriptions: Readonly<Record<VariableName, string>> =
       'Der Scope des Anmeldediensts, mit dem ein JWT lesen darf. Der Server sucht ihn im Claim `scope` des Tokens und weist ein Token ohne einen der beiden Scopes ab. Nur mit `ECCLIUM_OAUTH_ISSUER`. Für den Runner nicht erlaubt.',
     ECCLIUM_OAUTH_SCOPE_WRITE:
       'Der Scope des Anmeldediensts, mit dem ein JWT lesen und schreiben darf, wie ein Bearer-Token mit dem Scope `write`. Er muss sich vom Scope zum Lesen unterscheiden. Vergeben Sie ihn im Anmeldedienst nur Personen, die über Ecclium schreiben sollen. Nur mit `ECCLIUM_OAUTH_ISSUER`. Für den Runner nicht erlaubt.',
+    ECCLIUM_OAUTH_KEYS_ORIGIN:
+      'Der eine Origin, auf dem die Schlüssel des Anmeldediensts im OAuth-Modus liegen dürfen, wenn er nicht der des Ausstellers ist, etwa `https://keys.example.org` ([ADR 0074](adr/0074-bearer-tokens-und-oauth-pruefung.md)). Nennen die Metadaten in `jwks_uri` einen anderen Origin, bricht der Start ab, damit geänderte Metadaten den Server nicht zu Schlüsseln auf einem fremden Server schicken. Nur `https` und ein Name mit Punkt, allenfalls mit Port, ohne Pfad. Er ersetzt den Origin des Ausstellers, er kommt nicht dazu. Nur mit `ECCLIUM_OAUTH_ISSUER`. Für den Runner nicht erlaubt. Nicht gesetzt: der Origin des Ausstellers.',
     ECCLIUM_STDIO_SUBJECT:
       'Das Subjekt, also eine neutrale Bezeichnung dessen, der den Server über stdio nutzt. Erlaubt sind Kleinbuchstaben, Ziffern und Bindestriche, am Anfang ein Buchstabe. Die Bezeichnung erscheint im Audit als Akteur und darf deshalb kein Personenname sein.',
     ECCLIUM_LOG_LEVEL:

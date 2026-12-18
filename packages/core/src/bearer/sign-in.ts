@@ -35,6 +35,10 @@ import type { JwtCheck } from '../oauth/check.js';
 import { quotaTimeoutMs } from '../quota/budget.js';
 import { defaultTenantId, toTenantId } from '../tenant/tenant-id.js';
 import { readBearerTokensFile } from './file.js';
+
+// The tenant of the server over HTTP is always default, a valid ID, so the
+// check of toTenantId cannot fail here, as in the pipeline.
+const defaultTenant = toTenantId(defaultTenantId) as TenantId;
 import {
   bearerTokenFormProblem,
   bearerTokenPrefix,
@@ -92,9 +96,7 @@ export function readBearerLastUse(
   name: string,
 ): Promise<IsoDate | undefined> {
   return Promise.resolve().then(() => {
-    const tenantId = toTenantId(defaultTenantId);
-    if (tenantId === undefined) throw new TypeError('no tenant');
-    return store.readLastUse(tenantId, bearerLastUseKey(name));
+    return store.readLastUse(defaultTenant, bearerLastUseKey(name));
   });
 }
 
@@ -118,9 +120,7 @@ export function pruneBearerLastUses(store: {
   readonly pruneLastUses: (tenantId: TenantId) => Promise<number>;
 }): Promise<number> {
   return Promise.resolve().then(() => {
-    const tenantId = toTenantId(defaultTenantId);
-    if (tenantId === undefined) throw new TypeError('no tenant');
-    return store.pruneLastUses(tenantId);
+    return store.pruneLastUses(defaultTenant);
   });
 }
 
@@ -215,7 +215,6 @@ export function createBearerSignIn(options: BearerSignInOptions): BearerSignIn {
       'The check of the sign-in needs the file of the tokens, a clock and how to check the file.',
     );
   }
-  const tenantId = toTenantId(defaultTenantId);
   const check = (
     authorization: unknown,
   ): { readonly result: SignInResult; readonly today?: IsoDate } => {
@@ -257,9 +256,8 @@ export function createBearerSignIn(options: BearerSignInOptions): BearerSignIn {
     if (lastUse === undefined) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      if (tenantId === undefined) throw new TypeError('no tenant');
       const noted = Promise.resolve().then(() =>
-        lastUse.store.noteLastUse(tenantId, bearerLastUseKey(name), today),
+        lastUse.store.noteLastUse(defaultTenant, bearerLastUseKey(name), today),
       );
       // A failure after the deadline must not end as an unhandled one.
       noted.catch(() => undefined);
@@ -276,7 +274,8 @@ export function createBearerSignIn(options: BearerSignInOptions): BearerSignIn {
         // The sign-in does not depend on the log.
       }
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      // The executor of late ran at once, so the timer is set.
+      clearTimeout(timer);
     }
   };
   return async (authorization) => {

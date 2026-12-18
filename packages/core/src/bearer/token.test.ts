@@ -136,6 +136,16 @@ describe('bearerTokenFormProblem', () => {
     }
   });
 
+  it('leaves no part of the token in the last match of RegExp (ADR 0074)', () => {
+    const token = createBearerToken();
+    /x/.test('x');
+    expect(bearerTokenFormProblem(token)).toBeUndefined();
+    const legacy = RegExp as unknown as Record<string, unknown>;
+    for (const name of ['lastMatch', '$&', 'input', '$_', 'leftContext']) {
+      expect(String(legacy[name])).not.toContain(token.slice(-20));
+    }
+  });
+
   it('refuses a token with one changed character as checksum, in every place', () => {
     const token = createBearerToken();
     for (

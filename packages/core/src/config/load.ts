@@ -393,6 +393,11 @@ export interface OAuthSettings {
   readonly allowJwtType: boolean;
   /** The names of the scopes of the sign-in service for read and write. */
   readonly scopes: OAuthScopeNames;
+  /**
+   * The one origin the keys may lie on, from `ECCLIUM_OAUTH_KEYS_ORIGIN`;
+   * undefined for the origin of the issuer.
+   */
+  readonly keysOrigin: string | undefined;
 }
 
 /** A setting of the configuration, as the report lists it. */
@@ -441,6 +446,7 @@ export type SettingKey =
   | 'oauthAllowJwtType'
   | 'oauthScopeRead'
   | 'oauthScopeWrite'
+  | 'oauthKeysOrigin'
   | 'stdioSubject'
   | 'logLevel';
 
@@ -2899,6 +2905,40 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   const scopeRead = scopeOf('ECCLIUM_OAUTH_SCOPE_READ', 'oauthScopeRead');
   const scopeWrite = scopeOf('ECCLIUM_OAUTH_SCOPE_WRITE', 'oauthScopeWrite');
 
+  // The one other origin of the keys, for a sign-in service whose keys do
+  // not lie on the origin of its issuer (ADR 0074).
+  const keysOriginName = 'ECCLIUM_OAUTH_KEYS_ORIGIN';
+  const keysOriginRead = read(row(keysOriginName));
+  const parsedKeysOrigin =
+    keysOriginRead.state === 'set' &&
+    fitsVariable(keysOriginName, keysOriginRead.value)
+      ? parseChurchToolsOrigin(keysOriginRead.value)
+      : undefined;
+  let keysOrigin: string | undefined;
+  let keysOriginValid = true;
+  if (keysOriginRead.state === 'unset') {
+    setting('oauthKeysOrigin', keysOriginName, 'unset', shownNone);
+  } else if (parsedKeysOrigin?.ok === true) {
+    keysOrigin = parsedKeysOrigin.origin;
+    // The origin holds no user, path or IPv6 address, so the only colon
+    // after the scheme starts the port.
+    const [host = '', port = ''] = keysOrigin
+      .slice('https://'.length)
+      .split(':');
+    setting(
+      'oauthKeysOrigin',
+      keysOriginName,
+      'environment',
+      record({ kind: 'origin', host, port }),
+    );
+  } else {
+    keysOriginValid = false;
+    if (keysOriginRead.state === 'set') {
+      report('oauth_keys_origin_invalid', keysOriginName);
+    }
+    setting('oauthKeysOrigin', keysOriginName, 'invalid', shownNone);
+  }
+
   let oauth: OAuthSettings | undefined;
   if (transport === 'http') {
     if (issuerRead.state === 'unset') {
@@ -2908,6 +2948,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
         allowJwtTypeName,
         'ECCLIUM_OAUTH_SCOPE_READ',
         'ECCLIUM_OAUTH_SCOPE_WRITE',
+        keysOriginName,
       ] as const) {
         if (given.has(name)) report('oauth_issuer_required', name);
       }
@@ -2937,7 +2978,8 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       algorithms !== undefined &&
       allowJwtType !== undefined &&
       scopeRead !== undefined &&
-      scopeWrite !== undefined
+      scopeWrite !== undefined &&
+      keysOriginValid
     ) {
       oauth = record({
         issuer: issuer.value,
@@ -2946,6 +2988,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
         algorithms: algorithms.value,
         allowJwtType: allowJwtType.value === 'true',
         scopes: record({ read: scopeRead.value, write: scopeWrite.value }),
+        keysOrigin,
       });
     }
   }
