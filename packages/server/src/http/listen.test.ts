@@ -77,10 +77,28 @@ describe('the request the bridge builds', () => {
     ['the asterisk form', '*'],
     ['an empty target', ''],
     ['the authority form', 'evil.example.org:443'],
+    ['a dot segment', '/./mcp'],
+    ['a dot segment that climbs', '/a/../mcp'],
+    ['an escaped dot segment', '/%2e/mcp'],
+    ['an escaped letter', '/%6Dcp'],
+    ['a dot segment at the end', '/mcp/.'],
+    ['a backslash', '/\\mcp'],
+    ['a fragment', '/mcp#x'],
+    ['a space', '/m cp'],
+    ['a letter outside ASCII', '/mcp\u00e9'],
   ])('refuses %s', (_, url) => {
     expect(
       requestOf(incoming(url), nobody(), new AbortController().signal),
     ).toBeUndefined();
+  });
+
+  it('keeps an escape in the query, which names no route', () => {
+    const request = requestOf(
+      incoming('/mcp?q=%2e%2e'),
+      nobody(),
+      new AbortController().signal,
+    );
+    expect(request?.url).toBe('http://ingress.invalid/mcp?q=%2e%2e');
   });
 
   it('refuses a method fetch does not take', () => {

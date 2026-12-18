@@ -8,7 +8,9 @@
  * - The URL of a request has a fixed base and only the path of the client,
  *   never its `Host`; the application checks `Host` itself. A target that
  *   is no path, such as the absolute form a proxy takes or `*`, ends with
- *   400.
+ *   400, as does a path that is not in its normal form: with an escape
+ *   such as `%6D`, a dot segment or anything the parser of URLs would
+ *   change, so that each route has one spelling.
  * - The headers come from `rawHeaders`, so that two headers of the same
  *   name reach the checks joined by a comma and match no entry.
  * - The body is a stream without a buffer: nothing is read before the
@@ -347,8 +349,8 @@ export function bodyStreamOf(
  * @param incoming - The request of node:http.
  * @param body - The body, read only when the application reads it.
  * @param signal - Aborts when the client goes away.
- * @returns The request, or `undefined` for a target that is no path, a
- *   header or method that fetch refuses.
+ * @returns The request, or `undefined` for a target that is no path or a
+ *   path not in its normal form, a header or method that fetch refuses.
  * @example
  * ```ts
  * const request = requestOf(incoming, body, controller.signal);
@@ -362,7 +364,12 @@ export function requestOf(
   const target = incoming.url ?? '';
   const method = incoming.method ?? '';
   if (!target.startsWith('/')) return undefined;
+  const path = target.split('?', 1)[0] ?? '';
+  if (path.includes('%') || path.includes('#')) return undefined;
   try {
+    // The parser resolves dot segments and escapes what it does not take
+    // as is; a path it changes has another spelling of some route.
+    if (new URL(`${base}${path}`).pathname !== path) return undefined;
     const headers = new Headers();
     const raw = incoming.rawHeaders;
     for (let index = 0; index + 1 < raw.length; index += 2) {
