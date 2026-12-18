@@ -305,10 +305,13 @@ const directTexts = (
         text: 'Direkt, ohne den Proxy, kommt in 10 Sekunden keine Verbindung zu ChurchTools zustande, so wenig wie für den Runner mit derselben Frist. Ob schon der Name nicht auflöste, zeigt das nicht.',
         finding: false,
       };
+    // The name resolved, so the resolver of the runner answers for a name
+    // outside its internal network, and queries of DNS could carry data
+    // out past the proxy (ADR 0035).
     case 'no_connection':
       return {
-        text: 'Direkt, ohne den Proxy, kommt keine Verbindung zu ChurchTools zustande, wie es sein soll.',
-        finding: false,
+        text: `${findingPrefix}Direkt, ohne den Proxy, löst der Name von ChurchTools auf, aber keine Verbindung kommt zustande. Der Runner fragt also einen Resolver, der Namen ausserhalb seines internen Netzes auflöst, und über Anfragen an DNS können Daten am Proxy vorbei nach aussen gehen. Docker leitet in einem Netz mit ‹internal: true› ab Version 26 keine Anfrage nach aussen weiter. Geben Sie dem Runner nur ein solches Netz. Steht der Name in ‹/etc/hosts› des Containers, etwa über ‹extra_hosts›, nehmen Sie ihn dort heraus, damit die Prüfung etwas aussagt.`,
+        finding: true,
       };
   }
 };

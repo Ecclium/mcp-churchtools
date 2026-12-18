@@ -75,7 +75,14 @@ describe('the texts of ecclium doctor', () => {
     expect(lines).toContain(
       '  ChurchTools auf einem anderen Port: weist der Proxy mit 403 ab, wie es sein soll.',
     );
-    expect(findings).toBe(5);
+    // The name of ChurchTools resolved directly: a resolver that asks
+    // outside the internal network.
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^ {2}Befund: Direkt, ohne den Proxy, löst der Name von ChurchTools auf, aber keine Verbindung kommt zustande\./u,
+      ),
+    );
+    expect(findings).toBe(6);
   });
 
   it('report a proxy that answers no tunnel', () => {
