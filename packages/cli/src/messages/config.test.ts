@@ -365,6 +365,18 @@ describe('the catalog of messages', () => {
     expect(textOf(message)).not.toMatch(/HTTP|TOKEN_FILE/);
   });
 
+  it('says that the toolsets are no bound for the runner', () => {
+    const message = problemMessage({
+      code: 'runner_stdio_only',
+      variable: 'ECCLIUM_TOOLSETS',
+    });
+    expect(message.what).toBe(
+      '‹ECCLIUM_TOOLSETS› gilt für den Server, nicht für den Runner.',
+    );
+    expect(textOf(message)).toContain('Rechte ihres Kontos');
+    expect(textOf(message)).not.toContain('stdio');
+  });
+
   it('names the server over HTTP when the runner gets the file of the bearer tokens', () => {
     const message = problemMessage({
       code: 'runner_stdio_only',
@@ -688,7 +700,9 @@ describe('the catalog of messages', () => {
     ]) {
       expect(text).toContain(`‹${name}›`);
     }
-    expect(text).toContain('das Token mitlesen');
+    expect(text).toContain('das Token oder den Schlüssel mitlesen');
+    expect(text).toContain('Anbieter eines Modells');
+    expect(text).toContain('des Runners');
   });
 
   it.each([

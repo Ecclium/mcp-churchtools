@@ -2,8 +2,8 @@
  * The catalog of tools of a command for the operator, by the kind of the
  * configuration it loaded (ADR 0036): over stdio the catalog of the server,
  * which follows `ECCLIUM_TOOLSETS`; with the configuration of the runner
- * the catalog of the runner, which ignores that variable, as the runner
- * does.
+ * the catalog of the runner, which does not depend on that variable, as
+ * the runner refuses it.
  *
  * Why not the catalog of the server for both: a command with the
  * configuration of the runner should depend on no variable the runner

@@ -6,10 +6,10 @@ Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Herstel
 
 ## Zuerst die Grenzen
 
-- Der Runner schreibt, ohne dass eine Person bestätigt. Gehen Sie die Schritte in dieser Reihenfolge: erst prüfen, dann der Eintrag der Richtlinie und die Vorschau, dann ein Lauf von Hand, zuletzt der Zeitplan.
+- Der Runner schreibt, ohne dass eine Person bestätigt. Gehen Sie die Schritte in dieser Reihenfolge: erst prüfen, dann der Eintrag der Richtlinie und die Vorschau, dann ein Lauf von Hand, dann die Grenze im Netz, zuletzt der Zeitplan.
 - Eine Routine mit Modell gibt Daten Ihrer Gemeinde an den Anbieter des Modells, maskiert, aber nicht anonym. Klären Sie vor Schritt 5, was unter [Datenschutz](../privacy.md#was-an-den-anbieter-des-sprachmodells-geht) steht.
-- Direkt auf einem Rechner hat der Runner keine Grenze im Netz. Die gibt es erst in einem Container an einem internen Netz hinter dem Proxy (Schritt 12).
-- Die Schritte 1 bis 10 liefen an einer Testinstanz mit synthetischen Daten und einem echten Modell, direkt auf einem Rechner. Zeitplan, Daemon, die Grenze im Netz mit Container und Proxy und die Überwachung (Schritte 11 bis 13) sind nur an Stellvertretern geprüft.
+- Direkt auf einem Rechner hat der Runner keine Grenze im Netz. Die gibt es erst in einem Container an einem internen Netz hinter dem Proxy (Schritt 11).
+- Die Schritte 1 bis 10 liefen an einer Testinstanz mit synthetischen Daten und einem echten Modell, direkt auf einem Rechner. Die Grenze im Netz mit Container und Proxy, Zeitplan, Daemon und die Überwachung (Schritte 11 bis 13) sind nur an Stellvertretern geprüft.
 
 ## Was Sie brauchen
 
@@ -44,7 +44,7 @@ mkdir -m 755 /pfad/zum/runner/config /pfad/zum/runner/config/routines /pfad/zum/
 - `secrets` hält die Token-Dateien und Schlüssel. Der Ordner liegt nie im Zustandsordner, damit keine Sicherung des Zustandsordners ein Token enthält.
 - `data` ist der Zustandsordner mit Audit, Zählern, Snapshots, Freigabe-Warteschlange und Sperrdateien. Er muss zwischen zwei Läufen erhalten bleiben: Ohne ihn gelten die Grenzen je Tag nicht, und eine Routine läuft für eine erledigte Periode noch einmal.
 - `keys` hält die Tagesschlüssel der Snapshots und der Freigabe-Warteschlange. Sichern Sie diesen Ordner nie ([Datenschutz](../privacy.md#tagesschlüssel)).
-- `log` nimmt die Ausgabe des Runners auf, wenn cron ihn startet (Schritt 11).
+- `log` nimmt die Ausgabe des Runners auf, wenn cron ihn startet (Schritt 12).
 
 Die Aufteilung entspricht den Pfaden `/config`, `/run/secrets`, `/data` und `/keys` im Container ([Runner der Routinen](runner.md#container)).
 
@@ -151,7 +151,7 @@ exec env -i \
 
 - Mit `env -i` sieht der Runner nur diese Variablen und keine aus Ihrer Shell.
 - `ECCLIUM_TIME_ZONE` ist Pflicht. In dieser Zone gelten die Zeitpläne.
-- `ECCLIUM_EGRESS=off` steht hier, weil der Runner ohne Proxy sonst nicht startet. Jeder Start warnt dann, und jeder Lauf trägt den Vermerk im Audit. Schritt 12 sagt, wie Sie zum Proxy kommen.
+- `ECCLIUM_EGRESS=off` steht hier, weil der Runner ohne Proxy sonst nicht startet. Jeder Start warnt dann, und jeder Lauf trägt den Vermerk im Audit. Schritt 11 sagt, wie Sie zum Proxy kommen.
 - Lassen Sie `ECCLIUM_PROVIDERS_FILE` und `ECCLIUM_PSEUDONYM_KEY_FILE` weg, wenn keine Ihrer Routinen ein Modell hat. Für `termin-vorschau` kommt `ECCLIUM_DRAFTS_DIR=/pfad/zum/runner/data/output` dazu.
 
 Prüfen Sie die Konfiguration, ohne ChurchTools oder ein Modell anzufragen:
@@ -206,19 +206,7 @@ Der Lauf zählt gegen die Grenzen der Richtlinie wie jeder andere. Danach steht 
 
 Der Befehl zeigt, was der Lauf gelesen und geschrieben hat. Starten Sie den Lauf ein zweites Mal: Er ändert den Abschnitt der Periode oder lässt ihn stehen, er hängt keinen zweiten an. Endet ein Lauf mit einem anderen Code als 0, sagt die Tabelle der [Exit-Codes](runner.md#exit-codes), was zu tun ist. Legt er seinen Abschnitt in die Freigabe-Warteschlange, nennt `ecclium-runner queue list --runner` den Grund, meist zu weite Rechte des Kontos oder ein anderer Name des Ziels.
 
-## 11. Zeitplan
-
-Für den Zeitplan genügt cron: Es ruft alle 15 Minuten den Einzellauf auf, der jede Routine ausführt, die fällig ist, und dann endet:
-
-```text
-*/15 * * * * /pfad/zum/runner/ecclium-runner run-once --due >> /pfad/zum/runner/log/runner.log 2>&1
-```
-
-- Wie oft cron ruft, ändert nicht, wie oft eine Routine läuft: Fällig ist nur die letzte geplante Auslösung, solange kein Lauf sie abgeschlossen hat. Nach einer vorübergehenden Störung versucht ein späterer Aufruf dieselbe Auslösung noch höchstens zweimal.
-- Rotieren Sie die Datei im Ordner `log`. Sie enthält die Zeilen des Logs und die Kopien des Audits ohne Kennungen, keine Inhalte aus ChurchTools.
-- Statt cron können Sie den Daemon `ecclium-runner runner` unter einem Aufseher betreiben, der ihn nach den Exit-Codes 75, 69 und 70 neu startet und ihm beim Stoppen mindestens 5 Minuten gibt ([Runner der Routinen](runner.md#aufseher-und-lebenszeichen)). Routinen, Richtlinie und Anbieter liest der Daemon nur beim Start.
-
-## 12. Grenze im Netz
+## 11. Grenze im Netz
 
 Mit `ECCLIUM_EGRESS=off` begrenzt nur die Positivliste im Code, wohin der Runner verbindet. Die Grenze im Netz setzt voraus, dass der Runner selbst keinen direkten Weg nach aussen hat:
 
@@ -228,7 +216,19 @@ Mit `ECCLIUM_EGRESS=off` begrenzt nur die Positivliste im Code, wohin der Runner
 
 Die Compose-Datei, die beides zusammenstellt, bringt das [Bundle für das Self-Hosting](selfhost.md). Der Job `e2e` in CI startet ihn bei jedem Pull Request mit `scripts/e2e/compose.yaml`. Diese Datei ist für Tests gemacht, nicht für den Betrieb, zeigt aber die Netze und Einbindungen.
 
-Ob der Weg steht, prüft `ecclium-runner doctor --runner` dort, wo der Runner läuft: einen Tunnel zu jedem Ziel der Liste, 403 für einen Namen ausserhalb und keinen direkten Weg zu ChurchTools. Ausserdem liest er die Rechte jedes Kontos des Runners, meldet zu weite und fehlende und vergleicht die Uhr mit ChurchTools ([Prüfen mit `ecclium doctor`](doctor.md)). Den Server prüft `ecclium doctor` ohne Option oder mit `--http`. Mit `ECCLIUM_EGRESS=off` prüft er den Weg nicht und meldet das als Befund.
+Ob der Weg steht, prüft `ecclium-runner doctor --runner` dort, wo der Runner läuft: einen Tunnel zu jedem Ziel der Liste, 403 für einen Namen ausserhalb, für einen Namen unter dem von ChurchTools und für ChurchTools auf einem anderen Port und keinen direkten Weg zu ChurchTools. Ausserdem liest er die Rechte jedes Kontos des Runners, meldet zu weite und fehlende und vergleicht die Uhr mit ChurchTools ([Prüfen mit `ecclium doctor`](doctor.md)). Den Server prüft `ecclium doctor` ohne Option oder mit `--http`. Mit `ECCLIUM_EGRESS=off` prüft er den Weg nicht und meldet das als Befund.
+
+## 12. Zeitplan
+
+Richten Sie den Zeitplan erst ein, wenn der Runner hinter dem Proxy läuft (Schritt 11). Ohne ihn liest und schreibt jeder Lauf ohne Grenze im Netz, auch nach einem fremden Text im Wiki. Für den Zeitplan genügt cron: Es ruft alle 15 Minuten den Einzellauf auf, der jede Routine ausführt, die fällig ist, und dann endet:
+
+```text
+*/15 * * * * /pfad/zum/runner/ecclium-runner run-once --due >> /pfad/zum/runner/log/runner.log 2>&1
+```
+
+- Wie oft cron ruft, ändert nicht, wie oft eine Routine läuft: Fällig ist nur die letzte geplante Auslösung, solange kein Lauf sie abgeschlossen hat. Nach einer vorübergehenden Störung versucht ein späterer Aufruf dieselbe Auslösung noch höchstens zweimal.
+- Rotieren Sie die Datei im Ordner `log`. Sie enthält die Zeilen des Logs und die Kopien des Audits ohne Kennungen, keine Inhalte aus ChurchTools.
+- Statt cron können Sie den Daemon `ecclium-runner runner` unter einem Aufseher betreiben, der ihn nach den Exit-Codes 75, 69 und 70 neu startet und ihm beim Stoppen mindestens 5 Minuten gibt ([Runner der Routinen](runner.md#aufseher-und-lebenszeichen)). Routinen, Richtlinie und Anbieter liest der Daemon nur beim Start.
 
 ## 13. Überwachen
 
@@ -249,5 +249,5 @@ Ob der Weg steht, prüft `ecclium-runner doctor --runner` dort, wo der Runner l�
 ## Grenzen
 
 - Diese Seite beschreibt den Betrieb aus dem Quellcode unter Ihrem Benutzer. Wer unter diesem Benutzer Programme ausführt oder den Rechner verwaltet, kann Token, Schlüssel und Zustand lesen und ändern.
-- Ohne Container und Proxy gibt es keine Grenze im Netz (Schritt 12).
+- Ohne Container und Proxy gibt es keine Grenze im Netz (Schritt 11).
 - Ob Ihr Anbieter die Anfragen so annimmt, wie Ecclium sie sendet, zeigt erst die erste Vorschau mit ihm ([Anbieter](../providers.md#chat-schnittstelle)).
