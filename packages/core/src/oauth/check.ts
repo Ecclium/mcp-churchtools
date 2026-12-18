@@ -8,7 +8,7 @@
  * then its header with the algorithm from the configured list (`none`
  * never) and the type, then a key of the sign-in service for its key ID,
  * then jose with the signature, the issuer, the audience, `nbf` and `exp`,
- * last the subject and the scopes. The algorithm in the header never
+ * then `iat` and the lifetime, last the subject and the scopes. The algorithm in the header never
  * chooses the algorithm: jose takes only the configured ones, and the set
  * of keys holds only keys for them.
  *
@@ -41,6 +41,13 @@ export const maxJwtLength = 8192;
 
 /** How far the clocks of server and sign-in service may differ, in seconds. */
 export const jwtClockToleranceSeconds = 60;
+
+/**
+ * The longest time from `iat` to `exp` the server takes, in seconds: a
+ * token that lives longer would outlast a lock at the sign-in service by
+ * more than a day (ADR 0074).
+ */
+export const maxJwtLifetimeSeconds = 86_400;
 
 /** The longest subject the server takes, in characters. */
 export const maxOAuthSubjectLength = 64;
@@ -213,7 +220,7 @@ const reasonOfJose = (error: unknown): JwtRefusal => {
     case 'ERR_JWKS_NO_MATCHING_KEY':
     case 'ERR_JWKS_MULTIPLE_MATCHING_KEYS':
       return 'key';
-    // Only exp gives it: the check sets no greatest age of iat.
+    // Only exp gives it: the check of iat follows jose (ADR 0074).
     case 'ERR_JWT_EXPIRED':
       return 'jwt_expired';
     case 'ERR_JWT_CLAIM_VALIDATION_FAILED': {
@@ -278,7 +285,9 @@ const checkOptions = (options: JwtCheckOptions): void => {
  * this order: length and form, the algorithm and the type in its header,
  * the key for its key ID, then with jose the signature, the issuer byte by
  * byte, the audience exactly, `nbf` and `exp` with 60 seconds of tolerance
- * and the presence of `exp` and `sub`, last the subject and the scopes. A
+ * and the presence of `exp`, `iat` and `sub`, then `iat` at most 60 seconds
+ * ahead and at most 24 hours from `iat` to `exp`, last the subject and the
+ * scopes. A
  * token that holds gives the identity of source `oauth` with its subject
  * and its scopes.
  *
@@ -351,12 +360,20 @@ export function createJwtCheck(options: JwtCheckOptions): JwtCheck {
         issuer,
         audience: resource,
         clockTolerance: jwtClockToleranceSeconds,
-        requiredClaims: ['exp', 'sub'],
+        requiredClaims: ['exp', 'iat', 'sub'],
         currentDate: new Date(now),
       }));
     } catch (error) {
       return refuse(reasonOfJose(error));
     }
+    // jose has checked that both are numbers. A token issued ahead of the
+    // clock, or one that lives longer than a day, does not hold (ADR 0074).
+    const issuedAt = ownData(payload, 'iat') as number;
+    const expires = ownData(payload, 'exp') as number;
+    if (issuedAt > now / 1000 + jwtClockToleranceSeconds) {
+      return refuse('not_yet_valid');
+    }
+    if (expires - issuedAt > maxJwtLifetimeSeconds) return refuse('form');
     const subject = ownData(payload, 'sub');
     if (!isOAuthSubject(subject)) return refuse('subject');
     const scopes = scopesOf(ownData(payload, 'scope'), scopeNames);

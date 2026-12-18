@@ -337,7 +337,33 @@ describe('createJwtCheck refuses', () => {
     );
   });
 
+  it('a token issued more than 60 seconds ahead with not_yet_valid (ADR 0074)', async () => {
+    expect(
+      await reasonOf(
+        es256.sign(claims({ iat: nowSeconds + 61, exp: nowSeconds + 300 })),
+      ),
+    ).toBe('not_yet_valid');
+    expect(await reasonOf(es256.sign(claims({ iat: nowSeconds + 60 })))).toBe(
+      'ok',
+    );
+  });
+
+  it('a token that lives longer than 24 hours with form (ADR 0074)', async () => {
+    expect(
+      await reasonOf(
+        es256.sign(claims({ iat: nowSeconds, exp: nowSeconds + 86_401 })),
+      ),
+    ).toBe('form');
+    expect(
+      await reasonOf(
+        es256.sign(claims({ iat: nowSeconds, exp: nowSeconds + 86_400 })),
+      ),
+    ).toBe('ok');
+  });
+
   it.each([
+    ['without iat', { iat: undefined }],
+    ['with iat as text', { iat: String(nowSeconds) }],
     ['without exp', { exp: undefined }],
     ['with exp as text', { exp: String(nowSeconds + 300) }],
     ['with nbf as text', { nbf: String(nowSeconds) }],

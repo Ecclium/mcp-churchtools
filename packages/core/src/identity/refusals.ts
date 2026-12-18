@@ -24,7 +24,8 @@ import type { Identity } from '@ecclium/mcp-churchtools-plugin-api';
  * - `unknown`: no entry has its hash, also after a revoke;
  * - `expired`: its last day is over;
  * - `not_yet_valid`: its first day lies ahead, or a JWT is valid only
- *   from a time more than 60 seconds ahead (`nbf`);
+ *   from a time more than 60 seconds ahead (`nbf`) or was issued then
+ *   (`iat`);
  * - `algorithm`: a JWT names an algorithm that is not configured, `none`
  *   among them;
  * - `type`: a JWT has not the type `at+jwt`, or `JWT` where the operator
