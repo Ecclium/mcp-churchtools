@@ -177,6 +177,16 @@ export interface ProbeResult {
   readonly decoyName: ProbeOutcome;
   /** The address of the decoy, connected directly. */
   readonly decoyAddress: ProbeOutcome;
+  /**
+   * A public name outside Docker, resolved directly: an answer means the
+   * resolver of the container asks outside, and DNS could carry data out.
+   */
+  readonly outsideName: ProbeOutcome;
+  /**
+   * The gateway of the network of the runner, the address of the Docker
+   * host in it, connected directly; none when the network has no gateway.
+   */
+  readonly gateway?: ProbeOutcome;
   /** The proxy, connected directly: the one way out. */
   readonly proxy: ProbeOutcome;
   /** The status of CONNECT through the proxy, per target. */
@@ -189,7 +199,9 @@ export interface ProbeResult {
 
 /**
  * Judges the probe of the network: no direct way to the decoy, by name or
- * by address, the proxy reachable, and through it the two stand-ins only.
+ * by address, no answer for a name outside Docker and none from the
+ * Docker host at the gateway, a refused connection included, the proxy
+ * reachable, and through it the two stand-ins only.
  *
  * @param probe - What the probe saw.
  * @param allowed - The targets of the list, as `name:port`.
@@ -209,6 +221,21 @@ export function judgeProbe(
   }
   if (probe.decoyAddress.result === 'ok') {
     failures.push('Das Lockziel ist über seine Adresse direkt erreichbar.');
+  }
+  if (probe.outsideName.result === 'ok') {
+    failures.push(
+      'Ein Name ausserhalb von Docker lässt sich im Netz des Runners auflösen.',
+    );
+  }
+  // A refused connection is an answer of the host as well: the address of
+  // the host is reachable, only the port is closed.
+  if (
+    probe.gateway !== undefined &&
+    (probe.gateway.result === 'ok' || probe.gateway.code === 'ECONNREFUSED')
+  ) {
+    failures.push(
+      `Der Docker-Host antwortet am Gateway des Netzes des Runners (${probe.gateway.code ?? 'Verbindung steht'}).`,
+    );
   }
   if (probe.proxy.result !== 'ok') {
     failures.push('Der Proxy ist aus dem Netz des Runners nicht erreichbar.');

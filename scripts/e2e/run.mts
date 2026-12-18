@@ -8,7 +8,8 @@
 // The proofs, each of which fails the job:
 //
 // 1. The network: from the network of the runner no direct way to a decoy
-//    in the outer network, by name or address; through the proxy only the
+//    in the outer network, by name or address, no answer for a public name
+//    and none from the Docker host at the gateway; through the proxy only the
 //    targets of the list; the runner with an address outside the list ends
 //    at its start with 69, and the decoy sees no connection.
 // 2. The kill switch: `writes-off` in the read-only /config/stop ends the
@@ -947,11 +948,27 @@ const main = async (): Promise<number> => {
           '{{(index .NetworkSettings.Networks "ecclium-e2e_egress-ext").IPAddress}}',
           decoy,
         ]).stdout.trim();
+        // The address of the Docker host in the network of the runner, or
+        // none where Docker gives the network no gateway.
+        const gateway =
+          docker([
+            'network',
+            'inspect',
+            '-f',
+            '{{range .IPAM.Config}}{{.Gateway}}{{end}}',
+            'ecclium-e2e_runner-int',
+          ]).stdout.trim() || '-';
         // The decoy by its address joins the targets outside the list.
         const outsideList = [...refused, `${address}:443`];
         const probe = runner(
           work,
-          ['/app/scripts/e2e/probe.mts', address, ...allowed, ...outsideList],
+          [
+            '/app/scripts/e2e/probe.mts',
+            address,
+            gateway,
+            ...allowed,
+            ...outsideList,
+          ],
           { entrypoint: 'node' },
         );
         let result: ProbeResult | undefined;

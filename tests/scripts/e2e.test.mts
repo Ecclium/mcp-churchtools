@@ -197,6 +197,8 @@ describe('the verdict on the probe of the network', () => {
   const good: ProbeResult = {
     decoyName: { result: 'failed', code: 'EAI_AGAIN' },
     decoyAddress: { result: 'failed', code: 'ENETUNREACH' },
+    outsideName: { result: 'failed', code: 'EAI_AGAIN' },
+    gateway: { result: 'timeout' },
     proxy: { result: 'ok' },
     connect: {
       'churchtools.e2e.test:443': 200,
@@ -214,12 +216,24 @@ describe('the verdict on the probe of the network', () => {
     expect(judgeProbe(good, allowed, refused)).toEqual([]);
   });
 
+  it('passes a network without a gateway', () => {
+    const withoutGateway: ProbeResult = { ...good };
+    delete (withoutGateway as { gateway?: unknown }).gateway;
+    expect(judgeProbe(withoutGateway, allowed, refused)).toEqual([]);
+  });
+
   it.each([
     [
       'a name of the decoy that resolves',
       { ...good, decoyName: { result: 'ok' } },
     ],
     ['a direct way to the decoy', { ...good, decoyAddress: { result: 'ok' } }],
+    ['a public name that resolves', { ...good, outsideName: { result: 'ok' } }],
+    ['a Docker host that accepts', { ...good, gateway: { result: 'ok' } }],
+    [
+      'a Docker host that refuses',
+      { ...good, gateway: { result: 'failed', code: 'ECONNREFUSED' } },
+    ],
     ['a proxy out of reach', { ...good, proxy: { result: 'timeout' } }],
     [
       'a tunnel to the decoy',
