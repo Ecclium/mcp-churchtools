@@ -19,7 +19,28 @@ export interface CleanedText {
 // comes from the tenant and the legacy statics of RegExp such as RegExp.$_
 // would keep it. Code points, not code units: the tag characters lie
 // outside the basic plane.
-const isHidden = (codePoint: number, next: number | undefined): boolean => {
+const isVariationSelector = (codePoint: number): boolean =>
+  codePoint >= 0xfe00 && codePoint <= 0xfe0f;
+
+// A space or a line break, which a variation selector does not change.
+const blankBefore = /^[\s\u2800]$/u;
+
+// `previous` is the last code point kept, undefined at the start.
+const isHidden = (
+  codePoint: number,
+  next: number | undefined,
+  previous: number | undefined,
+): boolean => {
+  // One variation selector changes the sign before it; a run of them, or
+  // one with no sign or a blank before it, shows nothing and can carry a
+  // message.
+  if (isVariationSelector(codePoint)) {
+    return (
+      previous === undefined ||
+      isVariationSelector(previous) ||
+      blankBefore.test(String.fromCodePoint(previous))
+    );
+  }
   // A carriage return stays only as part of a line break CR LF, so that
   // text written on Windows gets no note for every line.
   if (codePoint === 0x0d) return next !== 0x0a;
@@ -61,23 +82,25 @@ const isHidden = (codePoint: number, next: number | undefined): boolean => {
   if (codePoint >= 0xfff0 && codePoint <= 0xfff8) return true;
   if (codePoint >= 0x1bca0 && codePoint <= 0x1bca3) return true;
   if (codePoint >= 0x1d173 && codePoint <= 0x1d17a) return true;
-  // The supplement of variation selectors serves no text in use and can
-  // hide a whole message in one visible character. The variation
-  // selectors U+FE00 to U+FE0F stay, because emoji and CJK script need
-  // them.
-  if (codePoint >= 0xe0100 && codePoint <= 0xe01ef) return true;
-  // Tag characters.
-  return codePoint >= 0xe0000 && codePoint <= 0xe007f;
+  // The format controls of Egyptian hieroglyphs, which shape a group of
+  // signs and show nothing of their own.
+  if (codePoint >= 0x13430 && codePoint <= 0x1343f) return true;
+  // The whole block of tag characters and the supplement of variation
+  // selectors, with the code points Unicode keeps there as ignorable by
+  // default. None serves a text in use, and they can hide a whole message
+  // in one visible character.
+  return codePoint >= 0xe0000 && codePoint <= 0xe0fff;
 };
 
 /**
- * Removes tag characters (U+E0000 to U+E007F), controls of the writing
- * direction (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069),
- * characters of zero width (U+200B to U+200D, U+2060 to U+2064, U+FEFF),
- * other characters that show nothing (U+00AD, U+034F, U+180E, U+115F,
- * U+1160, U+3164, U+FFA0, U+FFF9 to U+FFFB), the supplement of variation
- * selectors (U+E0100 to U+E01EF) and controls other than line feed, tab and
- * the carriage return of a CR LF.
+ * Removes, as ADR 0024 lists them in full, the block of tag characters and
+ * the supplement of variation selectors (U+E0000 to U+E0FFF), controls of
+ * the writing direction (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066
+ * to U+2069), characters of zero width (such as U+200B to U+200D, U+FEFF),
+ * other characters that show nothing (such as U+00AD, U+034F, U+3164,
+ * U+FFA0, U+13430 to U+1343F), every variation selector U+FE00 to U+FE0F
+ * but one right after a sign that is no blank, and controls other than
+ * line feed, tab and the carriage return of a CR LF.
  * The text is not normalised otherwise, so names keep their spelling.
  *
  * @param text - Any text.
@@ -94,13 +117,16 @@ export function removeHiddenCharacters(text: string): CleanedText {
   // The start of the run of kept code units that is not copied yet.
   let runStart = 0;
   let index = 0;
+  let previous: number | undefined;
   while (index < text.length) {
     const codePoint = text.codePointAt(index) as number;
     const size = codePoint > 0xffff ? 2 : 1;
-    if (isHidden(codePoint, text.codePointAt(index + size))) {
+    if (isHidden(codePoint, text.codePointAt(index + size), previous)) {
       kept += text.slice(runStart, index);
       runStart = index + size;
       removed += 1;
+    } else {
+      previous = codePoint;
     }
     index += size;
   }
@@ -172,6 +198,33 @@ export function readableView(text: string): ReadableView {
  */
 export function hiddenCharactersNote(removed: number): string {
   return ` [ecclium: ${String(removed)} hidden characters removed]`;
+}
+
+const notePrefix = ' [ecclium: ';
+const noteSuffix = ' hidden characters removed]';
+
+/**
+ * The text without the {@link hiddenCharactersNote} at its end, if it
+ * ends with one, so that a title that lost hidden characters compares
+ * with the same title in a link (ADR 0024). A note elsewhere stays.
+ *
+ * @param text - A text the cleaning may have ended with its note.
+ * @returns The text without that note.
+ * @example
+ * ```ts
+ * withoutHiddenCharactersNote('Protokoll [ecclium: 1 hidden characters removed]');
+ * // 'Protokoll'
+ * ```
+ */
+export function withoutHiddenCharactersNote(text: string): string {
+  if (!text.endsWith(noteSuffix)) return text;
+  const start = text.lastIndexOf(notePrefix);
+  if (start === -1) return text;
+  const count = text.slice(start + notePrefix.length, -noteSuffix.length);
+  // The count as hiddenCharactersNote writes it: digits, no leading zero.
+  let digits = count.length > 0 && count[0] !== '0';
+  for (const sign of count) digits &&= sign >= '0' && sign <= '9';
+  return digits ? text.slice(0, start) : text;
 }
 
 /**

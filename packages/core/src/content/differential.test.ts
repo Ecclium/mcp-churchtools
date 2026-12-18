@@ -21,6 +21,15 @@ const run = { seed, numRuns: 400 };
 const parser = new MarkdownIt('default', { html: true, linkify: true });
 // Links also for a domain without a scheme or www., as some renderers do.
 parser.linkify.set({ fuzzyLink: true, fuzzyEmail: true });
+// The widest setting of linkify-it as well: a part for a user before the
+// host, as in http://%@192.0.2.10/, and a bare IPv4 address.
+const wideParser = new MarkdownIt('default', { html: true, linkify: true });
+wideParser.linkify.set({
+  fuzzyLink: true,
+  fuzzyEmail: true,
+  fuzzyIP: true,
+  urlAuth: true,
+});
 
 // The tokens of markdown-it a text of the allowed part may give.
 const allowed = new Set([
@@ -62,7 +71,7 @@ interface SecondReading {
 }
 
 // Every token type, the target of every link and the text a reader sees.
-const secondReading = (markdown: string): SecondReading => {
+const secondReading = (markdown: string, reader = parser): SecondReading => {
   const types: string[] = [];
   const links: string[] = [];
   let text = '';
@@ -80,7 +89,7 @@ const secondReading = (markdown: string): SecondReading => {
       visit(token.children ?? []);
     }
   };
-  visit(parser.parse(markdown, {}));
+  visit(reader.parse(markdown, {}));
   return { types, links, text };
 };
 
@@ -112,21 +121,23 @@ const expectAllowed = (
   written: string,
   mailto: ReadonlySet<string> = new Set(),
 ): void => {
-  const second = secondReading(written);
-  const outside = second.types.filter(
-    (type) =>
-      !allowed.has(type) && type !== 'link_open' && type !== 'link_close',
-  );
-  expect(outside).toEqual([]);
-  for (const href of second.links) {
-    // Only an e-mail address the policy lists, which a renderer may link.
-    expect(href.startsWith('mailto:')).toBe(true);
-    expect(mailto.has(href.slice('mailto:'.length).toLowerCase())).toBe(true);
-  }
   const read = readMarkdown(written);
   expect(read.ok).toBe(true);
   if (!read.ok) return;
-  expect(squeeze(second.text)).toBe(squeeze(readable(read.blocks)));
+  for (const reader of [parser, wideParser]) {
+    const second = secondReading(written, reader);
+    const outside = second.types.filter(
+      (type) =>
+        !allowed.has(type) && type !== 'link_open' && type !== 'link_close',
+    );
+    expect(outside).toEqual([]);
+    for (const href of second.links) {
+      // Only an e-mail address the policy lists, which a renderer may link.
+      expect(href.startsWith('mailto:')).toBe(true);
+      expect(mailto.has(href.slice('mailto:'.length).toLowerCase())).toBe(true);
+    }
+    expect(squeeze(second.text)).toBe(squeeze(readable(read.blocks)));
+  }
 };
 
 const options = { contacts: new Set<string>() };
@@ -143,6 +154,15 @@ describe('the differential test with markdown-it', () => {
       ['`x`', 'code_inline'],
     ] as const) {
       expect(secondReading(markdown).types).toContain(type);
+      expect(checkMarkdown(markdown, options).ok).toBe(false);
+    }
+    // The wide setting links what the default one leaves as text.
+    for (const markdown of [
+      'Neu unter http://%@192.0.2.10:8080/neu',
+      'Server 192.0.2.10',
+    ]) {
+      expect(secondReading(markdown).types).not.toContain('link_open');
+      expect(secondReading(markdown, wideParser).types).toContain('link_open');
       expect(checkMarkdown(markdown, options).ok).toBe(false);
     }
   });
@@ -169,6 +189,11 @@ describe('the differential test with markdown-it', () => {
       ...Array.from('aZäß09 '),
       ...Array.from('!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~'),
       '\n',
+      // Signs the view of the checks drops or reads as a space, which a
+      // renderer takes into a host name.
+      '\u2800',
+      '\u20e3',
+      '\ufe0f',
     ];
     const raw = fc.string({ unit: fc.constantFrom(...signs), maxLength: 80 });
     const word = fc.stringMatching(/^[a-zA-Zäö]{1,8}$/u);
@@ -178,6 +203,12 @@ describe('the differential test with markdown-it', () => {
       word.map((value) => `**${value}**`),
       word.map((value) => `_${value}_`),
       fc.constantFrom('- ', '1. ', '# ', '| a |\n|---|\n| b |', '\n\n', '\n'),
+      // Pieces of addresses, so that a user part, a scheme and a bare IPv4
+      // address meet the words around them.
+      fc.constantFrom('http://', '//', '@', '%@', 'www.', '.example', ':8080'),
+      fc
+        .array(fc.nat({ max: 300 }), { minLength: 2, maxLength: 5 })
+        .map((parts) => parts.join('.')),
     );
     const markdown = fc
       .array(piece, { minLength: 1, maxLength: 8 })

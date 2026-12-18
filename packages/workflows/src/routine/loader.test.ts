@@ -386,6 +386,62 @@ describe('loadRoutines with a folder it refuses', () => {
         },
       ],
       [
+        'a prompt with a sign of zero width',
+        {
+          '/r/prompts/dienstplan-report.md': {
+            kind: 'file',
+            text: 'Fasse\u200bzusammen',
+          },
+        },
+        {
+          code: 'routine_prompt_characters',
+          routine: 'dienstplan-report',
+          field: 'generate.prompt',
+        },
+      ],
+      [
+        'a prompt with a run of variation selectors',
+        {
+          '/r/prompts/dienstplan-report.md': {
+            kind: 'file',
+            text: 'Fasse zusammen.\ufe0f\ufe0f',
+          },
+        },
+        {
+          code: 'routine_prompt_characters',
+          routine: 'dienstplan-report',
+          field: 'generate.prompt',
+        },
+      ],
+      [
+        'a template with a tag character',
+        {
+          '/r/templates/dienstplan-report.md': {
+            kind: 'file',
+            text: `${reportTemplate}\u{e0041}`,
+          },
+        },
+        {
+          code: 'routine_template_characters',
+          routine: 'dienstplan-report',
+          field: 'template',
+        },
+      ],
+      [
+        'a template with a lone carriage return',
+        {
+          '/r/wiki-hygiene.md': {
+            kind: 'file',
+            text: `Bericht\r${hygieneTemplate}`,
+          },
+        },
+        {
+          code: 'routine_template_characters',
+          routine: 'wiki-hygiene',
+          field: 'template',
+        },
+      ],
+      [
         'a prompt that is too large',
         {
           '/r/prompts/dienstplan-report.md': {

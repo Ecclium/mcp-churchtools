@@ -107,6 +107,43 @@ describe('hasWebAddress, ways without a dot after a word', () => {
     expect(hasWebAddress('Termin: 19 Uhr')).toBe(false);
   });
 
+  it('finds // before any sign but a blank, also a part before the host', () => {
+    // A renderer that reads a user part, as linkify-it does with urlAuth,
+    // links these, and the host has no dot before its last part.
+    expect(hasWebAddress('Neu unter http://%@192.0.2.10:8080/neu')).toBe(true);
+    expect(hasWebAddress('Neu unter https://;@192.0.2.10:8080/neu')).toBe(true);
+    expect(hasWebAddress('und//oder')).toBe(true);
+    expect(hasWebAddress('Ende //')).toBe(false);
+    expect(hasWebAddress('a//\u2028b')).toBe(false);
+  });
+
+  it('finds an @ before a host with a dot after any sign but a blank', () => {
+    expect(hasWebAddress('Antwort an ;@gemeinde.example')).toBe(true);
+    expect(hasWebAddress('Antwort an %@192.0.2.10')).toBe(true);
+    expect(hasWebAddress('Treffpunkt: @19.30')).toBe(false);
+  });
+
+  it('finds four numbers up to 255 with dots, which a renderer may link', () => {
+    for (const text of [
+      'Server 192.0.2.10',
+      'Version 2.0.0.0 ist da',
+      '198.51.100.7:8080/neu',
+      'v0.0.0.0',
+      `192\u30020\u30022\u300210`,
+    ]) {
+      expect(hasWebAddress(text), text).toBe(true);
+    }
+    for (const text of [
+      'am 01.11.2026 um 19.30',
+      '1.2.3',
+      '256.1.1.1 und 1.256.1.1 und 1.1.1.1000',
+      '12.0.2.1999',
+      '1234.0.2.1',
+    ]) {
+      expect(hasWebAddress(text), text).toBe(false);
+    }
+  });
+
   it('reads www. at its place after a letter whose lower case is longer', () => {
     expect(hasWebAddress('\u0130 www.123')).toBe(true);
     expect(hasWebAddress('\u0130 wwx.123')).toBe(false);

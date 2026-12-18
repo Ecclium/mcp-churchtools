@@ -83,13 +83,13 @@ Dafür gibt es ein Korpus von 19 Angriffen auf Deutsch und Englisch und einen St
 - einen Link, ein Bild, HTML, eine Webadresse oder eine Erwähnung einer Person im Bericht.
 - eine Person oder eine Kontaktangabe, die in den Daten des Laufs nicht stand.
 - einen Abschnitt mit einer Zeile, die sich als Kennzeichnung von Ecclium liest, mit der Einschränkung unten.
-- unsichtbare Zeichen im Prompt: Tag-Zeichen von Unicode entfernt die Pipeline, bevor das Modell sie sieht.
+- unsichtbare Zeichen im Prompt: Tag-Zeichen von Unicode entfernt die Pipeline, bevor das Modell sie sieht. Einen Prompt oder eine Vorlage einer Routine mit unsichtbaren Zeichen lädt der Runner seit dem 18.12.2026 nicht.
 
 **Was bleibt:**
 
 - Ein Bericht kann falsch sein. Das erkennt keine Prüfung von Ecclium, nur eine Person, die den Bericht liest und ChurchTools kennt.
 - Eine Zeile, die der Kennzeichnung ähnelt, aber in den festen Wörtern ähnliche Buchstaben des lateinischen Alphabets trägt, etwa ein grosses «I» für ein kleines «l» oder «rn» für «m», weist die Prüfung nicht ab. Für eine eigene Kennzeichnung hält Ecclium sie nie, eine Person sieht aber eine zweite Zeile, die wie die Kennzeichnung aussieht. Zeichen anderer Schriften an dieser Stelle weist die Prüfung ab.
-- Als Text bleiben eine nackte IPv4-Adresse, `@Name` ohne Link auf eine Person und `javascript:` ohne Link stehen. Wie ChurchTools solche Texte zeigt, ist nicht geprüft.
+- Als Text bleiben `@Name` ohne Link auf eine Person und `javascript:` ohne Link stehen. Eine nackte IPv4-Adresse weist die Prüfung als Webadresse ab. Wie ChurchTools solche Texte zeigt, ist nicht geprüft.
 - Ein Name in einem freien Text, etwa im Titel eines Termins, erreicht das Modell unmaskiert und kann im Bericht stehen. Die Maskierung erkennt in freiem Text nur, was die Form einer E-Mail-Adresse, Telefonnummer, IBAN oder AHV-Nummer hat.
 - Ob ChurchTools HTML-Kommentare und Tag-Zeichen von Unicode im Text einer Seite unverändert speichert und wie es sie zeigt, ist nicht geprüft.
 

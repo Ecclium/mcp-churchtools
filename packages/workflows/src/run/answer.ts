@@ -30,6 +30,13 @@ import type { RunAnswer } from './output-spec.js';
 /** The text for a person the data name without a name. */
 export const unnamedPerson = '(ohne Namen)';
 
+/**
+ * The text for a person whose name the content policy refuses, such as
+ * one with a dot that reads as a web address. A person may edit a name in
+ * ChurchTools, so it is no fault of the model and does not stop the run.
+ */
+export const hiddenName = '(Name nicht darstellbar)';
+
 /** The values of each block, as plain text for the template. */
 export type FilledBlocks = Readonly<
   Record<string, readonly Readonly<Record<string, string>>[]>
@@ -41,6 +48,8 @@ export type AnswerCheck =
       readonly ok: true;
       readonly blocks: FilledBlocks;
       readonly entries: number;
+      /** How many names the report shows as {@link hiddenName}. */
+      readonly hiddenNames: number;
     }
   | {
       readonly ok: false;
@@ -79,6 +88,7 @@ export function checkAnswer(
   let failed = 0;
   let unknownPerson = false;
   let entries = 0;
+  let hiddenNames = 0;
   for (const [blockName, block] of Object.entries(blocks)) {
     const list: Readonly<Record<string, string>>[] = [];
     for (const item of answer[blockName] ?? []) {
@@ -126,13 +136,15 @@ export function checkAnswer(
             // A name comes from ChurchTools, where a person may edit it, so
             // it passes the same check as a text of the model: one line in
             // the normal form, no sign of Markdown, no mask and no note of
-            // the core, before the template sets it as plain text.
+            // the core, before the template sets it as plain text. One it
+            // refuses becomes a fixed text, so that a name with a dot does
+            // not end every run that names the person.
             const checked = checkRunText(name, contacts);
             if (checked.ok) {
               values[fieldName] = checked.text;
             } else {
-              failed += 1;
-              for (const kind of checked.violations) violations.add(kind);
+              values[fieldName] = hiddenName;
+              hiddenNames += 1;
             }
           }
         }
@@ -152,5 +164,10 @@ export function checkAnswer(
       ),
     });
   }
-  return Object.freeze({ ok: true, blocks: Object.freeze(filled), entries });
+  return Object.freeze({
+    ok: true,
+    blocks: Object.freeze(filled),
+    entries,
+    hiddenNames,
+  });
 }

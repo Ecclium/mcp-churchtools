@@ -212,6 +212,8 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'Der Aufruf des Modells eines Laufs scheiterte. `code` nennt den Fehler, `validation` eine Antwort, die nicht zum Schema passt, `durationMs` die Dauer.',
     run_answer_refused:
       'Die Antwort des Modells eines Laufs nannte eine Person, die nicht in seinen Daten stand, oder ein Text oder ein Name verletzte die ContentPolicy. `count` nennt die Zahl der Felder. Der Lauf schreibt nichts.',
+    run_names_hidden:
+      'Die ContentPolicy wies Namen von Personen ab, die ein Lauf aus ChurchTools las, etwa einen Namen mit einem Punkt, der wie eine Webadresse aussieht. Der Bericht zeigt dafür «(Name nicht darstellbar)». `count` nennt die Zahl dieser Namen. Der Lauf geht weiter.',
     run_section_refused:
       'Der gerenderte Abschnitt eines Laufs verletzte die ContentPolicy, auch wenn jedes Feld für sich sie bestand, etwa durch den Text der Vorlage. Der Lauf schreibt nichts.',
     run_rendered:

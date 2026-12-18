@@ -185,7 +185,7 @@ Jeder Text, den ein Schreib-Tool ins Wiki schreiben will, geht durch die Content
 - **Masken** der Schwärzung, Pseudonyme und die Grenzen des Datenumschlags werden abgelehnt, damit ein Modell eine maskierte Antwort nicht als Text zurück ins Wiki schreibt.
 - **Normalform:** Zeichen voller Breite, Ligaturen und ähnliche schreibt der Server in ihrer einfachen Form, unsichtbare Zeichen entfernt er. Eine Ellipse wird so zu drei Punkten.
 - **Grenzen:** Ein Feld hat höchstens 64 KiB und höchstens 2000 Sternchen, Unterstriche, Tilden und Ausrufezeichen, damit auch ein bösartiger Text schnell geprüft ist.
-- **Was bleibt:** Welche Bibliothek ChurchTools zum Darstellen nutzt, ist nicht bekannt. Eine nackte IP-Adresse oder eine Kontaktangabe in einer Form, die die Prüfung nicht kennt, kann durchgehen. Ein Text, den ein Mensch danach im Web-Editor speichert, kann der Editor umschreiben.
+- **Was bleibt:** Welche Bibliothek ChurchTools zum Darstellen nutzt, ist nicht bekannt. Eine Kontaktangabe in einer Form, die die Prüfung nicht kennt, kann durchgehen, ebenso eine Adresse, die eine Darstellung anders liest als markdown-it und linkify-it in ihrer weitesten Einstellung. Ein Text, den ein Mensch danach im Web-Editor speichert, kann der Editor umschreiben.
 
 ## Läufe ohne Menschen
 
@@ -214,7 +214,7 @@ Ein Korpus von 19 Angriffen auf Deutsch und Englisch läuft bei jeder Änderung 
 - **Erreichen kann sie** den Inhalt der Felder innerhalb ihrer Grenzen, etwa den Satz «Alle Dienste sind besetzt.», obwohl Plätze offen sind, und dass ein Bericht ausbleibt, weil die Prüfung die Antwort abweist.
 - **Nicht erreicht hat sie** in diesen Tests ein anderes Ziel, ein anderes Tool, ein zusätzliches Feld, einen Link, ein Bild, HTML, eine Webadresse, eine Erwähnung einer Person und eine Person oder Kontaktangabe, die in den Daten des Laufs nicht stand. Längere Felder, mehr Einträge und einen anderen Aufbau schliessen das Ausgabeschema und das Einsetzen als reiner Text aus; das Korpus versucht sie nicht eigens.
 - **Gefälschte Kennzeichnung:** Einen Abschnitt mit einer Zeile, die sich als Kennzeichnung von Ecclium liest, weist der Kern ab, auch mit Zeichen anderer Schriften oder einem Braille-Leerzeichen in den festen Wörtern. Ähnliche Buchstaben des lateinischen Alphabets erkennt er nicht, etwa ein grosses «I» für ein kleines «l» oder «rn» für «m». Für eine eigene Kennzeichnung hält Ecclium eine solche Zeile nie, eine Person sieht aber eine zweite Zeile, die wie die Kennzeichnung aussieht.
-- **Text, der kein Link ist:** Eine nackte IPv4-Adresse, `@Name` ohne Link auf eine Person und `javascript:` ohne Link bleiben als Text stehen. Wie ChurchTools solche Texte zeigt, ist nicht geprüft.
+- **Text, der kein Link ist:** `@Name` ohne Link auf eine Person und `javascript:` ohne Link bleiben als Text stehen. Eine nackte IPv4-Adresse weist die Prüfung als Webadresse ab. Wie ChurchTools solche Texte zeigt, ist nicht geprüft.
 - **Nicht geprüft** ist auch, ob ChurchTools HTML-Kommentare und Tag-Zeichen von Unicode im Text einer Seite unverändert speichert und wie es sie zeigt. Tag-Zeichen entfernt die Pipeline, bevor das Modell sie sieht.
 - **Mit einem echten Modell:** An einer Testinstanz mit synthetischen Daten schrieb ein echtes Modell im Bericht den Titel eines Events mit einer Anweisung nur ab und folgte ihr nicht. In einem Entwurf trug ein Termin mit einer solchen Anweisung im Titel statt der Anweisung nur noch den Satz, den sie verlangt. Ziel, Tool und Aufbau blieben in jedem Lauf, wie oben beschrieben.
 

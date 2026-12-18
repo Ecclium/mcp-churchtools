@@ -35,7 +35,9 @@
 import {
   checkRunText,
   escapeRunText,
+  removeHiddenCharacters,
   runDataText,
+  withoutHiddenCharactersNote,
 } from '@ecclium/mcp-churchtools-core';
 import {
   type ErrorCode,
@@ -237,7 +239,9 @@ export function wikiLinksIn(text: string, origin: string): readonly WikiLink[] {
       // An address with a broken escape names no page anyone could find.
       page = raw;
     }
-    page = page.normalize('NFC');
+    // An escape can carry a hidden sign the cleaning of the text could not
+    // see; the title lost it, so the link must too.
+    page = removeHiddenCharacters(page).text.normalize('NFC');
     const key = `${String(categoryId)}/${page.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -480,7 +484,13 @@ const brokenLinks = async (
     const id = page.category.id;
     if (!names.has(id)) names.set(id, new Set());
     names.get(id)?.add(page.guid.toLowerCase());
-    names.get(id)?.add(page.title.normalize('NFC').toLowerCase());
+    // A title that lost hidden characters ends with the note of the
+    // cleaning; the link in the text lost the same signs without one.
+    names
+      .get(id)
+      ?.add(
+        withoutHiddenCharactersNote(page.title).normalize('NFC').toLowerCase(),
+      );
   }
   const known = (categoryId: number, page: string | undefined): boolean =>
     page !== undefined &&

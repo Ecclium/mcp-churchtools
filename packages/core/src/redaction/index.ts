@@ -55,4 +55,5 @@ export {
   type ReadableView,
   readableView,
   removeHiddenCharacters,
+  withoutHiddenCharactersNote,
 } from './unicode.js';
