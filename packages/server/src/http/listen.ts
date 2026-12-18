@@ -16,8 +16,15 @@
  *   one more piece the stream ends with an error, also for a reader
  *   without a limit of its own.
  * - A body the application did not read to its end is read away after the
- *   answer, at most 1 MiB more, else the connection ends. Closing at once
- *   could lose the answer to a reset while the client still sends.
+ *   answer, at most 1 MiB more and for at most `drainMs`, else the
+ *   connection ends. Closing at once could lose the answer to a reset
+ *   while the client still sends.
+ * - At most `maxConnections` connections are open at once, a connection
+ *   serves at most `maxRequestsPerSocket` requests, and at most
+ *   `maxRunning` requests to the path of MCP run at once; one more gets 503
+ *   with `Retry-After`. The probes of health and readiness and the port
+ *   for the metrics stay outside that count, so that a busy server still
+ *   answers them.
  * - When the client goes away, the signal of the request aborts, and a
  *   call ends as `network`.
  *
@@ -35,6 +42,7 @@ import {
   type HttpApp,
   type HttpAppOptions,
   type HttpConnection,
+  mcpPath,
 } from './app.js';
 import { maxHttpBodyBytes } from './body.js';
 import type { AllowedHost } from './hosts.js';
@@ -59,6 +67,17 @@ export interface HttpLimits {
   readonly checkEveryMs: number;
   /** How long close waits for requests that still run. */
   readonly closeMs: number;
+  /**
+   * How long the bridge reads away the rest of a body the application did
+   * not read, such as after a refused sign-in.
+   */
+  readonly drainMs: number;
+  /** The most connections open at once on one port. */
+  readonly maxConnections: number;
+  /** The most requests one connection serves. */
+  readonly maxRequestsPerSocket: number;
+  /** The most requests to the path of MCP that run at once. */
+  readonly maxRunning: number;
 }
 
 /** The limits of the bridge (ADR 0073). */
@@ -68,6 +87,10 @@ export const httpLimits: HttpLimits = Object.freeze({
   keepAliveMs: 5_000,
   checkEveryMs: 1_000,
   closeMs: 10_000,
+  drainMs: 10_000,
+  maxConnections: 128,
+  maxRequestsPerSocket: 100,
+  maxRunning: 16,
 });
 
 /** What the server over HTTP is built and bound with. */
@@ -231,6 +254,7 @@ const malformedSentence =
   'This server takes only requests to a path, with headers it can read.';
 const internalSentence =
   'The server failed. The log of the operator says more.';
+const busySentence = 'The server is busy. Try again in a moment.';
 
 const isLimit = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value > 0;
@@ -242,7 +266,7 @@ const limitsOf = (given: Partial<HttpLimits> | undefined): HttpLimits => {
     limits.headersMs > limits.requestMs
   ) {
     throw new TypeError(
-      'The limits of the server over HTTP are whole positive milliseconds.',
+      'The limits of the server over HTTP are whole positive numbers.',
     );
   }
   return Object.freeze(limits);
@@ -477,6 +501,11 @@ async function openBridge(settings: BridgeSettings): Promise<Bridge> {
     requireHostHeader: true,
     insecureHTTPParser: false,
   });
+  server.maxConnections = limits.maxConnections;
+  server.maxRequestsPerSocket = limits.maxRequestsPerSocket;
+  // The requests to the path of MCP that run now; each holds the pipeline
+  // and can bind a core for a while.
+  let running = 0;
 
   // The connections on which an answer is being written. An error of the
   // client there must not write a second status line into the answer.
@@ -503,6 +532,24 @@ async function openBridge(settings: BridgeSettings): Promise<Bridge> {
     const head = incoming.method === 'HEAD';
 
     const answer = async (): Promise<Answer> => {
+      const counted =
+        settings.target === 'mcp' && incoming.url?.split('?', 1)[0] === mcpPath;
+      if (!counted) return answerOfApp();
+      if (running >= limits.maxRunning) {
+        count(503);
+        const busy = refusalOf(503, busySentence);
+        busy.headers.set('retry-after', '1');
+        return answerOf(busy, head);
+      }
+      running += 1;
+      try {
+        return await answerOfApp();
+      } finally {
+        running -= 1;
+      }
+    };
+
+    const answerOfApp = async (): Promise<Answer> => {
       const request = requestOf(
         incoming,
         bodyStreamOf(pull, maxHttpBodyBytes),
@@ -540,6 +587,9 @@ async function openBridge(settings: BridgeSettings): Promise<Bridge> {
     // connection.
     const drain = async (): Promise<void> => {
       let left = maxHttpBodyBytes;
+      const timer = setTimeout(() => {
+        socket.destroy();
+      }, limits.drainMs);
       try {
         for (
           let chunk = await pull();
@@ -554,6 +604,8 @@ async function openBridge(settings: BridgeSettings): Promise<Bridge> {
         }
       } catch {
         // The client went away.
+      } finally {
+        clearTimeout(timer);
       }
     };
 
@@ -694,7 +746,7 @@ const checkBinding = (
  *   address than loopback without a list of hosts, a port outside 0 to
  *   65535, or when the system refuses to listen; `target` names the port.
  * @throws {TypeError} For options the application refuses or limits that
- *   are no whole positive milliseconds.
+ *   are no whole positive numbers.
  * @example
  * ```ts
  * const server = await listenHttp({ ...appOptions, port: 8787 });

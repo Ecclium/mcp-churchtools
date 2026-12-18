@@ -292,6 +292,10 @@ describe('the binding', () => {
       keepAliveMs: 5_000,
       checkEveryMs: 1_000,
       closeMs: 10_000,
+      drainMs: 10_000,
+      maxConnections: 128,
+      maxRequestsPerSocket: 100,
+      maxRunning: 16,
     });
     expect(maxHttpHeaderBytes).toBe(16_384);
   });

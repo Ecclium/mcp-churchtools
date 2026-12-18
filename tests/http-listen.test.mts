@@ -176,52 +176,59 @@ const consoleCalls = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
   (level) => vi.spyOn(console, level),
 );
 
-beforeAll(async () => {
-  server = await listenHttp({
-    catalog: createToolCatalog({
-      core: examplePlugin,
-      plugins: [],
-      readOnly: true,
-      toolsets: new Set(['wiki'] as const),
-    }),
-    pipeline,
-    authenticate: (request) => {
-      const header = request.headers.get('authorization');
-      return Promise.resolve(
-        header === `Bearer ${token}`
-          ? { ok: true, identity }
-          : { ok: false, reason: header === null ? 'missing' : 'unknown' },
-      );
-    },
-    resolver,
-    mode: 'interactive',
-    redaction: 'standard',
+// The options of a server; the limits of time are short, so that the
+// timeouts of Node.js fire within the test.
+const optionsOf = (
+  limits: Parameters<typeof listenHttp>[0]['limits'] = {},
+): Parameters<typeof listenHttp>[0] => ({
+  catalog: createToolCatalog({
+    core: examplePlugin,
+    plugins: [],
     readOnly: true,
+    toolsets: new Set(['wiki'] as const),
+  }),
+  pipeline,
+  authenticate: (request) => {
+    const header = request.headers.get('authorization');
+    return Promise.resolve(
+      header === `Bearer ${token}`
+        ? { ok: true, identity }
+        : { ok: false, reason: header === null ? 'missing' : 'unknown' },
+    );
+  },
+  resolver,
+  mode: 'interactive',
+  redaction: 'standard',
+  readOnly: true,
+  logger,
+  version: '0.0.0',
+  rateLimits: recordingLimits,
+  // The lines of failed sign-ins have tests of their own in the place
+  // and at the command line (ADR 0074).
+  recordSignInRefusal: () => undefined,
+  // A probe that says ready, so that /readyz answers over the socket; the
+  // cache has tests of its own (ADR 0073).
+  readiness: createHttpReadiness({
+    probe: () => Promise.resolve(true),
+    clock: { now: () => 0 },
     logger,
-    version: '0.0.0',
-    rateLimits: recordingLimits,
-    // The lines of failed sign-ins have tests of their own in the place
-    // and at the command line (ADR 0074).
-    recordSignInRefusal: () => undefined,
-    // A probe that says ready, so that /readyz answers over the socket; the
-    // cache has tests of its own (ADR 0073).
-    readiness: createHttpReadiness({
-      probe: () => Promise.resolve(true),
-      clock: { now: () => 0 },
-      logger,
-    }),
-    // The counters of the process, read through the port for the metrics.
-    metrics,
-    metricsPort: 0,
-    port: 0,
-    limits: {
-      headersMs: 300,
-      requestMs: 2_000,
-      keepAliveMs: 2_000,
-      checkEveryMs: 50,
-      closeMs: 500,
-    },
-  });
+  }),
+  // The counters of the process, read through the port for the metrics.
+  metrics,
+  metricsPort: 0,
+  port: 0,
+  limits: {
+    headersMs: 300,
+    requestMs: 2_000,
+    keepAliveMs: 2_000,
+    checkEveryMs: 50,
+    closeMs: 500,
+    ...limits,
+  },
+});
+
+beforeAll(async () => {
+  server = await listenHttp(optionsOf());
   stderr.mockClear();
   for (const spy of consoleCalls) spy.mockClear();
 });
@@ -1019,5 +1026,102 @@ describe('ecclium serve-http on a real socket', () => {
       );
       rmSync(base, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the limits of the bridge', () => {
+  // A server of its own with tighter limits, so that the other tests keep
+  // theirs; the client names its port in Host.
+  const withServer = async (
+    limits: Parameters<typeof listenHttp>[0]['limits'],
+    test: (own: HttpListener, hostOf: string) => Promise<void>,
+  ): Promise<void> => {
+    const own = await listenHttp(optionsOf(limits));
+    try {
+      await test(own, `127.0.0.1:${String(own.port)}`);
+    } finally {
+      await own.close();
+    }
+  };
+
+  it('answers 503 with Retry-After past the requests that run at once, and still answers /healthz', async () => {
+    await withServer({ maxRunning: 1 }, async (own, hostOf) => {
+      const started = new Promise<void>((resolve) => {
+        held.started = resolve;
+      });
+      const aborted = new Promise<void>((resolve) => {
+        held.aborted = resolve;
+      });
+      held.next = true;
+      const running = await open(own.port);
+      running.write(
+        post(
+          'tools/call',
+          { name: 'ct_example_echo', arguments: {} },
+          { Host: hostOf },
+        ),
+      );
+      await started;
+
+      const busy = await open(own.port);
+      busy.write(post('tools/list', {}, { Host: hostOf }));
+      const refused = await busy.answer();
+      busy.end();
+      expect(refused?.status).toBe(503);
+      expect(refused?.headers).toContainEqual(['retry-after', '1']);
+
+      const probe = await open(own.port);
+      probe.write(`GET /healthz HTTP/1.1\r\nHost: ${hostOf}\r\n\r\n`);
+      expect((await probe.answer())?.status).toBe(200);
+      probe.end();
+
+      running.end();
+      await aborted;
+      const after = await open(own.port);
+      after.write(post('tools/list', {}, { Host: hostOf }));
+      expect((await after.answer())?.status).toBe(200);
+      after.end();
+    });
+  });
+
+  it('closes a connection after its most requests', async () => {
+    await withServer({ maxRequestsPerSocket: 2 }, async (own, hostOf) => {
+      const client = await open(own.port);
+      client.write(`GET /healthz HTTP/1.1\r\nHost: ${hostOf}\r\n\r\n`);
+      const first = await client.answer();
+      client.write(`GET /healthz HTTP/1.1\r\nHost: ${hostOf}\r\n\r\n`);
+      const second = await client.answer();
+      expect(first?.status).toBe(200);
+      expect(second?.status).toBe(200);
+      expect(second?.headers).toContainEqual(['connection', 'close']);
+      await client.closed();
+    });
+  });
+
+  it('takes no connection past its most connections', async () => {
+    await withServer({ maxConnections: 1 }, async (own, hostOf) => {
+      const first = await open(own.port);
+      first.write(`GET /healthz HTTP/1.1\r\nHost: ${hostOf}\r\n\r\n`);
+      expect((await first.answer())?.status).toBe(200);
+      const second = await open(own.port);
+      second.write(`GET /healthz HTTP/1.1\r\nHost: ${hostOf}\r\n\r\n`);
+      expect(await second.answer()).toBeUndefined();
+      first.end();
+    });
+  });
+
+  it('reads the rest of a body after a refused sign-in only for a while', async () => {
+    await withServer({ drainMs: 200 }, async (own, hostOf) => {
+      const client = await open(own.port);
+      client.write(
+        `POST /mcp HTTP/1.1\r\nHost: ${hostOf}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"jsonrpc"`,
+      );
+      const refused = await client.answer();
+      const since = Date.now();
+      await client.closed();
+      expect(refused?.status).toBe(401);
+      // Well before the 2 s of requestMs.
+      expect(Date.now() - since).toBeLessThan(1_500);
+    });
   });
 });
