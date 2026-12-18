@@ -6,8 +6,9 @@
  * Where it stands in a run: in the step of the model. The engine builds
  * the prompt in a fixed order, this text first, then the prompt file of
  * the routine, then the data in their blocks. The text comes from the
- * core, never from a file of the operator or a routine, so that no
- * imported routine can say that data may be instructions.
+ * core, never from a file of the operator or a routine, so that its
+ * rules on data stand first in every run. A prompt file can still say
+ * otherwise; the checks after the model hold without its help.
  *
  * @packageDocumentation
  */

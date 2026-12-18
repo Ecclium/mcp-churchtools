@@ -34,6 +34,7 @@ import {
   listConfigDirectory,
   readConfigTextFile,
   readConfigYaml,
+  removeHiddenCharacters,
 } from '@ecclium/mcp-churchtools-core';
 import { join } from 'node:path';
 
@@ -65,6 +66,7 @@ export const routineLoadCodes = Object.freeze([
   'routine_prompt',
   'routine_prompt_characters',
   'routine_template',
+  'routine_template_characters',
 ] as const);
 
 /** Why the routines of a folder are refused. */
@@ -103,8 +105,13 @@ export type RoutineFileSystem = ConfigFileSystem & ConfigDirectorySystem;
 
 // The ID of a routine, as its schema takes it.
 const idPattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
-// A control character other than tab, line feed and carriage return.
-const promptControl = /[^\P{Cc}\t\n\r]/u;
+// Whether a prompt or a template holds a sign the cleaning of the core
+// would remove (ADR 0024), such as a control other than tab, line feed and
+// the CR of a CR LF, a sign of zero width, a tag character or a run of
+// variation selectors. An
+// operator reads the file without them, a model would get them.
+const hasHiddenCharacters = (text: string): boolean =>
+  removeHiddenCharacters(text).removed > 0;
 
 const refuse = (problem: RoutineLoadProblem): RoutineLoadResult =>
   Object.freeze({ __proto__: null, ok: false, ...problem });
@@ -179,7 +186,7 @@ const loadOne = (
         field,
       };
     }
-    if (promptControl.test(text.text)) {
+    if (hasHiddenCharacters(text.text)) {
       return { code: 'routine_prompt_characters', routine: id, field };
     }
     prompt = text.text;
@@ -196,6 +203,13 @@ const loadOne = (
       code: 'routine_template',
       routine: id,
       reason: text.reason,
+      field: 'template',
+    };
+  }
+  if (hasHiddenCharacters(text.text)) {
+    return {
+      code: 'routine_template_characters',
+      routine: id,
       field: 'template',
     };
   }

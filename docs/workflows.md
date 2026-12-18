@@ -83,7 +83,7 @@ Dafür gibt es ein Korpus von 19 Angriffen auf Deutsch und Englisch und einen St
 - einen Link, ein Bild, HTML, eine Webadresse oder eine Erwähnung einer Person im Bericht.
 - eine Person oder eine Kontaktangabe, die in den Daten des Laufs nicht stand.
 - einen Abschnitt mit einer Zeile, die sich als Kennzeichnung von Ecclium liest, mit der Einschränkung unten.
-- unsichtbare Zeichen im Prompt: Tag-Zeichen von Unicode entfernt die Pipeline, bevor das Modell sie sieht.
+- unsichtbare Zeichen im Prompt: Tag-Zeichen von Unicode entfernt die Pipeline, bevor das Modell sie sieht. Einen Prompt oder eine Vorlage einer Routine mit unsichtbaren Zeichen lädt der Runner seit dem 18.12.2026 nicht.
 
 **Was bleibt:**
 
