@@ -96,6 +96,7 @@ export {
   type ConfigFileSystem,
   type ConfigTextFileReason,
   type ConfigTextFileResult,
+  checkConfigFolder,
   listConfigDirectory,
   maxConfigDirectoryEntries,
   readConfigTextFile,

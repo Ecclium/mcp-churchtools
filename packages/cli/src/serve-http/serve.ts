@@ -63,6 +63,7 @@ import {
   loadConfig,
   pruneBearerLastUses,
   readBearerTokensFile,
+  checkBearerTokensFolder,
   readinessAssignment,
   type RefusalReason,
   refusalReasons,
@@ -409,11 +410,9 @@ export async function runServeHttp(
   // that a typo does not wait for the first client. While the server runs
   // it reads the file anew for every request (ADR 0074).
   if (httpTokensFile !== undefined) {
-    const tokens = readBearerTokensFile(
-      httpTokensFile,
-      undefined,
-      config.secretFileCheck,
-    );
+    const tokens =
+      checkBearerTokensFolder(httpTokensFile, config.secretFileCheck) ??
+      readBearerTokensFile(httpTokensFile, undefined, config.secretFileCheck);
     if (!tokens.ok) {
       output.stderr(tokensFileText(tokens.code, tokens.field, tokens.line));
       return exitCodes.invalidConfig;
