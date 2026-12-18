@@ -52,6 +52,18 @@ describe('compareSettings', () => {
     ]);
   });
 
+  it.each([
+    ['dangerouslyAllowAllBuilds', true],
+    ['patchedDependencies', { 'name@1.2.3': 'patches/name.patch' }],
+    ['packageExtensions', { name: { dependencies: { other: '1' } } }],
+    ['configDependencies', { config: '1.0.0' }],
+    ['pnpmfile', 'hooks.cjs'],
+  ])('reports %s, which changes what an install runs', (key, value) => {
+    expect(compareSettings({ ...expectedSettings, [key]: value })).toEqual([
+      `Einstellung ${key} ist ${JSON.stringify(value)} und darf nicht gesetzt sein`,
+    ]);
+  });
+
   it('allows exceptions from the release age only for exact versions', () => {
     const exact = {
       minimumReleaseAgeExclude: ['@scope/fix@1.2.3', 'fix@2.0.1'],
@@ -88,9 +100,35 @@ describe('unknownWorkspaceKeys', () => {
       '  matcher@10: 11.0.3',
     ].join('\n');
     expect(unknownWorkspaceKeys(yaml)).toEqual([
-      'minimumReleseAge',
-      'override',
+      'Unbekannte Einstellung in pnpm-workspace.yaml: minimumReleseAge',
+      'Unbekannte Einstellung in pnpm-workspace.yaml: override',
     ]);
+  });
+
+  // YAML has more ways to write a key than a name at the start of a line,
+  // and pnpm reads all of them.
+  it.each([
+    ['single quotes', "'dangerouslyAllowAllBuilds': true"],
+    ['double quotes', '"dangerouslyAllowAllBuilds": true'],
+    ['an explicit key', '? dangerouslyAllowAllBuilds\n: true'],
+    [
+      'an indented mapping',
+      '  packages: []\n  dangerouslyAllowAllBuilds: true',
+    ],
+  ])('finds an unknown key written with %s', (_, yaml) => {
+    expect(unknownWorkspaceKeys(yaml)).toEqual([
+      'Unbekannte Einstellung in pnpm-workspace.yaml: dangerouslyAllowAllBuilds',
+    ]);
+  });
+
+  it.each([
+    ['a second document', 'packages: []\n---\ndangerouslyAllowAllBuilds: true'],
+    ['a duplicate key', 'trustLockfile: false\ntrustLockfile: true'],
+    ['a key that is not a name', '? [trustLockfile]\n: true'],
+    ['a list instead of a mapping', '- packages'],
+  ])('rejects a file with %s', (_, yaml) => {
+    expect(unknownWorkspaceKeys(yaml)).toHaveLength(1);
+    expect(unknownWorkspaceKeys(yaml)[0]).toMatch(/^pnpm-workspace\.yaml /);
   });
 
   it('finds nothing unknown and every protection in pnpm-workspace.yaml', () => {

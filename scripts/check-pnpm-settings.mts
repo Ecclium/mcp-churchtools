@@ -4,8 +4,9 @@
  * pnpm only warns about a setting it does not know and then ignores it. A
  * misspelt name in pnpm-workspace.yaml would therefore remove a protection
  * without anyone noticing. This script compares the effective values with
- * the expected ones and rejects every key in pnpm-workspace.yaml that it
- * does not know. An environment variable that overrides a value is caught
+ * the expected ones, rejects every key in pnpm-workspace.yaml that it
+ * does not know and requires the settings that change what an install runs
+ * to be unset. An environment variable that overrides a value is caught
  * as well, because the effective values come from pnpm itself. Every
  * exception from the minimum release age and every override needs a comment
  * with its date and reason directly above it, and an override may only name
@@ -17,6 +18,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
+
+import { isMap, isScalar, parseAllDocuments } from 'yaml';
 
 import { runPnpm } from './lib/pnpm.mts';
 
@@ -41,10 +44,20 @@ export const expectedSettings: Readonly<Record<string, unknown>> = {
  * Settings that must not be set at all, because every value weakens a
  * protection. trustPolicyIgnoreAfter lets a version skip the trust policy
  * once it is older than the given number of minutes, and no value of it
- * means «never».
+ * means «never». The others change what an install runs or installs:
+ * dangerouslyAllowAllBuilds runs the install scripts of every dependency,
+ * patchedDependencies and packageExtensions change the code or the
+ * dependencies of a package, configDependencies installs packages before
+ * the lockfile is read, and pnpmfile names a file with hooks. pnpm reports
+ * none of them while they are unset.
  */
 export const unsetSettings: ReadonlySet<string> = new Set([
   'trustPolicyIgnoreAfter',
+  'dangerouslyAllowAllBuilds',
+  'patchedDependencies',
+  'packageExtensions',
+  'configDependencies',
+  'pnpmfile',
 ]);
 
 /**
@@ -126,18 +139,44 @@ export function compareSettings(
 /**
  * Lists the top-level keys of pnpm-workspace.yaml that are not known.
  *
- * Reads keys that start at the beginning of a line, which is how the file is
- * written. Comments and nested entries are skipped.
+ * Reads the file with a YAML parser, because YAML has more ways to write a
+ * key than a name at the start of a line, such as a quoted key, an explicit
+ * key after `?` or an indented mapping, and pnpm reads them all. A file that
+ * is not one document with one mapping of names, or that names a key twice,
+ * is rejected as a whole.
  *
  * @param yaml - Content of pnpm-workspace.yaml.
- * @returns The unknown keys, in the order they appear.
+ * @returns One message per unknown key, in the order they appear, or one
+ *   message why the file cannot be checked.
  */
 export function unknownWorkspaceKeys(yaml: string): string[] {
-  const keys = yaml
-    .split('\n')
-    .map((line) => /^([A-Za-z][\w-]*)\s*:/.exec(line)?.[1])
-    .filter((key) => key !== undefined);
-  return keys.filter((key) => !knownWorkspaceKeys.has(key));
+  const documents = parseAllDocuments(yaml);
+  if (!Array.isArray(documents) || documents.length !== 1) {
+    return ['pnpm-workspace.yaml muss genau ein YAML-Dokument enthalten.'];
+  }
+  const [document] = documents;
+  const error = document?.errors[0];
+  if (error !== undefined) {
+    return [`pnpm-workspace.yaml ist kein gültiges YAML: ${error.message}`];
+  }
+  const contents = document?.contents;
+  if (!isMap(contents)) {
+    return ['pnpm-workspace.yaml muss eine Zuordnung von Einstellungen sein.'];
+  }
+  const problems: string[] = [];
+  for (const { key } of contents.items) {
+    if (!isScalar(key) || typeof key.value !== 'string') {
+      return [
+        `pnpm-workspace.yaml enthält einen Schlüssel, der kein Name ist: ${String(key)}`,
+      ];
+    }
+    if (!knownWorkspaceKeys.has(key.value)) {
+      problems.push(
+        `Unbekannte Einstellung in pnpm-workspace.yaml: ${key.value}`,
+      );
+    }
+  }
+  return problems;
 }
 
 // The comment directly above an exception starts with its date and gives the
@@ -442,9 +481,7 @@ function main(): number {
   );
   const actual = JSON.parse(output) as Record<string, unknown>;
   const problems = [
-    ...unknownWorkspaceKeys(yaml).map(
-      (key) => `Unbekannte Einstellung in pnpm-workspace.yaml: ${key}`,
-    ),
+    ...unknownWorkspaceKeys(yaml),
     ...undocumentedExceptions(yaml),
     ...unlistedExceptions(yaml, actual['minimumReleaseAgeExclude']),
     ...undocumentedOverrides(yaml),
