@@ -77,22 +77,29 @@ const conditions = [
 // Every expression the workflow may contain. None of them reads text that
 // the author of a pull request writes, such as its title, body or branch.
 const expressions = [
+  "!cancelled() && vars.SECURITY_REVIEW_MODEL != ''",
   'github.event.pull_request.head.sha',
   'github.event.pull_request.number',
   'github.repository',
   'github.token',
   'github.workflow',
   'needs.review.outputs.result',
+  'needs.review.result',
   'secrets.CLAUDE_CODE_OAUTH_TOKEN',
   'steps.review.outputs.structured_output',
   'vars.SECURITY_REVIEW_MODEL',
 ];
 
-// The script that writes the change for the model and checks the variable
-// that names the model before it goes into the options of the action.
+// The script that writes the change for the model. It checks the variable
+// that names the model before it goes into the options of the action, and
+// that the test merge holds the head the comment will name.
 const changeScript = [
   'if [[ ! "$MODEL" =~ ^[a-z0-9][a-z0-9.-]*$ ]]; then',
   "  echo 'SECURITY_REVIEW_MODEL is no plain name of a model.' >&2",
+  '  exit 1',
+  'fi',
+  'if [ "$(git rev-parse HEAD^2)" != "$HEAD_SHA" ]; then',
+  "  echo 'The test merge holds another head than the pull request names.' >&2",
   '  exit 1',
   'fi',
   'git diff HEAD^1 HEAD >security-review.diff',
@@ -208,9 +215,12 @@ export function securityReviewViolations(workflow: string): string[] {
     found.push('The checkout is not pinned or keeps the token.');
   }
   if (
-    keysAt(change, 10).join(',') !== 'MODEL' ||
+    keysAt(change, 10).join(',') !== 'MODEL,HEAD_SHA' ||
     !change.includes(
       '\n          MODEL: ${{ vars.SECURITY_REVIEW_MODEL }}\n',
+    ) ||
+    !change.includes(
+      '\n          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n',
     ) ||
     !change.endsWith(
       `        run: |\n${changeScript
@@ -284,7 +294,7 @@ export function securityReviewViolations(workflow: string): string[] {
     !/^ {4}runs-on: ubuntu-24\.04$/m.test(comment) ||
     !/^ {4}needs: review$/m.test(comment) ||
     !comment.includes(
-      "\n    if: needs.review.result == 'success' && needs.review.outputs.result != ''\n",
+      "\n    if: ${{ !cancelled() && vars.SECURITY_REVIEW_MODEL != '' }}\n",
     )
   ) {
     found.push('comment runs under other conditions or settings.');
@@ -456,8 +466,13 @@ describe('security-review.yml', () => {
       (text) => text.replace(/^ {4}needs: review\n/m, ''),
       (text) =>
         text.replace(
-          "if: needs.review.result == 'success' && needs.review.outputs.result != ''",
-          'if: always()',
+          "if: ${{ !cancelled() && vars.SECURITY_REVIEW_MODEL != '' }}",
+          'if: ${{ !cancelled() }}',
+        ),
+      (text) =>
+        text.replace(
+          `          if [ "$(git rev-parse HEAD^2)" != "$HEAD_SHA" ]; then\n            echo 'The test merge holds another head than the pull request names.' >&2\n            exit 1\n          fi\n`,
+          '',
         ),
       (text) =>
         text.replace(
@@ -496,8 +511,12 @@ describe('the step that writes the change', () => {
     runCommand('security-review.yml', 'Write the change to a file'),
   );
 
-  /** A repository with two commits, the second changing one file. */
-  const repository = (): string => {
+  /**
+   * A repository whose HEAD is a merge as GitHub builds it for a pull
+   * request: the first parent is the base, the second the head of the pull
+   * request, which changes one file. Returns its directory and that head.
+   */
+  const repository = (): { directory: string; head: string } => {
     const directory = freshDirectory();
     const git = (...args: string[]) => {
       const run = spawnSync(
@@ -522,33 +541,63 @@ describe('the step that writes the change', () => {
         },
       );
       expect(run.status, run.stderr).toBe(0);
+      return run.stdout.trim();
     };
     git('init', '-q', '-b', 'main');
     writeFileSync(join(directory, 'a.txt'), 'first\n');
     git('add', 'a.txt');
     git('commit', '-q', '--no-verify', '-m', 'first');
+    git('switch', '-q', '-c', 'change');
     writeFileSync(join(directory, 'a.txt'), 'second\n');
     git('commit', '-q', '--no-verify', '-am', 'second');
-    return directory;
+    const head = git('rev-parse', 'HEAD');
+    git('switch', '-q', 'main');
+    writeFileSync(join(directory, 'b.txt'), 'base\n');
+    git('add', 'b.txt');
+    git('commit', '-q', '--no-verify', '-m', 'base');
+    git('merge', '-q', '--no-ff', '--no-verify', '-m', 'merge', 'change');
+    return { directory, head };
   };
 
-  const write = (directory: string, model: string) =>
+  const write = (directory: string, model: string, head: string) =>
     spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', script], {
       cwd: directory,
       encoding: 'utf8',
-      env: { PATH: process.env['PATH'] ?? '', HOME: directory, MODEL: model },
+      env: {
+        PATH: process.env['PATH'] ?? '',
+        HOME: directory,
+        MODEL: model,
+        HEAD_SHA: head,
+      },
     });
 
   it('writes the diff between the two parents for a plain name of a model', () => {
-    const directory = repository();
-    const run = write(directory, 'model-1.5');
+    const { directory, head } = repository();
+    const run = write(directory, 'model-1.5', head);
     expect(run.stderr).toBe('');
     expect(run.status).toBe(0);
     const diff = readFileSync(join(directory, 'security-review.diff'), 'utf8');
     expect(diff).toContain('-first\n+second\n');
+    expect(diff).not.toContain('base');
+  });
+
+  it('stops when the test merge holds another head than the event names', () => {
+    const { directory } = repository();
+    const run = write(
+      directory,
+      'model-1.5',
+      '0123456789abcdef0123456789abcdef01234567',
+    );
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toContain(
+      'The test merge holds another head than the pull request names.',
+    );
+    expect(existsSync(join(directory, 'security-review.diff'))).toBe(false);
   });
 
   it('stops for a variable that is no plain name of a model', () => {
+    // The check stops before git runs, so one repository serves all names.
+    const { directory, head } = repository();
     for (const model of [
       '',
       'Model',
@@ -557,8 +606,7 @@ describe('the step that writes the change', () => {
       'model;x',
       'model\n--x',
     ]) {
-      const directory = repository();
-      const run = write(directory, model);
+      const run = write(directory, model, head);
       expect(run.status, model).not.toBe(0);
       expect(run.stderr, model).toContain(
         'SECURITY_REVIEW_MODEL is no plain name of a model.',
@@ -607,6 +655,7 @@ describe('the comment of the review', () => {
     result: string,
     comments: readonly object[] = [],
     fail = '',
+    outcome = 'success',
   ): Posted => {
     const directory = freshDirectory();
     const log = join(directory, 'calls');
@@ -626,6 +675,7 @@ describe('the comment of the review', () => {
           REPOSITORY: 'demo-org/demo-repo',
           PULL_REQUEST: '7',
           HEAD_SHA: '0123456789abcdef0123456789abcdef01234567',
+          REVIEW: outcome,
           RESULT: result,
           RUNNER_TEMP: directory,
           FAKE_LOG: log,
@@ -753,6 +803,10 @@ describe('the comment of the review', () => {
     expect(run.body).toContain('5 more findings are not shown.');
   });
 
+  // Without a result to post, an earlier comment must not keep standing for
+  // a commit the review has not read.
+  const incomplete = `${marker}\n\n### Security review (advisory)\n\nReview did not complete for commit 0123456789ab.\n`;
+
   it('posts nothing for a result that looks like it holds a key or a token', () => {
     for (const result of [
       review('sk-ant-api03-abcdef'),
@@ -765,13 +819,16 @@ describe('the comment of the review', () => {
       expect(run.stderr, result).toContain(
         'looks like it contains a key or a token',
       );
-      expect(run.calls, result).toEqual([]);
+      expect(run.calls, result).toHaveLength(1);
+      const replaced = post(result, [bot(42, `${marker}\nNo findings.`)]);
+      expect(replaced.status, result).not.toBe(0);
+      expect(replaced.calls[1], result).toMatch(/^api --method PATCH .*\/42 /);
+      expect(replaced.body, result).toBe(incomplete);
     }
   });
 
   it('posts nothing for a result in another form', () => {
     for (const result of [
-      '',
       'not json',
       '{"summary":"x"}',
       '{"findings":[]}',
@@ -780,8 +837,43 @@ describe('the comment of the review', () => {
       const run = post(result);
       expect(run.status, result).not.toBe(0);
       expect(run.stderr, result).toContain('no result in the expected form');
-      expect(run.calls, result).toEqual([]);
+      expect(run.calls, result).toHaveLength(1);
+      const replaced = post(result, [bot(42, `${marker}\nNo findings.`)]);
+      expect(replaced.calls[1], result).toMatch(/^api --method PATCH .*\/42 /);
+      expect(replaced.body, result).toBe(incomplete);
     }
+  });
+
+  it('replaces an earlier comment after a review that failed or gave nothing', () => {
+    for (const [outcome, result] of [
+      ['failure', ''],
+      ['success', ''],
+      ['failure', review('Leftover.')],
+    ] as const) {
+      const label = `${outcome} ${result}`;
+      const run = post(
+        result,
+        [bot(42, `${marker}\nNo findings.`)],
+        '',
+        outcome,
+      );
+      expect(run.status, label).not.toBe(0);
+      expect(run.stderr, label).toContain('The review did not complete.');
+      expect(run.calls[1], label).toMatch(/^api --method PATCH .*\/42 /);
+      expect(run.body, label).toBe(incomplete);
+      const alone = post(result, [], '', outcome);
+      expect(alone.calls, label).toHaveLength(1);
+    }
+  });
+
+  it('replaces an earlier comment after a skipped review without failing', () => {
+    const run = post('', [bot(42, `${marker}\nNo findings.`)], '', 'skipped');
+    expect(run.status).toBe(0);
+    expect(run.calls[1]).toMatch(/^api --method PATCH .*\/42 /);
+    expect(run.body).toBe(incomplete);
+    const alone = post('', [], '', 'skipped');
+    expect(alone.status).toBe(0);
+    expect(alone.calls).toHaveLength(1);
   });
 
   it('posts nothing when the earlier comment has no plain ID', () => {
