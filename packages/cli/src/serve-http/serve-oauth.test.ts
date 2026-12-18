@@ -454,6 +454,29 @@ const authLines = (session: ReturnType<typeof start>): readonly Json[] =>
   session.logLines().filter((line) => line['type'] === 'auth');
 
 describe('ecclium serve-http in the OAuth mode', () => {
+  it('reads the keys on the one other origin the operator allowed (ADR 0074)', async () => {
+    const issuer = createTestIssuer('ES256');
+    const service = serviceWith(issuer.jwks);
+    service.metadata = {
+      status: 200,
+      body: {
+        issuer: issuerUrl,
+        jwks_uri: `https://keys.example.net${keysPath}`,
+      },
+    };
+    const session = start(
+      environmentOf({ ECCLIUM_OAUTH_KEYS_ORIGIN: 'https://keys.example.net' }),
+      service,
+    );
+    await session.bound;
+    expect(service.built.map(({ origin }) => origin)).toEqual([
+      issuerOrigin,
+      'https://keys.example.net',
+    ]);
+    expect(keyFetches(service)).toBe(1);
+    await expect(session.stop()).resolves.toBe(exitCodes.terminated);
+  });
+
   it('starts with the issuer and the address alone, says so in numbers and signs a JWT in', async () => {
     const issuer = createTestIssuer('ES256');
     const service = serviceWith(issuer.jwks);
@@ -574,6 +597,20 @@ describe('ecclium serve-http in the OAuth mode', () => {
       },
       exitCodes.invalidConfig,
       oauthMetadataText('keys_address'),
+    ],
+    [
+      'the keys lie on another origin than the issuer',
+      (service: Service) => {
+        service.metadata = {
+          status: 200,
+          body: {
+            issuer: issuerUrl,
+            jwks_uri: `https://keys.example.net${keysPath}`,
+          },
+        };
+      },
+      exitCodes.invalidConfig,
+      oauthMetadataText('keys_origin'),
     ],
     [
       'the keys are no set of keys',

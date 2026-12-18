@@ -155,6 +155,7 @@ describe('the table of variables', () => {
       ['ECCLIUM_OAUTH_ALLOW_JWT_TYP', 'false', false, false, false],
       ['ECCLIUM_OAUTH_SCOPE_READ', 'ecclium:read', false, false, false],
       ['ECCLIUM_OAUTH_SCOPE_WRITE', 'ecclium:write', false, false, false],
+      ['ECCLIUM_OAUTH_KEYS_ORIGIN', undefined, false, false, false],
       ['ECCLIUM_STDIO_SUBJECT', 'local-stdio', false, true, false],
       ['ECCLIUM_LOG_LEVEL', 'info', false, false, true],
     ]);
@@ -365,6 +366,8 @@ describe('fitsVariable', () => {
     ['ECCLIUM_OAUTH_ALLOW_JWT_TYP', 'true'],
     ['ECCLIUM_OAUTH_SCOPE_READ', 'ecclium:read'],
     ['ECCLIUM_OAUTH_SCOPE_WRITE', 'https://mcp.example.org/write'],
+    ['ECCLIUM_OAUTH_KEYS_ORIGIN', 'https://keys.example.org'],
+    ['ECCLIUM_OAUTH_KEYS_ORIGIN', 'https://keys.example.org:8443/'],
     ['ECCLIUM_STDIO_SUBJECT', 'a'],
     ['ECCLIUM_STDIO_SUBJECT', 'a'.repeat(32)],
     ['ECCLIUM_STDIO_SUBJECT', 'local-operator-2'],
@@ -506,6 +509,8 @@ describe('fitsVariable', () => {
     ['ECCLIUM_OAUTH_SCOPE_READ', 'ecclium read'],
     ['ECCLIUM_OAUTH_SCOPE_READ', ''],
     ['ECCLIUM_OAUTH_SCOPE_WRITE', 'ecclium\\write'],
+    ['ECCLIUM_OAUTH_KEYS_ORIGIN', 'http://keys.example.org'],
+    ['ECCLIUM_OAUTH_KEYS_ORIGIN', 'https://keys.example.org/jwks'],
     ['ECCLIUM_LOG_LEVEL', 'warning'],
     ['ECCLIUM_LOG_LEVEL', 'INFO'],
   ] as const)('refuse %s=%j', (name, value) => {
@@ -571,6 +576,7 @@ describe('fitsVariable', () => {
         ['ECCLIUM_OAUTH_ALLOW_JWT_TYP', 'yes'],
         ['ECCLIUM_OAUTH_SCOPE_READ', 'ecclium read'],
         ['ECCLIUM_OAUTH_SCOPE_WRITE', 'ecclium read'],
+        ['ECCLIUM_OAUTH_KEYS_ORIGIN', 'https://localhost'],
         ['ECCLIUM_STDIO_SUBJECT', 'Max'],
         ['ECCLIUM_LOG_LEVEL', 'INFO'],
       ];

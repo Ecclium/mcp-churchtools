@@ -90,6 +90,7 @@ export const configProblemCodes = Object.freeze([
   'oauth_issuer_required',
   'oauth_resource_required',
   'oauth_resource_host_not_allowed',
+  'oauth_keys_origin_invalid',
   'http_sign_in_required',
   // The file with the address of the ping of the runner (ADR 0009).
   ...pingUrlFileCodes,

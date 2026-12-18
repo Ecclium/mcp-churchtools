@@ -97,15 +97,51 @@ describe('readOAuthMetadata', () => {
     expect(asked).toEqual(places);
   });
 
-  it('takes keys on another origin', async () => {
-    const { read } = reader(
+  it('refuses keys on another origin than the issuer (ADR 0074)', async () => {
+    for (const address of [
+      'https://keys.example.org/ecclium/jwks',
+      'https://login.example.org:8443/ecclium/jwks',
+      'https://example.org/ecclium/jwks',
+    ]) {
+      const { read } = reader(metadata({ jwks_uri: address }));
+      await expect(readOAuthMetadata({ issuer, read })).resolves.toEqual({
+        ok: false,
+        problem: 'keys_origin',
+      });
+    }
+  });
+
+  it('takes keys only on the one origin the operator allowed', async () => {
+    const keysOrigin = 'https://keys.example.org';
+    const taken = reader(
       metadata({ jwks_uri: 'https://keys.example.org/ecclium/jwks' }),
     );
-    await expect(readOAuthMetadata({ issuer, read })).resolves.toEqual({
+    await expect(
+      readOAuthMetadata({ issuer, read: taken.read, keysOrigin }),
+    ).resolves.toEqual({
       ok: true,
-      keysOrigin: 'https://keys.example.org',
+      keysOrigin,
       keysPath: '/ecclium/jwks',
     });
+    // The allowed origin replaces that of the issuer, it does not add one.
+    const refused = reader(metadata());
+    await expect(
+      readOAuthMetadata({ issuer, read: refused.read, keysOrigin }),
+    ).resolves.toEqual({ ok: false, problem: 'keys_origin' });
+  });
+
+  it('throws for an origin of the keys that is not checked', () => {
+    const { read } = reader(metadata());
+    for (const keysOrigin of [
+      'https://keys.example.org/',
+      'http://keys.example.org',
+      'https://keys.example.org/jwks',
+      '',
+    ]) {
+      expect(() => readOAuthMetadata({ issuer, read, keysOrigin })).toThrow(
+        TypeError,
+      );
+    }
   });
 
   it('is missing when no place answers with 2xx', async () => {

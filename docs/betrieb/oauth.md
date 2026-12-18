@@ -30,7 +30,7 @@ Auf diesem Weg legen Sie für jeden Connector in Keycloak einen eigenen Client a
 
 - Keycloak 26.8 mit einer Datenbank, wie die Doku von Keycloak es für den Betrieb beschreibt, hinter einem Reverse-Proxy mit TLS und einem eigenen Namen im DNS, auf dieser Seite `login.example.org`. Der Server von Ecclium hat einen zweiten Namen, hier `mcp.example.org`.
 - Keycloak kennt seinen öffentlichen Namen: Setzen Sie die Option `hostname` auf die ganze Adresse, etwa `https://login.example.org`. Sie legt die Adressen fest, die Keycloak in Metadaten und Tokens nennt, auch für Anfragen, die ihn über ein internes Netz erreichen. Ohne sie nennt er die Adresse, unter der eine Anfrage ankam, und Aussteller und Adresse der Schlüssel passen nicht mehr zu dem, was Ecclium erwartet.
-- Ecclium erreicht Keycloak unter diesem Namen, über das DNS oder über den Reverse-Proxy, auch wenn beide auf demselben Rechner laufen. Aussteller und Adresse der Schlüssel brauchen einen Namen mit Punkt, keine IP-Adresse und nicht `localhost`.
+- Ecclium erreicht Keycloak unter diesem Namen, über das DNS oder über den Reverse-Proxy, auch wenn beide auf demselben Rechner laufen. Aussteller und Adresse der Schlüssel brauchen einen Namen mit Punkt, keine IP-Adresse und nicht `localhost`. Ecclium liest die Schlüssel nur auf dem Origin des Ausstellers, bei Keycloak ist das immer so. Liegen die Schlüssel eines anderen Anmeldediensts bewusst auf einem anderen Origin, nennen Sie genau diesen in `ECCLIUM_OAUTH_KEYS_ORIGIN`.
 - Die Verwaltungskonsole von Keycloak ist nicht aus dem Internet erreichbar. Sperren Sie die Pfade der Verwaltung am Reverse-Proxy oder geben Sie ihnen mit der Option `hostname-admin` einen eigenen, nur intern erreichbaren Namen.
 
 ### Dieselbe Adresse an vier Stellen

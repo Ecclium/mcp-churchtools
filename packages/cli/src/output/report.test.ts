@@ -300,6 +300,10 @@ describe('renderConfigReport', () => {
       row('OAuth-Typ JWT', 'nein (Voreinstellung)'),
       row('Scope zum Lesen', '‹ecclium:read› (Voreinstellung)'),
       row('Scope zum Schreiben', '‹ecclium:write› (Voreinstellung)'),
+      row(
+        'OAuth-Schlüssel',
+        'der des Ausstellers (‹ECCLIUM_OAUTH_KEYS_ORIGIN› ist nicht gesetzt)',
+      ),
       row('Subjekt über stdio', '‹local-stdio› (Voreinstellung)'),
       row('Stufe des Logs', '‹info› (Voreinstellung)'),
       hostNote,

@@ -6,7 +6,8 @@
  * Connect Discovery with the path inserted, then with the path appended.
  * The first answer 2xx decides: its `issuer` must equal the configured one
  * byte by byte and its `jwks_uri` must have the form of an address the
- * outbound path takes. The address is then pinned for the life of the
+ * outbound path takes, on the origin of the issuer or the one origin the
+ * operator allowed for the keys. The address is then pinned for the life of the
  * process; the server never reads the metadata again.
  *
  * The places are read through a function the composition root builds from
@@ -21,6 +22,7 @@ import { isProxy } from 'node:util/types';
 import {
   type FailureCategory,
   HttpTransportError,
+  parseChurchToolsOrigin,
   parseOAuthIssuer,
   parseOAuthKeysAddress,
 } from '../http/index.js';
@@ -84,11 +86,19 @@ export function oauthMetadataPaths(issuer: string): readonly string[] {
  * - `issuer` (78): its `issuer` is not the configured one, byte by byte;
  * - `keys_address` (78): its `jwks_uri` is missing or not an https address
  *   with a path that the outbound path takes;
+ * - `keys_origin` (78): its `jwks_uri` lies on another origin than the
+ *   issuer, or than the one the operator allowed for the keys;
  * - `internal` (70): the outbound path refused the place, a mistake in the
  *   code, or the read failed in a way the transport never fails.
  */
 export type OAuthMetadataProblem =
-  'unreachable' | 'missing' | 'form' | 'issuer' | 'keys_address' | 'internal';
+  | 'unreachable'
+  | 'missing'
+  | 'form'
+  | 'issuer'
+  | 'keys_address'
+  | 'keys_origin'
+  | 'internal';
 
 /** The pinned address of the keys, or why the metadata cannot be used. */
 export type OAuthMetadataResult =
@@ -105,6 +115,13 @@ export type OAuthMetadataResult =
 export interface OAuthMetadataOptions {
   /** The configured issuer, as `parseOAuthIssuer` takes it. */
   readonly issuer: string;
+  /**
+   * The one origin the keys may lie on, as `parseChurchToolsOrigin` gives
+   * it. Left out, they must lie on the origin of the issuer: metadata
+   * that a third party could change would else send the server to keys
+   * of its own (ADR 0074).
+   */
+  readonly keysOrigin?: string | undefined;
   /**
    * Reads one place, built by the composition root on the transport to the
    * sign-in service with the paths of {@link oauthMetadataPaths}.
@@ -146,7 +163,11 @@ const ownData = (object: object, key: string): unknown =>
 
 // The answer 2xx of a place: a JSON object in UTF-8, its issuer and the
 // address of its keys.
-const judge = (body: Uint8Array, issuer: string): OAuthMetadataResult => {
+const judge = (
+  body: Uint8Array,
+  issuer: string,
+  keysOrigin: string,
+): OAuthMetadataResult => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
@@ -161,6 +182,7 @@ const judge = (body: Uint8Array, issuer: string): OAuthMetadataResult => {
   if (typeof address !== 'string') return refuse('keys_address');
   const checked = parseOAuthKeysAddress(address);
   if (!checked.ok) return refuse('keys_address');
+  if (checked.origin !== keysOrigin) return refuse('keys_origin');
   return Object.freeze({
     __proto__: null,
     ok: true,
@@ -178,8 +200,9 @@ const judge = (body: Uint8Array, issuer: string): OAuthMetadataResult => {
  * @param options - The issuer and the function that reads one place.
  * @returns The origin and path of the keys, or why the metadata cannot be
  *   used. Its promise never rejects.
- * @throws {TypeError} When the issuer is not one `parseOAuthIssuer` takes
- *   or the reader is no function.
+ * @throws {TypeError} When the issuer is not one `parseOAuthIssuer` takes,
+ *   the origin of the keys is not a checked origin or the reader is no
+ *   function.
  * @example
  * ```ts
  * const metadata = await readOAuthMetadata({
@@ -191,18 +214,31 @@ const judge = (body: Uint8Array, issuer: string): OAuthMetadataResult => {
 export function readOAuthMetadata(
   options: OAuthMetadataOptions,
 ): Promise<OAuthMetadataResult> {
-  const { issuer, read } = options;
+  const { issuer, read, keysOrigin } = options;
   const paths = oauthMetadataPaths(issuer);
   if (typeof read !== 'function') {
     throw new TypeError('The metadata need a function that reads a place.');
   }
-  return search(paths, issuer, read);
+  let allowed: string;
+  if (keysOrigin === undefined) {
+    // oauthMetadataPaths threw above for an issuer it does not take, and
+    // a checked issuer is in canonical form, so its URL gives its origin.
+    allowed = new URL(issuer).origin;
+  } else {
+    const checked = parseChurchToolsOrigin(keysOrigin);
+    if (!checked.ok || checked.origin !== keysOrigin) {
+      throw new TypeError('The origin of the keys must be a checked origin.');
+    }
+    allowed = keysOrigin;
+  }
+  return search(paths, issuer, allowed, read);
 }
 
 // Reads the places one after the other until one decides.
 const search = async (
   paths: readonly string[],
   issuer: string,
+  keysOrigin: string,
   read: OAuthRead,
 ): Promise<OAuthMetadataResult> => {
   for (const path of paths) {
@@ -220,7 +256,7 @@ const search = async (
       }
       return refuse('unreachable');
     }
-    return judge(body, issuer);
+    return judge(body, issuer, keysOrigin);
   }
   return refuse('missing');
 };
