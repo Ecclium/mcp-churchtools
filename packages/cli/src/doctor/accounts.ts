@@ -104,6 +104,11 @@ export interface AccountCheck {
   readonly refused: readonly RefusedRoutine[];
   /** The rights, or why they were not judged. */
   readonly rights: AccountRightsCheck;
+  /**
+   * The person ID of the account, when `ct_whoami` gave one, so that the
+   * report can name two aliases of one person (ADR 0033).
+   */
+  readonly personId?: number;
 }
 
 // A field of a plain object of the pipeline, read only when it is its own.
@@ -371,6 +376,9 @@ export async function checkAccounts(
           ),
         ),
         rights,
+        ...(read.kind === 'read' && read.personId !== undefined
+          ? { personId: read.personId }
+          : {}),
       }),
     );
   }

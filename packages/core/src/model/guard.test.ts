@@ -8,7 +8,12 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { sealRedacted } from '../redaction/redacted.js';
-import { type GuardedModelRequest, guardModelProvider } from './guard.js';
+import {
+  type GuardedModelRequest,
+  guardModelProvider,
+  maxModelRequestBytes,
+  modelRequestBytes,
+} from './guard.js';
 
 // The guard before every adapter of a model. Providers here are stand-ins
 // that record what they got; no network is involved. Hosts lie under
@@ -616,5 +621,36 @@ describe('a call through the guard', () => {
     );
     expect(error.code).toBe('internal');
     expect(requests).toHaveLength(0);
+  });
+});
+
+describe('the size of a request to a model', () => {
+  const schema = { type: 'object' };
+  const output = {
+    jsonSchema: schema,
+  } as unknown as GuardedModelRequest<unknown>['output'];
+
+  it('counts each text as a string of JSON and the schema twice', () => {
+    const plain = modelRequestBytes({
+      system: 'ab',
+      parts: [{ kind: 'instructions', text: 'cd' }],
+      output,
+    });
+    // "ab", "cd", the schema and the schema as a string of JSON.
+    expect(plain).toBe(4 + 4 + 17 + 23);
+    // A quote costs a backslash more, a data value its JSON as a string.
+    expect(
+      modelRequestBytes({
+        system: 'a"',
+        parts: [{ kind: 'data', name: 'x', value: { k: 'v' } }],
+        output,
+      }),
+    ).toBe(5 + 15 + 17 + 23);
+  });
+
+  it('stays below what the transport to a model takes', () => {
+    // The 2 MiB of the transport to a model (ADR 0056), which this test
+    // may not import.
+    expect(maxModelRequestBytes).toBeLessThan(2 * 1024 * 1024);
   });
 });

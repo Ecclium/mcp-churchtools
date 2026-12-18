@@ -532,6 +532,20 @@ export function accountsSection(accounts: readonly AccountCheck[]): Section {
     lines.push(...section.lines);
     findings += section.findings;
   }
+  // Two aliases of one person are one account with the rights of both,
+  // whatever their tokens (ADR 0033). The start compares only the tokens.
+  const byPerson = new Map<number, string[]>();
+  for (const { credential, personId } of accounts) {
+    if (personId === undefined) continue;
+    byPerson.set(personId, [...(byPerson.get(personId) ?? []), credential]);
+  }
+  for (const aliases of byPerson.values()) {
+    if (aliases.length < 2) continue;
+    lines.push(
+      `  ${findingPrefix}Die Konten ${aliases.map(quote).join(', ')} gehören derselben Person in ChurchTools. Ihre Routinen lesen und schreiben mit denselben Rechten, und die Trennung der Konten in der Richtlinie gilt nicht. Geben Sie jedem Konto ein eigenes Dienstkonto.`,
+    );
+    findings += 1;
+  }
   lines.push(
     '  Rechte zählen nur für Routinen, die starten. Was nur eine Routine braucht, die nicht startet, etwa ohne ihren Anbieter, gilt als zu weit. So bewertet auch der Write-Guard vor dem Schreiben eines Laufs: Die Schreibvorgänge des Kontos kämen in die Freigabe-Warteschlange, ausser eine Ausnahme ‹acceptRightsDrift› gilt.',
   );

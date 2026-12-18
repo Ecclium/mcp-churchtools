@@ -6,6 +6,8 @@
  * @packageDocumentation
  */
 
+import { createHash, timingSafeEqual } from 'node:crypto';
+
 // Key of the static method that reads the value. A plain Symbol(), never
 // Symbol.for, so that no other module can make the same key. The method is
 // taken off the class right after the class is defined, so neither the class
@@ -144,4 +146,28 @@ Object.freeze(Secret);
  */
 export function revealSecret(secret: Secret): string {
   return read(secret);
+}
+
+// The digest of a value, so that two values of different length compare in
+// the same time as two of equal length.
+const digestOf = (value: string): Buffer =>
+  createHash('sha256').update(value, 'utf8').digest();
+
+/**
+ * Whether two secrets hold the same value, compared in constant time and
+ * without giving either value to the caller, so that a module outside the
+ * outbound path can tell two tokens apart, such as two accounts of the
+ * runner with one token (ADR 0033).
+ *
+ * @param a - A secret.
+ * @param b - Another secret.
+ * @returns Whether both hold the same value.
+ * @throws {TypeError} When an argument is not a secret made by this module.
+ * @example
+ * ```ts
+ * sameSecret(new Secret('a1'), new Secret('a1')); // true
+ * ```
+ */
+export function sameSecret(a: Secret, b: Secret): boolean {
+  return timingSafeEqual(digestOf(read(a)), digestOf(read(b)));
 }

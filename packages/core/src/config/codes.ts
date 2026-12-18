@@ -175,6 +175,8 @@ export const configWarningCodes = Object.freeze([
   // Owner and rights of the files with a secret are not checked, which
   // only the official image allows (ADR 0038).
   'secret_file_check_relaxed',
+  // Two accounts of the runner with one token (ADR 0033).
+  'runner_tokens_same',
   // The server over HTTP binds beyond loopback without a trusted proxy, so
   // that behind a reverse proxy the rate limit counts only its address
   // (ADR 0073).

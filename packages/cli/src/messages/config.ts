@@ -2007,6 +2007,13 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
   ),
   // On every start with the switch in the official image, which doctor
   // also counts as a finding (ADR 0038).
+  // On every start of the runner, because two aliases with one token are
+  // one account with the rights of both (ADR 0033).
+  runner_tokens_same: message(
+    'Zwei Konten des Runners haben dasselbe Token.',
+    `Zwei Dateien ‹ct_token_<Alias>› im Ordner aus ${runnerTokensDir} enthalten dasselbe Token. Die Routinen beider Konten lesen und schreiben dann mit denselben Rechten, und die Trennung der Konten in der Richtlinie gilt nicht.`,
+    'Geben Sie jedem Konto ein eigenes Token eines eigenen Dienstkontos in ChurchTools. ‹ecclium doctor --runner› nennt die Konten derselben Person.',
+  ),
   secret_file_check_relaxed: message(
     `Die Prüfung der Dateien mit Geheimnissen ist gelockert, weil ${secretFileCheck} auf ‹relaxed› steht.`,
     `${relaxedFiles} prüft Ecclium weder Eigentümer noch Rechte. Wer im Container oder auf dem Host eine dieser Dateien lesen oder ersetzen kann, liest das Geheimnis mit oder schiebt ein eigenes unter. Link, gewöhnliche Datei, Grösse und Zeichen prüft Ecclium weiter.`,

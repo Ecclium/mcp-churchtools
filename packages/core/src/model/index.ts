@@ -25,5 +25,7 @@ export {
   type GuardedModelRequest,
   type GuardedPromptPart,
   guardModelProvider,
+  maxModelRequestBytes,
   type ModelGuardOptions,
+  modelRequestBytes,
 } from './guard.js';

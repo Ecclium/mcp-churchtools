@@ -181,6 +181,8 @@ interface SetupOptions {
   readonly rights?: Readonly<Record<string, unknown>>;
   /** The status of whoami for an alias, 200 by default. */
   readonly whoamiStatus?: Readonly<Record<string, number>>;
+  /** The person of an alias in ChurchTools; by default one per alias. */
+  readonly personIds?: Readonly<Record<string, number>>;
 }
 
 const setup = (options: SetupOptions = {}) => {
@@ -311,8 +313,9 @@ const setup = (options: SetupOptions = {}) => {
       logger: given.logger,
     });
     open.push(double);
-    for (const [alias, token] of Object.entries(tokens)) {
+    for (const [index, [alias, token]] of Object.entries(tokens).entries()) {
       const headers = { authorization: `Login ${token.value}` };
+      const personId = options.personIds?.[alias] ?? 7 + index;
       double
         .intercept({
           path: '/api/whoami?only_allow_authenticated=true',
@@ -325,8 +328,8 @@ const setup = (options: SetupOptions = {}) => {
             statusCode: options.whoamiStatus?.[alias] ?? 200,
             data: JSON.stringify({
               data: {
-                id: 7,
-                guid: '00000000-0000-0000-0000-000000000007',
+                id: personId,
+                guid: `00000000-0000-0000-0000-${String(personId).padStart(12, '0')}`,
                 firstName: 'Max',
                 lastName: 'Mustermann',
                 email: 'max.mustermann@example.org',
@@ -851,6 +854,19 @@ describe('ecclium doctor', () => {
     expect(stdout).toContain(
       '    Befund: Die Rechte liessen sich nicht lesen, Fehler ‹auth›. ChurchTools nimmt das Token des Kontos nicht an. Erneuern Sie das Token in der Datei des Kontos.',
     );
+  });
+
+  it('reports two accounts that belong to one person', async () => {
+    const { doctor } = setup({ personIds: { runner: 9, berichte: 9 } });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.dataError);
+    expect(
+      stdout.some((line) =>
+        line.startsWith(
+          '  Befund: Die Konten ‹runner›, ‹berichte› gehören derselben Person in ChurchTools.',
+        ),
+      ),
+    ).toBe(true);
   });
 
   it('reports rights in a form the core does not know', async () => {

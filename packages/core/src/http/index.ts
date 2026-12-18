@@ -45,7 +45,7 @@ export {
   parsePingUrl,
   type ProxyResult,
 } from './origin.js';
-export { Secret } from './secret.js';
+export { sameSecret, Secret } from './secret.js';
 export type {
   HttpRequestOptions,
   HttpResponse,
