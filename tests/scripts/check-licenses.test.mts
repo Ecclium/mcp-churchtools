@@ -5,6 +5,8 @@ import {
   developmentLicences,
   findViolations,
   isAllowed,
+  missingDependencies,
+  parseReport,
   runtimeLicences,
   type LicenceReport,
 } from '../../scripts/check-licenses.mts';
@@ -70,5 +72,63 @@ describe('findViolations', () => {
   it('counts package versions', () => {
     expect(countPackages(report)).toBe(4);
     expect(countPackages({})).toBe(0);
+  });
+});
+
+describe('parseReport', () => {
+  const report =
+    '{"GPL-3.0-only":[{"name":"x","versions":["1.0.0"],"license":"GPL-3.0-only"}]}';
+
+  it('reads a report and an empty one', () => {
+    expect(countPackages(parseReport(`${report}\n`))).toBe(1);
+    expect(parseReport('{}\n')).toEqual({});
+  });
+
+  // A notice of a later pnpm before the JSON must not turn into an empty
+  // report that passes with nothing checked.
+  it.each([
+    ['a line before the report', `Update available\n${report}`],
+    ['a line after the report', `${report}\nUpdate available`],
+    ['a sentence instead of a report', 'No licenses in packages found'],
+    ['nothing', ''],
+  ])('fails on %s', (_, output) => {
+    expect(() => parseReport(output)).toThrow(/pnpm licenses list/);
+  });
+});
+
+describe('missingDependencies', () => {
+  const report: LicenceReport = {
+    MIT: [{ name: 'zod', versions: ['4.0.0'], license: 'MIT' }],
+  };
+
+  it('names a dependency of a manifest that the report leaves out', () => {
+    expect(
+      missingDependencies(report, [
+        { dependencies: { zod: '4.0.0', yaml: '2.0.0' } },
+        { dependencies: { '@scope/a': 'workspace:*' } },
+        {},
+      ]),
+    ).toEqual(['yaml']);
+  });
+
+  it('skips local folders and counts an alias under its package', () => {
+    expect(
+      missingDependencies(report, [
+        {
+          dependencies: {
+            local: 'link:../local',
+            packed: 'file:./packed.tgz',
+            schema: 'npm:zod@4.0.0',
+            other: 'npm:@scope/b@1.0.0',
+          },
+        },
+      ]),
+    ).toEqual(['@scope/b']);
+  });
+
+  it('is satisfied when the report holds every dependency', () => {
+    expect(
+      missingDependencies(report, [{ dependencies: { zod: '4' } }]),
+    ).toEqual([]);
   });
 });

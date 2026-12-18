@@ -8,12 +8,16 @@
  *
  * The check sees what pnpm installs, nothing else. Code that a dependency
  * bundles into its own files has no entry in the lockfile and stays
- * invisible here.
+ * invisible here. A report that is not JSON, or that leaves out a runtime
+ * dependency named in a manifest, is an error, so that the check cannot
+ * pass with nothing checked.
  *
  * Usage: `node scripts/check-licenses.mts`
  *
  * @packageDocumentation
  */
+import { readdirSync, readFileSync } from 'node:fs';
+
 import { runPnpm } from './lib/pnpm.mts';
 
 /** Licences allowed for dependencies that ship with Ecclium. */
@@ -189,16 +193,81 @@ export function readReport(
 /**
  * Reads the output of `pnpm licenses list --json`.
  *
- * Without dependencies in the scope, pnpm 11.28.5 prints a sentence, not
- * JSON, and pnpm 11.28.11 prints an empty object. Both mean an empty report.
+ * Without dependencies in the scope, the pinned pnpm prints an empty object.
+ * Anything else than one object of JSON, such as a notice before it or a
+ * sentence instead of it, is an error and not an empty report.
  *
  * @param output - What pnpm printed.
  * @returns The report, empty if pnpm found no dependencies.
+ * @throws {Error} If the output is not one object of JSON.
  */
 export function parseReport(output: string): LicenceReport {
-  return output.trimStart().startsWith('{')
-    ? (JSON.parse(output) as LicenceReport)
-    : {};
+  const text = output.trim();
+  let report: unknown;
+  try {
+    report = JSON.parse(text);
+  } catch {
+    report = undefined;
+  }
+  if (typeof report !== 'object' || report === null || Array.isArray(report)) {
+    throw new Error(
+      `pnpm licenses list hat keinen Bericht in JSON ausgegeben, sondern ${JSON.stringify(text.slice(0, 200))}.`,
+    );
+  }
+  return report as LicenceReport;
+}
+
+/** The part of a package manifest that names its runtime dependencies. */
+export interface Manifest {
+  readonly dependencies?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Lists the runtime dependencies named in the manifests that the report
+ * leaves out. Packages of the workspace (`workspace:`) and local folders
+ * (`link:`, `file:`) have no entry in the report and are skipped. An alias
+ * (`npm:`) counts under the name of the package it installs.
+ *
+ * @param report - Output of `pnpm licenses list --json --prod`.
+ * @param manifests - The manifests of the workspace.
+ * @returns The names that are missing, sorted and once each.
+ */
+export function missingDependencies(
+  report: LicenceReport,
+  manifests: readonly Manifest[],
+): string[] {
+  const listed = new Set(
+    Object.values(report)
+      .flat()
+      .map((entry) => entry.name),
+  );
+  const missing = new Set<string>();
+  for (const { dependencies = {} } of manifests) {
+    for (const [key, range] of Object.entries(dependencies)) {
+      if (/^(workspace|link|file):/.test(range)) continue;
+      const name = range.startsWith('npm:')
+        ? range.slice(4).replace(/(?<=.)@[^@]*$/, '')
+        : key;
+      if (!listed.has(name)) missing.add(name);
+    }
+  }
+  return [...missing].sort();
+}
+
+/**
+ * Reads the manifest of the root and of every package under packages/.
+ *
+ * @returns The manifests, the root first.
+ */
+function readManifests(): Manifest[] {
+  const root = new URL('../', import.meta.url);
+  const packages = new URL('packages/', root);
+  return [
+    new URL('package.json', root),
+    ...readdirSync(packages, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => new URL(`${entry.name}/package.json`, packages)),
+  ].map((url) => JSON.parse(readFileSync(url, 'utf8')) as Manifest);
 }
 
 function main(): number {
@@ -207,6 +276,13 @@ function main(): number {
     ['für die Entwicklung', readReport('--dev'), developmentLicences],
   ] as const;
   let failures = 0;
+  const missing = missingDependencies(scopes[0][1], readManifests());
+  failures += missing.length;
+  for (const name of missing) {
+    console.error(
+      `Abhängigkeit zur Laufzeit fehlt im Bericht von pnpm: ${name}. Ist sie installiert?`,
+    );
+  }
   for (const [label, report, allowed] of scopes) {
     const violations = findViolations(report, allowed);
     failures += violations.length;
