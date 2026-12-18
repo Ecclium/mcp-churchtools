@@ -40,7 +40,9 @@ import { environmentSchema } from '../packages/core/src/config/variables.ts';
 // variables of the OAuth mode stand only in comments as well, although
 // four of them have defaults: without the issuer, which names the
 // sign-in service of the installation, each of them stops a start over
-// HTTP (ADR 0074).
+// HTTP (ADR 0074). So does the confirmation of writes: its default
+// depends on the transport, and a copied echo-allowed would weaken a
+// server over HTTP (ADR 0073).
 
 const commentedOnly: readonly string[] = [
   tokenVariableName,
@@ -49,6 +51,7 @@ const commentedOnly: readonly string[] = [
   'ECCLIUM_KEYS_DIR',
   'ECCLIUM_KILL_SWITCH_DIR',
   'ECCLIUM_TIME_ZONE',
+  'ECCLIUM_WRITE_CONFIRMATION',
   'ECCLIUM_MARKER_KEY_FILE',
   'ECCLIUM_POLICY_FILE',
   'ECCLIUM_ROUTINES_DIR',
