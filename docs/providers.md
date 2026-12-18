@@ -73,7 +73,7 @@ Ob die Grundlage trägt, prüft Ecclium nicht, das verantworten Sie. Massgebend 
 ## Weg zum Anbieter
 
 - Für jeden Anbieter baut Ecclium einen eigenen ausgehenden Weg mit genau der Adresse aus `endpoint`. Er sendet nur `POST` mit JSON an diesen Pfad, mit dem Schlüssel im Header `Authorization` nach dem Schema `Bearer`, und folgt keiner Weiterleitung.
-- Ein Aufruf endet nach höchstens fünf Minuten, weil ein Modell ohne Streaming erst antwortet, wenn es fertig ist. Eine Anfrage hat höchstens 2 MiB, eine Antwort höchstens 1 MiB.
+- Ein Aufruf endet nach höchstens fünf Minuten, weil ein Modell ohne Streaming erst antwortet, wenn es fertig ist. Eine Anfrage hat höchstens 2 MiB, eine Antwort höchstens 1 MiB. Ergäben die Daten eines Laufs mit Prompt, Systemtext und Schema der Antwort mehr als 1'984 KiB, fragt der Runner das Modell nicht und beendet den Lauf endgültig mit `run_prompt_too_large`, im Audit `validation`, Exit-Code 65.
 - Ecclium spricht nur `https`, auch mit einem Modell im eigenen Netz.
 - Die Daten einer Routine sind maskiert, bevor ein Anbieter sie sieht, voreingestellt in der Stufe `strict`. Ohne die Marke der Maskierung bricht der Aufruf ab, bevor der Anbieter etwas bekommt, auch bei einem Anbieter aus einem Plugin.
 

@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import * as core from '../index.js';
 import * as http from './index.js';
-import { revealSecret, Secret } from './secret.js';
+import { revealSecret, sameSecret, Secret } from './secret.js';
 
 // Every test plants a fresh canary as the value and proves it absent from
 // what the secret turns into. revealSecret is the positive control: it is
@@ -340,6 +340,7 @@ describe('revealSecret', () => {
       'parseOAuthIssuer',
       'parseOAuthKeysAddress',
       'parsePingUrl',
+      'sameSecret',
       'Secret',
     ]);
   });
@@ -476,5 +477,27 @@ describe('Secret is final and frozen', () => {
     // Pinned so that no test relies on deep equality to compare values:
     // compare revealSecret(a) with the expected value inside this folder.
     expect(new Secret('abcd')).toEqual(new Secret('efgh'));
+  });
+});
+
+describe('sameSecret', () => {
+  it('tells two secrets of one value from two of different values', () => {
+    expect(sameSecret(new Secret('token-a1'), new Secret('token-a1'))).toBe(
+      true,
+    );
+    expect(sameSecret(new Secret('token-a1'), new Secret('token-a2'))).toBe(
+      false,
+    );
+    // Different lengths compare through their digests, without throwing.
+    expect(sameSecret(new Secret('token-a1'), new Secret('token-a12'))).toBe(
+      false,
+    );
+  });
+
+  it('refuses what is not a secret', () => {
+    const fake: unknown = Object.create(Secret.prototype);
+    expect(() => sameSecret(fake as Secret, new Secret('token-a1'))).toThrow(
+      new TypeError('Not a secret.'),
+    );
   });
 });

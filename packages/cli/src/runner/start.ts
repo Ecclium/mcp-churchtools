@@ -92,13 +92,15 @@ export const egressWarnings: readonly ConfigWarningCode[] = Object.freeze([
 
 // The warnings that every start of the runner shows: those about the proxy,
 // the relaxed check of the secret files in the official image (ADR 0038),
-// writes without snapshots (ADR 0031) and more authorities trusted than
-// those of Node.js, as the runner sends data to ChurchTools and to the
-// provider of the model (ADR 0056).
+// writes without snapshots (ADR 0031), two accounts with one token
+// (ADR 0033) and more authorities trusted than those of Node.js, as the
+// runner sends data to ChurchTools and to the provider of the model
+// (ADR 0056).
 export const runnerStartWarnings: readonly ConfigWarningCode[] = Object.freeze([
   ...egressWarnings,
   'secret_file_check_relaxed',
   'snapshots_off',
+  'runner_tokens_same',
   'trust_store_extended',
 ]);
 
@@ -304,6 +306,9 @@ export function startRunner(options: RunnerStartOptions): RunnerStart {
     tool: (name: string) => describeRunTool(catalog, name),
     policy: config.policy,
     models,
+    // An upper bound, never a floor: `standard` leaves it to the policy.
+    // The loader refuses `off` for the runner (ADR 0033).
+    ...(config.redaction === 'strict' ? { redaction: 'strict' as const } : {}),
   };
   // Two accounts for one routine stop the whole runner (ADR 0033), before
   // any other check of a routine could name a lesser problem first.

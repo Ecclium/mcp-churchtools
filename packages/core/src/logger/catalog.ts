@@ -270,6 +270,9 @@ export const logEvents = Object.freeze({
   // section.
   run_read_failed: entry('warn', 'code'),
   run_read_limit: entry('warn', 'count'),
+  // The data of a run would not fit the request to the model, so it was
+  // never sent (ADR 0033).
+  run_prompt_too_large: entry('warn'),
   run_model_answered: entry('info', 'attempt', 'durationMs'),
   run_model_failed: entry('warn', 'code', 'durationMs'),
   run_answer_refused: entry('warn', 'count'),
@@ -384,6 +387,9 @@ export const logEvents = Object.freeze({
   // The store of quotas could not note the last use of a token; the
   // sign-in holds all the same (ADR 0074).
   http_last_use_failed: entry('warn'),
+  // A count did not fit its file of quotas and failed closed, without a
+  // field (ADR 0063).
+  quota_file_full: entry('warn'),
   http_body_not_json: entry('warn'),
   http_body_unreadable: entry('warn'),
   http_body_too_large: entry('warn'),

@@ -133,6 +133,58 @@ const providerCodes: readonly ErrorCode[] = Object.freeze([
 /** The most results of the pipeline one part of a prompt may hold. */
 export const maxResultsPerPart = 400;
 
+/**
+ * The largest request to a model that a run sends, as measured by
+ * {@link modelRequestBytes}: 64 KiB below the 2 MiB the transport to a
+ * model takes, which leave room for the envelope of the vendor, the name
+ * of the model, the bounds of the blocks and the sentence of a second
+ * attempt (ADR 0033).
+ */
+export const maxModelRequestBytes = 2 * 1024 * 1024 - 64 * 1024;
+
+const utf8 = new TextEncoder();
+
+// The bytes of a text as a string of JSON in the body of a request, with
+// the escapes of quotes, backslashes and control characters.
+const jsonStringBytes = (text: string): number =>
+  utf8.encode(JSON.stringify(text)).byteLength;
+
+/**
+ * The size of a request to a model as the body of a vendor carries it, so
+ * that a run can stop before the call instead of meeting the limit of the
+ * transport as an internal fault (ADR 0033): the system text, each part as
+ * a string of JSON, an input as the JSON of its value, and the schema of
+ * the answer twice, once as an object and once as the text an adapter
+ * without native structured output adds to the system text. A part or a
+ * value of another form counts nothing; the guard refuses it anyway.
+ *
+ * @param request - The request as the engine gives it to the guard.
+ * @returns Its size in bytes, an upper bound of the body.
+ * @example
+ * ```ts
+ * if (modelRequestBytes(request) > maxModelRequestBytes) stop();
+ * ```
+ */
+export function modelRequestBytes(
+  request: Pick<GuardedModelRequest<unknown>, 'system' | 'parts' | 'output'>,
+): number {
+  const schema = JSON.stringify(request.output.jsonSchema);
+  let bytes =
+    jsonStringBytes(request.system) +
+    utf8.encode(schema).byteLength +
+    jsonStringBytes(schema);
+  for (const part of request.parts) {
+    if (part.kind === 'instructions') {
+      bytes += jsonStringBytes(part.text);
+      continue;
+    }
+    // A value JSON cannot hold gives undefined at run time, which counts
+    // nothing here and which the guard refuses.
+    bytes += jsonStringBytes(JSON.stringify(part.value));
+  }
+  return bytes;
+}
+
 // How often a boundary is drawn before the guard gives up. A boundary of
 // 64 random bits that one of the texts already holds is no accident, so a
 // second collision ends the call.

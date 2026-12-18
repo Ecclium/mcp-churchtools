@@ -172,6 +172,24 @@ describe('preparing a run', () => {
     ]);
   });
 
+  // ECCLIUM_REDACTION=strict is an upper bound for the runner: no entry of
+  // the policy lowers the data of a model below it (ADR 0033).
+  it('keeps the level strict of the configuration over an entry that allows standard', () => {
+    const allowed = context(policyOf([entry({ modelRedaction: 'standard' })]));
+    const strict = prepareRun(loadedOf(routineValue({ output: wikiOutput })), {
+      ...allowed,
+      redaction: 'strict',
+    });
+    if (!strict.ok) throw new Error(strict.code);
+    expect(strict.run.redaction).toBe('strict');
+    const standard = prepareRun(
+      loadedOf(routineValue({ output: wikiOutput })),
+      { ...allowed, redaction: 'standard' },
+    );
+    if (!standard.ok) throw new Error(standard.code);
+    expect(standard.run.redaction).toBe('standard');
+  });
+
   it('takes a target named as its page', () => {
     const prepared = prepareRun(
       loadedOf(routineValue({ output: wikiOutput })),
@@ -1138,6 +1156,67 @@ describe('a run that ends at the section', () => {
       violations: ['webAddress'],
     });
     expect(warned).toEqual(['run_section_refused']);
+  });
+
+  // Data beyond what the transport to a model takes end the run before
+  // the call, for good, instead of as an internal fault (ADR 0033).
+  it('ends a run whose request to the model would be too large, without asking the model', async () => {
+    const prepared = prepareRun(loadedOf(routineValue()), context());
+    if (!prepared.ok) throw new Error(prepared.code);
+    const read: RunRead = () => {
+      const outcome = redactedOutcome({
+        events: [{ id: 1, name: 'x'.repeat(1_100_000) }],
+      });
+      if (!outcome.ok) throw new Error('no data');
+      return Promise.resolve({
+        ok: true,
+        data: outcome.data,
+        entries: 0,
+        more: false,
+        persons: {},
+      });
+    };
+    let asked = 0;
+    const model = guardModelProvider(
+      createMockModelProvider({
+        kind: 'obedient',
+        respond: () => {
+          asked += 1;
+          return { liste: [] };
+        },
+      }).provider,
+    );
+    const warned: string[] = [];
+    const result = await executeRun(
+      prepared.run,
+      {
+        at: Date.UTC(2026, 10, 9, 5),
+        period: { isoWeek: '2026-W46', date: '2026-11-09', month: '2026-11' },
+      },
+      {
+        read,
+        model,
+        policy: policyOf(),
+        log: {
+          debug: () => undefined,
+          info: () => undefined,
+          warn: (event) => {
+            warned.push(event);
+          },
+          error: () => undefined,
+        },
+        clock: { now: () => Date.UTC(2026, 10, 9, 5) },
+      },
+      new AbortController().signal,
+    );
+    expect(result).toEqual({
+      kind: 'failed',
+      step: 'model',
+      code: 'run_prompt_too_large',
+      final: true,
+    });
+    expect(asked).toBe(0);
+    expect(warned).toContain('run_prompt_too_large');
   });
 
   it('renders a fixed text for a name the content policy refuses and logs how many', async () => {

@@ -54,6 +54,7 @@ describe('the audit end of a run', () => {
   it.each([
     'run_calls_exhausted',
     'run_items_exhausted',
+    'run_prompt_too_large',
     'run_person_unknown',
     'run_page_date_missing',
   ])('turns the engine code %s into validation, not refused', (code) => {
@@ -196,6 +197,7 @@ describe('the severity of a run', () => {
     'run_person_unknown',
     'run_calls_exhausted',
     'run_items_exhausted',
+    'run_prompt_too_large',
     'run_page_date_missing',
   ])('is data for a final %s', (code) => {
     expect(severityOf(failed(code, true))).toBe('data');
