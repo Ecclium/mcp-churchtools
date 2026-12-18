@@ -28,7 +28,7 @@ import {
 import { type ExitCode, exitCodes } from '../exit-codes.js';
 import { problemText, warningText } from '../messages/index.js';
 import type { Output } from '../output/index.js';
-import { egressWarnings } from '../runner/start.js';
+import { runnerStartWarnings } from '../runner/start.js';
 import { egressTargetsOf, renderEgressAcl } from './acl.js';
 import { egressInitTexts } from './texts.js';
 
@@ -70,9 +70,10 @@ export function initEgress(options: EgressInitOptions): ExitCode {
     output.stderr(egressInitTexts.config_invalid);
     return exitCodes.invalidConfig;
   }
-  // The same warnings about the proxy as at the start of the runner.
+  // The same warnings as at the start of the runner, the one about the
+  // trust store included (ADR 0035, ADR 0056).
   for (const code of loaded.report.warnings) {
-    if (egressWarnings.includes(code)) output.stderr(warningText(code));
+    if (runnerStartWarnings.includes(code)) output.stderr(warningText(code));
   }
   const found = egressTargetsOf(loaded.config);
   if (!found.ok) {

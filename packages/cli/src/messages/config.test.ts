@@ -688,7 +688,9 @@ describe('the catalog of messages', () => {
     ]) {
       expect(text).toContain(`‹${name}›`);
     }
-    expect(text).toContain('das Token mitlesen');
+    expect(text).toContain('das Token oder den Schlüssel mitlesen');
+    expect(text).toContain('Anbieter eines Modells');
+    expect(text).toContain('des Runners');
   });
 
   it.each([
