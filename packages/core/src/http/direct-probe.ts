@@ -22,14 +22,15 @@ import { transportLimits } from './transport.js';
  * What the check found: a connection that stood, or none. `dns`: the name
  * did not resolve. `timeout`: nothing came about within the connect limit,
  * which counts the lookup of the name as well, so it does not show whether
- * the name resolved. `no_connection`: the connection was refused or had no
- * route, or the failure did not say.
+ * the name resolved. `resolved`: the name resolved, and the connection
+ * was refused or had no route, which a code of the attempt to connect
+ * shows. `no_connection`: the failure did not say how far it came.
  */
 export type DirectProbe =
   | { readonly connected: true }
   | {
       readonly connected: false;
-      readonly reason: 'dns' | 'timeout' | 'no_connection';
+      readonly reason: 'dns' | 'timeout' | 'resolved' | 'no_connection';
     };
 
 /** What the check is made with. */
@@ -56,6 +57,14 @@ const dnsCodes: readonly string[] = Object.freeze([
   'EAI_FAIL',
   'EAI_NODATA',
   'EAI_NONAME',
+]);
+
+// Codes of an attempt to connect to an address, which come only after the
+// name resolved.
+const connectCodes: readonly string[] = Object.freeze([
+  'ECONNREFUSED',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
 ]);
 
 /**
@@ -117,7 +126,9 @@ export async function probeDirectWith(
         ? 'dns'
         : timeoutCodes.includes(code)
           ? 'timeout'
-          : 'no_connection',
+          : connectCodes.includes(code)
+            ? 'resolved'
+            : 'no_connection',
     });
   };
   return new Promise((resolve) => {

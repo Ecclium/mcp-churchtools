@@ -70,7 +70,18 @@ describe('probeDirect', () => {
     },
   );
 
-  it.each(['ECONNREFUSED', 'ENETUNREACH', undefined])(
+  it.each(['ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH'])(
+    'gives resolved for %s, which comes only after the name resolved',
+    async (code) => {
+      expect(
+        await probeDirectWith(target, (_, callback) => {
+          callback(Object.assign(new Error('x'), { code }), null);
+        }),
+      ).toEqual({ connected: false, reason: 'resolved' });
+    },
+  );
+
+  it.each(['ECONNRESET', undefined])(
     'gives no_connection for %s',
     async (code) => {
       expect(

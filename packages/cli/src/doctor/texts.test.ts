@@ -51,7 +51,7 @@ describe('the texts of ecclium doctor', () => {
         { kind: 'subdomain', probe: { ok: true } },
         { kind: 'port', probe: { ok: false, reason: 'refused', status: 403 } },
       ],
-      direct: { connected: false, reason: 'no_connection' },
+      direct: { connected: false, reason: 'resolved' },
     };
     const { lines, findings } = egressSection(check, false);
     expect(lines).toContain(
