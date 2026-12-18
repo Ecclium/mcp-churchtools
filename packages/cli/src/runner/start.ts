@@ -145,8 +145,8 @@ export interface RunnerStartOptions {
  * The catalog of the runner: every read tool of the core except the
  * toolsets `docs` and `api`. The runner refuses `ECCLIUM_TOOLSETS`, so
  * that no operator takes it for a bound (ADR 0055): a routine names its
- * tools itself, and the preparation keeps only those a routine may rely on. `docs` needs the built index and `api` holds no tool
- * for routines. With writing on, the write tools of the core are in it,
+ * tools itself, and the preparation keeps only those a routine may rely
+ * on. `docs` needs the built index and `api` holds no tool for routines. With writing on, the write tools of the core are in it,
  * among them `ct_wiki_page_append_section`.
  *
  * @param config - The configuration of the runner.

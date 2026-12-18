@@ -1976,7 +1976,7 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
   // (ADR 0056).
   trust_store_extended: message(
     'Node.js vertraut nicht nur den mitgelieferten Zertifizierungsstellen.',
-    'Mindestens eine der Einstellungen ‹NODE_EXTRA_CA_CERTS›, ‹NODE_USE_SYSTEM_CA›, ‹SSL_CERT_FILE›, ‹SSL_CERT_DIR›, ‹--use-system-ca› und ‹--use-openssl-ca› ist gesetzt. Wer eine der zusätzlichen Zertifizierungsstellen kontrolliert, kann sich als Ihre ChurchTools-Instanz oder als Anbieter eines Modells ausgeben und das Token oder den Schlüssel mitlesen.',
+    'Mindestens eine der Einstellungen ‹NODE_EXTRA_CA_CERTS›, ‹NODE_USE_SYSTEM_CA›, ‹SSL_CERT_FILE›, ‹SSL_CERT_DIR›, ‹--use-system-ca› und ‹--use-openssl-ca› ist gesetzt. Wer eine der zusätzlichen Zertifizierungsstellen kontrolliert, kann sich als Ihre ChurchTools-Instanz ausgeben, beim Runner auch als Anbieter eines Modells, und das Token oder den Schlüssel mitlesen.',
     'Behalten Sie die Einstellung nur, wenn das Zertifikat Ihrer Instanz oder Ihres Anbieters von einer eigenen Zertifizierungsstelle stammt. Sonst entfernen Sie sie aus der Konfiguration des KI-Assistenten oder des Runners.',
   ),
   // On every start, because a retention below a year is shorter than what

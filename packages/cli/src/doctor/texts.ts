@@ -253,7 +253,7 @@ const outsideTexts = (
   };
 };
 
-// Without the name of ChurchTools, which shows only with `--show-values`.
+// Never with the name of ChurchTools, also not with `--show-values`.
 const widerLabels: Readonly<Record<WiderProbe['kind'], string>> = {
   subdomain: 'Ein Name unter dem von ChurchTools',
   port: 'ChurchTools auf einem anderen Port',
