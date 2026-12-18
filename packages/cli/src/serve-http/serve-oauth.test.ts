@@ -139,7 +139,10 @@ const serviceWith = (keys: TestIssuer['jwks']): Service => ({
 });
 
 const opened: { close: () => Promise<void> }[] = [];
+// The doubles of ChurchTools the starts built, to read their requests.
+const churchTools: MockedHttpTransport[] = [];
 afterEach(async () => {
+  churchTools.length = 0;
   await Promise.all(
     opened.splice(0).map((double) => double.close().catch(() => undefined)),
   );
@@ -238,6 +241,7 @@ const ctTransport = (settings: HttpTransportOptions) => {
     })
     .persist();
   opened.push(double);
+  churchTools.push(double);
   return double.transport;
 };
 
@@ -1162,6 +1166,36 @@ describe('ecclium serve-http in the OAuth mode', () => {
       errorCode: 'permission',
     });
     expect(authLines(session)).toEqual([]);
+    await session.stop();
+  });
+
+  it('sends ChurchTools only the token of the service account, never the token of a client (ADR 0037)', async () => {
+    const issuer = createTestIssuer('ES256');
+    const bearer = createBearerToken();
+    const session = start(
+      {
+        ...environmentOf(),
+        ECCLIUM_HTTP_TOKENS_FILE: tokensFileWith(privateDir('tokens'), bearer),
+      },
+      serviceWith(issuer.jwks),
+    );
+    const app = await session.bound;
+    const jwt = tokenOf(issuer);
+    for (const token of [jwt, bearer]) {
+      const response = await post(app, token, 'tools/call', {
+        name: 'ct_whoami',
+        arguments: {},
+      });
+      expect(response.status).toBe(200);
+    }
+    const calls = churchTools.flatMap((double) => double.calls());
+    expect(calls.map((call) => call.path)).toContain('/api/whoami');
+    for (const call of calls) {
+      expect(call.headers['authorization']).toBe(`Login ${canary.token.value}`);
+      const sent = JSON.stringify(call);
+      expect(sent).not.toContain(jwt);
+      expect(sent).not.toContain(bearer);
+    }
     await session.stop();
   });
 
