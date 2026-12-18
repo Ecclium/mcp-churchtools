@@ -139,7 +139,7 @@ interface Command {
 
 const commands: readonly Command[] = Object.freeze(
   [
-    { words: ['config', 'check'], options: ['show-values', 'runner'] },
+    { words: ['config', 'check'], options: ['show-values', 'runner', 'http'] },
     { words: ['audit', 'verify'], options: ['log'] },
     {
       words: ['audit', 'show'],
@@ -240,6 +240,7 @@ type Call =
       readonly kind: 'check';
       readonly showValues: boolean;
       readonly runner: boolean;
+      readonly http: boolean;
     }
   | { readonly kind: 'verify'; readonly logs: readonly string[] }
   | {
@@ -518,10 +519,15 @@ const readCall = (args: readonly string[]): Call => {
         days: values.days,
       };
     default:
+      // The configuration of one kind of start, as with doctor.
+      if (values.http === true && values.runner === true) {
+        return { kind: 'wrong', problem: 'option' };
+      }
       return {
         kind: 'check',
         showValues: values['show-values'] === true,
         runner: values.runner === true,
+        http: values.http === true,
       };
   }
 };
@@ -600,6 +606,7 @@ export function run(
           output,
           tokenFiles: runOptions.tokenFiles,
           load: runOptions.load,
+          transport: call.http ? 'http' : 'stdio',
         });
       }
       case 'verify':

@@ -206,7 +206,7 @@ Alle Zähler beginnen beim Start bei 0 und nennen weder Tokens noch Adressen, Pf
 - **Nach einem Vorfall mit einem Bearer-Token:** Widerrufen Sie es zuerst mit `ecclium token revoke <Name>`, das wirkt ab der nächsten Anfrage. Wissen Sie nicht, welches betroffen ist, widerrufen Sie alle und legen für jeden Client ein neues an. Im OAuth-Modus sperren Sie die Person oder ihre Sitzungen im Anmeldedienst; ein JWT, das er schon ausgestellt hat, gilt bis zu seinem `exp`. Sehen Sie danach die Audit-Datei durch.
 - **Nach einem Vorfall mit dem Login-Token:** Ändern Sie zuerst das Passwort des Dienstkontos, erneuern Sie dann das Token wie unter [Nach einem Vorfall](dienstkonto.md#nach-einem-vorfall) und starten Sie danach den Server neu.
 - **Sicherung:** Sichern Sie die Konfiguration, die Datei der Tokens und den Zustandsordner mit der Audit-Datei. Die Token-Datei des Dienstkontos sichern Sie getrennt wie andere Zugangsdaten. Im Bundle stehen die Volumes unter [Sichern](selfhost.md#sichern).
-- **Aktualisierung:** Bauen Sie den neuen Stand, prüfen Sie mit `ecclium config check` und `ecclium doctor --http` und starten Sie den Server neu. Im Bundle gilt [Aktualisieren](selfhost.md#aktualisieren).
+- **Aktualisierung:** Bauen Sie den neuen Stand, prüfen Sie mit `ecclium config check --http` und `ecclium doctor --http` und starten Sie den Server neu. Im Bundle gilt [Aktualisieren](selfhost.md#aktualisieren).
 
 ## Grenzen dieser Version
 

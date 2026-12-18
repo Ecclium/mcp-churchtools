@@ -1,6 +1,7 @@
 /**
  * `ecclium config check` (ADR 0055): loads the configuration for the
- * operation over stdio and writes the report to stdout. It never asks
+ * operation over stdio, or with `--http` over HTTP, and writes the report
+ * to stdout. It never asks
  * ChurchTools, and its exit code tells whether the configuration is valid.
  *
  * @packageDocumentation
@@ -40,6 +41,11 @@ export interface ConfigCheckOptions {
   readonly stateDirFiles?: StateDirFileSystem | undefined;
   /** Replaces the loader, for tests. */
   readonly load?: ((sources: ConfigSources) => ConfigResult) | undefined;
+  /**
+   * The start whose rules the check applies: over stdio if left out, or
+   * over HTTP, where other variables hold.
+   */
+  readonly transport?: 'stdio' | 'http' | undefined;
 }
 
 /**
@@ -67,7 +73,7 @@ export function checkConfig(
   const load = options.load ?? loadConfig;
   const result = load({
     environment: options.environment,
-    transport: 'stdio',
+    transport: options.transport ?? 'stdio',
     execArgv: options.execArgv,
     tokenFiles: options.tokenFiles,
     stateDirFiles: options.stateDirFiles,

@@ -190,7 +190,7 @@ docker compose run --rm -T runner-cli init egress > egress/targets.conf.neu && m
 Ersetzen Sie die Liste nur, wenn der Befehl mit 0 endet, und hängen Sie nie eine Liste an eine bestehende an ([Liste der Ziele erzeugen](egress.md#liste-der-ziele-erzeugen)). Nach jeder Änderung von `ECCLIUM_CHURCHTOOLS_URL`, der Anbieter, der Ping-URL oder von `ECCLIUM_EGRESS_ALLOW_LAN` in `runner.env` erzeugen Sie die Liste neu und starten Squid neu, wenn er schon läuft: `docker compose restart egress`. Dann prüfen Sie die Konfiguration beider:
 
 ```sh
-docker compose run --rm -T cli config check
+docker compose run --rm -T cli config check --http
 docker compose run --rm -T runner-cli config check --runner
 ```
 
