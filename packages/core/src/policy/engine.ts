@@ -281,6 +281,17 @@ const matchEntries = (
     return how === undefined ? [] : [{ entry, how }];
   });
   const exact = covering.filter((item) => item.how === 'exact');
+  // An entry for this page under another category: the page moved, or the
+  // operator named it there. The entry of its category now must not widen
+  // to it unseen, so the write waits for the operator.
+  if (exact.length === 0 && request.target.kind === 'wiki_page') {
+    const [, pageGuid] = idsOf(request.target.key);
+    const named = entries.some(
+      (entry) =>
+        entry.target.kind === 'wiki_page' && entry.target.guid === pageGuid,
+    );
+    if (named) return undefined;
+  }
   // The most specific entries alone: those of the page, else those of its
   // category.
   const candidates = exact.length > 0 ? exact : covering;

@@ -91,7 +91,7 @@ export const policyTargetKinds: readonly {
     label: 'Seite des Wikis',
     parts: 'beide',
     covers:
-      'Nur diese Seite. Ein Eintrag für die Seite geht dem ihrer Kategorie vor.',
+      'Nur diese Seite. Ein Eintrag für die Seite geht dem ihrer Kategorie vor. Liegt die Seite inzwischen in einer anderen Kategorie als der des Eintrags, gilt dort weder er noch der Eintrag der neuen Kategorie: Der Schreibvorgang wartet mit dem Grund `no_entry` in der Freigabe-Warteschlange, bis Sie den Eintrag nachführen.',
   },
   {
     kind: 'calendar',

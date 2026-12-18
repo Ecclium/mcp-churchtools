@@ -174,6 +174,39 @@ describe('matchPolicy', () => {
     ).toMatchObject({ kind: 'entry', maxPerDay: 10 });
   });
 
+  it('sends a write to a page whose entry names another category to the queue', () => {
+    // The operator named the page with its category; it now lies in
+    // another one, whose entry must not widen to it unseen.
+    const policy = policyOf([
+      entry(category, ['ct_wiki_page_append_section'], 10),
+      // The same tool as the category, with a narrower limit.
+      entry(
+        { ...page, categoryId: 21 },
+        ['ct_wiki_page_append_section', 'ct_wiki_page_update'],
+        2,
+      ),
+    ]);
+    for (const tool of ['ct_wiki_page_append_section', 'ct_wiki_page_update']) {
+      expect(
+        matchPolicy(policy, request('wiki_page', `12/${guid}`, tool)),
+        tool,
+      ).toEqual({ kind: 'queue', reason: 'no_entry' });
+    }
+    // In the category the entry names, it holds as before.
+    expect(
+      matchPolicy(
+        policy,
+        request('wiki_page', `21/${guid}`, 'ct_wiki_page_update'),
+      ),
+    ).toMatchObject({ kind: 'entry', maxPerDay: 2 });
+    expect(
+      matchPolicy(
+        policy,
+        request('wiki_page', `12/${otherGuid}`, 'ct_wiki_page_append_section'),
+      ),
+    ).toMatchObject({ kind: 'entry', maxPerDay: 10 });
+  });
+
   it('matches calendars with their appointments, resources, groups and services', () => {
     const policy = policyOf([
       entry({ kind: 'calendar', id: 3, name: 'Gottesdienste' }, [
@@ -424,6 +457,22 @@ describe('matchPolicy for a run of a routine', () => {
       kind: 'queue',
       reason: 'no_entry',
     });
+  });
+
+  it('sends a write to a page whose entry names another category to the queue', () => {
+    const policy = unattendedOf([
+      routineEntry(category, [append], { maxPerRun: 3, maxPerDay: 6 }),
+      routineEntry({ ...page, categoryId: 21 }, [append], {
+        maxPerRun: 1,
+        maxPerDay: 1,
+      }),
+    ]);
+    expect(
+      matchPolicy(policy, runRequest('wiki_page', `12/${guid}`, append)),
+    ).toEqual({ kind: 'queue', reason: 'no_entry' });
+    expect(
+      matchPolicy(policy, runRequest('wiki_page', `12/${otherGuid}`, append)),
+    ).toMatchObject({ kind: 'entry', maxPerRun: 3, maxPerDay: 6 });
   });
 
   it('takes only the entries of its own routine, not those of another or of the interactive part', () => {

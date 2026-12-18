@@ -96,7 +96,7 @@ Ein Ziel ist immer eine Kennung mit dem Namen, den Sie erwarten, nie der ganze M
 | Art | Was | Teil | Was ein Eintrag erlaubt |
 | --- | --- | --- | --- |
 | `wiki_category` | Kategorie des Wikis | beide | Neue Seiten in der Kategorie und Änderungen an jeder ihrer Seiten. |
-| `wiki_page` | Seite des Wikis | beide | Nur diese Seite. Ein Eintrag für die Seite geht dem ihrer Kategorie vor. |
+| `wiki_page` | Seite des Wikis | beide | Nur diese Seite. Ein Eintrag für die Seite geht dem ihrer Kategorie vor. Liegt die Seite inzwischen in einer anderen Kategorie als der des Eintrags, gilt dort weder er noch der Eintrag der neuen Kategorie: Der Schreibvorgang wartet mit dem Grund `no_entry` in der Freigabe-Warteschlange, bis Sie den Eintrag nachführen. |
 | `calendar` | Kalender | beide | Neue Termine im Kalender und Änderungen an seinen Terminen. |
 | `resource` | Ressource | beide | Buchungen der Ressource. |
 | `group` | Gruppe | nur `interactive` | Mitglieder der Gruppe hinzufügen oder entfernen. |
