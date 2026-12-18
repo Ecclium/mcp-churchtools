@@ -635,6 +635,10 @@ const resetStandIns = async (): Promise<void> => {
 
 // --- Proofs ---------------------------------------------------------------
 
+// The escapes of the text of a workflow command.
+const annotationText = (text: string): string =>
+  text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+
 // Runs a proof after waiting, if need be, until no change of day falls
 // into its window. A proof that goes on the state of the one before passes
 // 0 and lets the one before wait for both.
@@ -660,7 +664,14 @@ const proof = async (
   }
   proofs.push({ name, failures, ms: Date.now() - started });
   say(`${failures.length === 0 ? 'OK    ' : 'FEHLER'} ${name}`);
-  for (const failure of failures) say(`       ${failure}`);
+  for (const failure of failures) {
+    say(`       ${failure}`);
+    // In GitHub Actions also as an annotation, which the page of the run
+    // shows without the log.
+    if (process.env['GITHUB_ACTIONS'] === 'true') {
+      say(`::error::${annotationText(`${name}: ${failure}`)}`);
+    }
+  }
 };
 
 const expectCode = (
