@@ -200,6 +200,33 @@ export function hiddenCharactersNote(removed: number): string {
   return ` [ecclium: ${String(removed)} hidden characters removed]`;
 }
 
+const notePrefix = ' [ecclium: ';
+const noteSuffix = ' hidden characters removed]';
+
+/**
+ * The text without the {@link hiddenCharactersNote} at its end, if it
+ * ends with one, so that a title that lost hidden characters compares
+ * with the same title in a link (ADR 0024). A note elsewhere stays.
+ *
+ * @param text - A text the cleaning may have ended with its note.
+ * @returns The text without that note.
+ * @example
+ * ```ts
+ * withoutHiddenCharactersNote('Protokoll [ecclium: 1 hidden characters removed]');
+ * // 'Protokoll'
+ * ```
+ */
+export function withoutHiddenCharactersNote(text: string): string {
+  if (!text.endsWith(noteSuffix)) return text;
+  const start = text.lastIndexOf(notePrefix);
+  if (start === -1) return text;
+  const count = text.slice(start + notePrefix.length, -noteSuffix.length);
+  // The count as hiddenCharactersNote writes it: digits, no leading zero.
+  let digits = count.length > 0 && count[0] !== '0';
+  for (const sign of count) digits &&= sign >= '0' && sign <= '9';
+  return digits ? text.slice(0, start) : text;
+}
+
 /**
  * Removes hidden characters and, if it removed any, ends the text with
  * {@link hiddenCharactersNote}. The note holds no hidden character, so

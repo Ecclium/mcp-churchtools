@@ -5,6 +5,7 @@ import {
   hiddenCharactersNote,
   readableView,
   removeHiddenCharacters,
+  withoutHiddenCharactersNote,
 } from './unicode.js';
 
 // Hidden characters are written by code point, so that none of them stands
@@ -184,6 +185,27 @@ describe('readableView', () => {
       expect(readableView(`a${u(code)}b`).text).toBe('a b');
     }
     expect(readableView('')).toEqual({ text: '', at: [0] });
+  });
+});
+
+describe('withoutHiddenCharactersNote', () => {
+  it('takes the note of the cleaning off the end of a text and nothing else', () => {
+    expect(
+      withoutHiddenCharactersNote(cleanText(`Pro${u(0x200b)}tokoll`)),
+    ).toBe('Protokoll');
+    expect(withoutHiddenCharactersNote(`a${hiddenCharactersNote(12)}`)).toBe(
+      'a',
+    );
+    for (const text of [
+      'Protokoll',
+      `${hiddenCharactersNote(1)} danach`,
+      'a [ecclium:  hidden characters removed]',
+      'a [ecclium: 01 hidden characters removed]',
+      'a [ecclium: 1x hidden characters removed]',
+      'a hidden characters removed]',
+    ]) {
+      expect(withoutHiddenCharactersNote(text), text).toBe(text);
+    }
   });
 });
 

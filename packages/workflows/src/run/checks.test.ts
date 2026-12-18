@@ -398,6 +398,35 @@ describe('the checks of the core', () => {
     ]);
   });
 
+  it('find a page whose title lost hidden characters, by its title without the note', async () => {
+    // The pipeline removed a sign of zero width from the title and ended
+    // it with its note; the link in the text lost the same sign.
+    const cleaned = {
+      1: [
+        {
+          guid: 'seite-protokoll',
+          title: 'Protokoll [ecclium: 1 hidden characters removed]',
+          modifiedDate: '2026-11-01T08:00:00Z',
+          parts: ['Kein Link.'],
+        },
+        {
+          guid: 'seite-verweis',
+          title: 'Verweis',
+          modifiedDate: '2026-11-01T08:00:00Z',
+          // Also a link that writes the hidden sign as an escape.
+          parts: [
+            '[P](/wiki/1/Protokoll) [E](/wiki/1/Proto%E2%80%8Bkoll) [A](/wiki/1/Anhang)',
+          ],
+        },
+      ],
+    };
+    const checked = await run([links], standIn(cleaned));
+    if (!checked.ok) throw new Error(checked.code);
+    expect(checked.blocks['brokenLinks']).toEqual([
+      { page: 'Gemeinde › Verweis', link: 'Gemeinde › Anhang' },
+    ]);
+  });
+
   it('read every part of a page from the version of its first part', async () => {
     const calls: { tool: string; input: unknown }[] = [];
     await run([links], standIn(wiki, calls));
