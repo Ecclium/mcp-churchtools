@@ -362,6 +362,9 @@ export async function executeRun(
     );
   }
 
+  if (checked.hiddenNames > 0) {
+    log.warn('run_names_hidden', { count: checked.hiddenNames });
+  }
   return rendered(checked.blocks, checked.entries, contacts, read.calls, {
     provider: model.info,
     attempts: answer.attempts,

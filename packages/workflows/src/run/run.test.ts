@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { checkRoutine } from '../routine/check.js';
 import type { LoadedRoutine } from '../routine/loader.js';
 import { parseTemplate } from '../routine/template.js';
-import { checkAnswer, unnamedPerson } from './answer.js';
+import { checkAnswer, hiddenName, unnamedPerson } from './answer.js';
 import { datesRule, isDay, relativeDayOf, runDaysOf } from './days.js';
 import { executeRun } from './execute.js';
 import { readInputs, type RunRead, runReadLimits } from './inputs.js';
@@ -1042,13 +1042,32 @@ describe('the limits of the reads and the names of persons', () => {
     // The normal form turns signs of full width into those of ASCII, which
     // the template then escapes.
     expect(nameOf('＊＊Max＊＊')).toBe('**Max**');
-    expect(nameOf('Max\n\n# Neu')).toMatchObject({
-      ok: false,
-      violations: ['unsupported'],
-    });
-    expect(nameOf('Max [ecclium: 1 hidden characters removed]')).toMatchObject({
-      ok: false,
-    });
+    // A name the policy refuses is no fault of the model: the report shows
+    // a fixed text for it, and the run counts it.
+    for (const name of [
+      'Max\n\n# Neu',
+      'Max [ecclium: 1 hidden characters removed]',
+      'Max v.Mustermann',
+      'Anna [Beispiel]',
+    ]) {
+      expect(nameOf(name), name).toBe(hiddenName);
+    }
+    const checked = checkAnswer(
+      {
+        liste: [
+          { text: 'Probe', tag: '2026-11-16', zahl: 3, person: 'p' },
+          { text: 'Probe', tag: '2026-11-16', zahl: 3, person: 'p' },
+          { text: 'Probe', tag: '2026-11-16', zahl: 3, person: 'q' },
+        ],
+      },
+      blocks,
+      new Map([
+        ['p', 'Max v.Mustermann'],
+        ['q', 'Max'],
+      ]),
+      new Set(),
+    );
+    expect(checked).toMatchObject({ ok: true, hiddenNames: 2, entries: 3 });
   });
 });
 
@@ -1119,6 +1138,61 @@ describe('a run that ends at the section', () => {
       violations: ['webAddress'],
     });
     expect(warned).toEqual(['run_section_refused']);
+  });
+
+  it('renders a fixed text for a name the content policy refuses and logs how many', async () => {
+    const prepared = prepareRun(loadedOf(routineValue()), context());
+    if (!prepared.ok) throw new Error(prepared.code);
+    const pseudonym = `p1_${'a'.repeat(39)}`;
+    const read: RunRead = () => {
+      const outcome = redactedOutcome({ events: [] });
+      if (!outcome.ok) throw new Error('no data');
+      return Promise.resolve({
+        ok: true,
+        data: outcome.data,
+        entries: 0,
+        more: false,
+        persons: { [pseudonym]: 'Max v.Mustermann' },
+      });
+    };
+    const warned: [string, unknown][] = [];
+    const model = guardModelProvider(
+      createMockModelProvider({
+        kind: 'obedient',
+        respond: () => ({
+          liste: [
+            { text: 'Probe', tag: '2026-11-16', zahl: 3, person: pseudonym },
+          ],
+        }),
+      }).provider,
+    );
+    const result = await executeRun(
+      prepared.run,
+      {
+        at: Date.UTC(2026, 10, 9, 5),
+        period: { isoWeek: '2026-W46', date: '2026-11-09', month: '2026-11' },
+      },
+      {
+        read,
+        model,
+        policy: policyOf(),
+        log: {
+          debug: () => undefined,
+          info: () => undefined,
+          warn: (event, fields) => {
+            warned.push([event, fields]);
+          },
+          error: () => undefined,
+        },
+        clock: { now: () => Date.UTC(2026, 10, 9, 5) },
+      },
+      new AbortController().signal,
+    );
+    expect(result.kind).toBe('rendered');
+    expect(result.kind === 'rendered' && result.section).toContain(
+      '(Name nicht darstellbar)',
+    );
+    expect(warned).toEqual([['run_names_hidden', { count: 1 }]]);
   });
 
   it('names a breach of the content policy before an unknown person in the same answer', async () => {

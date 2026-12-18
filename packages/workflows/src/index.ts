@@ -68,6 +68,7 @@ export {
   type AnswerCheck,
   checkAnswer,
   type FilledBlocks,
+  hiddenName,
   unnamedPerson,
 } from './run/answer.js';
 export {

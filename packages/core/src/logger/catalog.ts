@@ -273,6 +273,7 @@ export const logEvents = Object.freeze({
   run_model_answered: entry('info', 'attempt', 'durationMs'),
   run_model_failed: entry('warn', 'code', 'durationMs'),
   run_answer_refused: entry('warn', 'count'),
+  run_names_hidden: entry('warn', 'count'),
   run_section_refused: entry('warn'),
   run_rendered: entry('info', 'count', 'durationMs'),
   // The write of a run (ADR 0032): written, skipped as written already,
