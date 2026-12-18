@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { sealRedacted } from '../redaction/redacted.js';
-import { modelTransportLimits } from '../http/transport.js';
 import {
   type GuardedModelRequest,
   guardModelProvider,
@@ -650,8 +649,8 @@ describe('the size of a request to a model', () => {
   });
 
   it('stays below what the transport to a model takes', () => {
-    expect(maxModelRequestBytes).toBeLessThan(
-      modelTransportLimits.maxRequestBytes,
-    );
+    // The 2 MiB of the transport to a model (ADR 0056), which this test
+    // may not import.
+    expect(maxModelRequestBytes).toBeLessThan(2 * 1024 * 1024);
   });
 });
