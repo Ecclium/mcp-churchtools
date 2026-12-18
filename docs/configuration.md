@@ -85,7 +85,7 @@ Legt fest, ob der Server nur liest. Mit `true` registriert er keine Schreib-Tool
 
 ## `ECCLIUM_REDACTION`
 
-Stufe der Maskierung. `standard` maskiert E-Mail-Adressen, Telefonnummern und Geburtsdaten und ersetzt Strasse, Postleitzahl und Koordinaten einer Adresse und Beträge durch eine Marke. `off` schaltet die Masken ab, nur im Betrieb über stdio und mit einer Warnung beim Start. `strict` kürzt zusätzlich Nachnamen auf den ersten Buchstaben, ersetzt die Kennungen von Personen durch Pseudonyme und prüft Freitext auf E-Mail-Adressen, Telefonnummern, IBAN und AHV-Nummern. Es braucht `ECCLIUM_PSEUDONYM_KEY_FILE` und geht nicht zusammen mit dem Toolset `api`.
+Stufe der Maskierung. `standard` maskiert E-Mail-Adressen, Telefonnummern und Geburtsdaten und ersetzt Strasse, Postleitzahl und Koordinaten einer Adresse und Beträge durch eine Marke. `off` schaltet die Masken ab, nur im Betrieb über stdio und mit einer Warnung beim Start. `strict` kürzt zusätzlich Nachnamen auf den ersten Buchstaben, ersetzt die Kennungen von Personen durch Pseudonyme und prüft Freitext auf E-Mail-Adressen, Telefonnummern, IBAN und AHV-Nummern. Es braucht `ECCLIUM_PSEUDONYM_KEY_FILE` und geht nicht zusammen mit dem Toolset `api`. Beim Runner ist die Stufe eine Obergrenze für die Daten an ein Modell: Mit `strict` gibt jede Routine dem Modell ihre Daten in `strict`, auch wenn die Richtlinie `standard` erlaubt; mit `standard` entscheidet die Richtlinie.
 
 ## `ECCLIUM_PSEUDONYM_KEY_FILE`
 

@@ -175,9 +175,9 @@ export function composeToolPipeline(options: ComposeOptions): ComposedPipeline {
       throw new TypeError('The level strict has no key.');
     }
     // A run of the runner reads at the level its policy allows for the
-    // model, `strict` unless an entry allows `standard`, whatever the level
-    // of the configuration is (ADR 0033); with a key, its pipeline has the
-    // keys for both.
+    // model, `strict` unless an entry allows `standard` and the level of the
+    // configuration is not `strict`, its upper bound (ADR 0033); with a
+    // key, its pipeline has the keys for both.
     const strict =
       config.pseudonymKey !== undefined &&
       (config.redaction === 'strict' || config.transport === 'runner');

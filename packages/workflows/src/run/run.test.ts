@@ -172,6 +172,24 @@ describe('preparing a run', () => {
     ]);
   });
 
+  // ECCLIUM_REDACTION=strict is an upper bound for the runner: no entry of
+  // the policy lowers the data of a model below it (ADR 0033).
+  it('keeps the level strict of the configuration over an entry that allows standard', () => {
+    const allowed = context(policyOf([entry({ modelRedaction: 'standard' })]));
+    const strict = prepareRun(loadedOf(routineValue({ output: wikiOutput })), {
+      ...allowed,
+      redaction: 'strict',
+    });
+    if (!strict.ok) throw new Error(strict.code);
+    expect(strict.run.redaction).toBe('strict');
+    const standard = prepareRun(
+      loadedOf(routineValue({ output: wikiOutput })),
+      { ...allowed, redaction: 'standard' },
+    );
+    if (!standard.ok) throw new Error(standard.code);
+    expect(standard.run.redaction).toBe('standard');
+  });
+
   it('takes a target named as its page', () => {
     const prepared = prepareRun(
       loadedOf(routineValue({ output: wikiOutput })),

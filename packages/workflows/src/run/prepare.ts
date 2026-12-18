@@ -62,6 +62,13 @@ export interface RunPrepareContext {
    * holds.
    */
   readonly preview?: boolean;
+  /**
+   * The level of the configuration, `ECCLIUM_REDACTION`, as an upper bound
+   * for the data of a model: with `strict`, no entry of the policy lowers
+   * a routine to `standard` (ADR 0033). Unset or `standard` lets the
+   * policy decide.
+   */
+  readonly redaction?: ModelRedaction;
 }
 
 /** An input with the facts of its tool. */
@@ -306,7 +313,10 @@ export function prepareRun(
       redaction:
         generate === undefined
           ? 'standard'
-          : modelRedactionOf(entries, generate.redaction),
+          : modelRedactionOf(
+              entries,
+              context.redaction === 'strict' ? 'strict' : generate.redaction,
+            ),
       ...(generate === undefined ? {} : { model: generate.model }),
       entries: Object.freeze(entries),
       ...(target === undefined ? {} : { target }),

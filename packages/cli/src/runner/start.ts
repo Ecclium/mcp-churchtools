@@ -306,6 +306,9 @@ export function startRunner(options: RunnerStartOptions): RunnerStart {
     tool: (name: string) => describeRunTool(catalog, name),
     policy: config.policy,
     models,
+    // An upper bound, never a floor: `standard` leaves it to the policy.
+    // The loader refuses `off` for the runner (ADR 0033).
+    ...(config.redaction === 'strict' ? { redaction: 'strict' as const } : {}),
   };
   // Two accounts for one routine stop the whole runner (ADR 0033), before
   // any other check of a routine could name a lesser problem first.

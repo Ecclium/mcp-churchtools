@@ -320,6 +320,17 @@ describe('ecclium config check --runner', () => {
     expect(stdout.join('\n')).not.toContain('ct_whoami');
   });
 
+  // ECCLIUM_REDACTION=strict is an upper bound: the entry that allows
+  // standard no longer lowers the wiki routine (ADR 0033).
+  it('reads every routine at strict with ECCLIUM_REDACTION=strict', () => {
+    const { check } = setup({ extra: { ECCLIUM_REDACTION: 'strict' } });
+    const { code, stdout } = check();
+    expect(code).toBe(exitCodes.ok);
+    expect(stdout).toContain(
+      `  - ‹${wikiRoutine}›: Zeitplan ‹0 6 * * MON›, Abschnitt im Wiki, Konto ‹berichte›, Modell ‹default›, Maskierung zum Modell ‹strict›`,
+    );
+  });
+
   it('says so for a single routine', () => {
     const { check } = setup({
       routines: { [draftRoutine]: { target: 'draft' } },
