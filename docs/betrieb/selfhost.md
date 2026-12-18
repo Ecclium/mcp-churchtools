@@ -13,7 +13,7 @@ Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Herstel
 
 ## Was Sie brauchen
 
-- Einen Linux-Rechner mit Docker Engine und dem Plugin Docker Compose v2, mit lokalem Dateisystem, ohne Netzlaufwerk. Für `init` braucht es Compose ab Version 2.35: Ältere Versionen starten `init` nicht, solange `server.env` und `runner.env` fehlen.
+- Einen Linux-Rechner mit Docker Engine ab Version 28.0 und dem Plugin Docker Compose v2, mit lokalem Dateisystem, ohne Netzlaufwerk. Für `init` braucht es Compose ab Version 2.35: Ältere Versionen starten `init` nicht, solange `server.env` und `runner.env` fehlen. Docker Engine ab 28.0 braucht es für das Netz `runner-int`: Ältere Versionen legen es mit der Gateway-Art `isolated` nicht an, und das Bundle startet nicht.
 - Einen Rechner mit dem Repository, Node.js, pnpm und Docker, um die Images zu bauen, wie unter [Container-Images](container.md#bauen). Das darf derselbe sein.
 - In ChurchTools zwei Dienstkonten, eines für den Server und eines für den Runner, mit Token ([Dienstkonto](dienstkonto.md)). Runner und Server teilen kein Token.
 - Für eine Routine mit Modell einen Anbieter und einen Schlüssel dafür ([Anbieter](../providers.md)).
@@ -31,7 +31,7 @@ Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Herstel
 | `init`       | Image des Servers, Profil `setup`      | `frontend`                 | keiner                                 |
 | `fix-perms`  | Image des Runners, Profil `setup`      | keines                     | keiner                                 |
 
-- `proxy` und `runner-int` sind interne Netze ohne Weg hinaus. Caddy erreicht den Server nur über `proxy`, mit der festen Adresse `192.0.2.2`, und nur ihr glaubt der Server die Kopfzeile `X-Forwarded-For` ([Rate-Limit und Reverse-Proxy](http.md#rate-limit-und-reverse-proxy)).
+- `proxy` und `runner-int` sind interne Netze ohne Weg hinaus. `runner-int` hat zudem die Gateway-Art `isolated`: Docker gibt dem Host darin keine Adresse, so erreicht der Runner auch keinen Dienst des Docker-Hosts. Caddy erreicht den Server nur über `proxy`, mit der festen Adresse `192.0.2.2`, und nur ihr glaubt der Server die Kopfzeile `X-Forwarded-For` ([Rate-Limit und Reverse-Proxy](http.md#rate-limit-und-reverse-proxy)).
 - Der Runner erreicht ChurchTools und das Modell nur über Squid ([Grenze im Netz mit Squid](egress.md)). Der Server geht über `frontend` direkt hinaus; ihn begrenzt die Positivliste im Code.
 - Jeder Container läuft mit nur lesbarem Dateisystem, `/tmp` im Speicher, ohne Capabilities, ohne neue Rechte und mit Grenzen für Prozesse und Speicher ([Container starten](container.md#container-starten)). Sein Log hält Docker in höchstens drei Dateien zu 10 MB, damit Anfragen ohne Anmeldung die Platte nicht füllen, auf der auch Audit und Zähler liegen. `fix-perms` läuft als root, aber ohne Netz und nur mit den Capabilities `CHOWN` und `FOWNER`.
 - Die Metriken des Servers antworten nur im Netz `frontend` unter `http://server:9464/metrics`, nie über Caddy und nie auf dem Rechner. Die des Runners liegen als Datei `/data/metrics/runner.prom` im Volume `runner-state` ([Runner](runner.md)).

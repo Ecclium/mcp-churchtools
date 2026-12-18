@@ -289,9 +289,13 @@ networks:
           ip_range: 192.0.2.4/30
   # Nur Caddy: Anfragen von aussen und die Zertifikate von Let's Encrypt.
   edge: {}
-  # Runner, runner-cli und egress, ohne Weg hinaus.
+  # Runner, runner-cli und egress, ohne Weg hinaus. Ohne Adresse des Hosts
+  # auf der Bridge (ab Docker Engine 28.0), damit der Runner auch keinen
+  # Dienst des Docker-Hosts erreicht.
   runner-int:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
   # Nur egress.
   egress-ext: {}
 

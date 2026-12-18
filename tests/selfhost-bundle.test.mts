@@ -489,6 +489,16 @@ describe('the ports and networks of the bundle', () => {
     }
   });
 
+  // An internal network still gives the Docker host an address on the
+  // bridge, where the runner would reach every service of the host; mode
+  // `isolated` leaves it out (ADR 0035).
+  it('give the network of the runner no address of the Docker host', () => {
+    const runnerInt = fieldsOf(fieldOf(networks, 'runner-int').lines, 4);
+    expect(fieldOf(runnerInt, 'driver_opts').lines.join('\n')).toMatch(
+      /^ {6}com\.docker\.network\.bridge\.gateway_mode_ipv4: isolated$/m,
+    );
+  });
+
   it('trust only the fixed address of Caddy, which the range of the other containers leaves out', () => {
     const proxy = fieldsOf(fieldOf(networks, 'proxy').lines, 4);
     const ipam = fieldOf(proxy, 'ipam').lines.join('\n');

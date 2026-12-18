@@ -117,8 +117,13 @@ services:
     networks: [runner-int]
 
 networks:
+  # Without an address of the host on the bridge (Docker Engine 28.0 and
+  # later), so that the runner reaches no service of the Docker host either
+  # (ADR 0035).
   runner-int:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
   egress-ext:
     internal: true
 
