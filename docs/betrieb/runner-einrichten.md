@@ -228,7 +228,7 @@ Mit `ECCLIUM_EGRESS=off` begrenzt nur die Positivliste im Code, wohin der Runner
 
 Die Compose-Datei, die beides zusammenstellt, bringt das [Bundle für das Self-Hosting](selfhost.md). Der Job `e2e` in CI startet ihn bei jedem Pull Request mit `scripts/e2e/compose.yaml`. Diese Datei ist für Tests gemacht, nicht für den Betrieb, zeigt aber die Netze und Einbindungen.
 
-Ob der Weg steht, prüft `ecclium-runner doctor --runner` dort, wo der Runner läuft: einen Tunnel zu jedem Ziel der Liste, 403 für einen Namen ausserhalb und keinen direkten Weg zu ChurchTools. Ausserdem liest er die Rechte jedes Kontos des Runners, meldet zu weite und fehlende und vergleicht die Uhr mit ChurchTools ([Prüfen mit `ecclium doctor`](doctor.md)). Den Server prüft `ecclium doctor` ohne Option oder mit `--http`. Mit `ECCLIUM_EGRESS=off` prüft er den Weg nicht und meldet das als Befund.
+Ob der Weg steht, prüft `ecclium-runner doctor --runner` dort, wo der Runner läuft: einen Tunnel zu jedem Ziel der Liste, 403 für einen Namen ausserhalb, für einen Namen unter dem von ChurchTools und für ChurchTools auf einem anderen Port und keinen direkten Weg zu ChurchTools. Ausserdem liest er die Rechte jedes Kontos des Runners, meldet zu weite und fehlende und vergleicht die Uhr mit ChurchTools ([Prüfen mit `ecclium doctor`](doctor.md)). Den Server prüft `ecclium doctor` ohne Option oder mit `--http`. Mit `ECCLIUM_EGRESS=off` prüft er den Weg nicht und meldet das als Befund.
 
 ## 13. Überwachen
 

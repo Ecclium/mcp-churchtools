@@ -2,9 +2,13 @@
  * The part of `ecclium doctor` for the outbound path (ADR 0035). It asks
  * the proxy for a tunnel to each target of the configuration, makes a TLS
  * handshake inside it and closes it without a request, then asks for a
- * tunnel to a name outside every list, which must end with 403. Last it
- * tries a TCP connection straight to ChurchTools, which must fail where the
- * proxy is the only way out.
+ * tunnel to a name outside every list, which must end with 403. Two more
+ * tunnels must end with 403 as well: one to a name under that of
+ * ChurchTools and one to ChurchTools on another port, as the list holds
+ * each target with exactly its name and port. A list by suffix, one
+ * without the rule for the port or one widened by hand lets them through.
+ * Last it tries a TCP connection straight to ChurchTools, which must fail
+ * where the proxy is the only way out.
  *
  * What it cannot show: the template of Squid refuses a private address
  * already at the rule for names outside the list, so a tunnel to one would
@@ -27,6 +31,7 @@ import {
   type DirectProbeOptions,
   type EgressTargetProbe,
   type EgressTargetProbeOptions,
+  isProbeTarget,
   probeDirect,
   probeEgressTarget,
 } from '@ecclium/mcp-churchtools-core/http';
@@ -59,6 +64,25 @@ export const outsideTarget = Object.freeze({
   port: 443,
 });
 
+/**
+ * The first label of the name under that of ChurchTools the check asks
+ * for. A proxy with the list of `ecclium init egress` refuses it before
+ * any DNS.
+ */
+export const subdomainLabel = 'ecclium-doctor';
+
+// The ports the check of another port takes, the first one no target of
+// the same name holds.
+const otherPorts: readonly number[] = Object.freeze([444, 8444, 9443]);
+
+/** A tunnel near a target of the list that the proxy must refuse. */
+export interface WiderProbe {
+  /** A name under that of ChurchTools, or ChurchTools on another port. */
+  readonly kind: 'subdomain' | 'port';
+  /** What the check found, or undefined when it did not run. */
+  readonly probe: EgressTargetProbe | undefined;
+}
+
 /** A target of the list with what its check found. */
 export interface CheckedTarget {
   readonly target: EgressTarget;
@@ -81,6 +105,8 @@ export type EgressCheck =
       readonly targets: readonly CheckedTarget[];
       /** The tunnel to the name outside the list, if it ran. */
       readonly outside: EgressTargetProbe | undefined;
+      /** The tunnels near ChurchTools, in this order: name, then port. */
+      readonly wider: readonly WiderProbe[];
       /** The direct connection to ChurchTools. */
       readonly direct: DirectProbe;
     };
@@ -141,10 +167,48 @@ export async function checkEgress(
   const outside = stopped
     ? undefined
     : await probes.target({ proxy, ...outsideTarget, tls: false });
+  if (outside !== undefined) stopped = proxyUnreachable(outside);
   // ChurchTools is always the first target of the list.
   const churchtools = found.targets[0];
   if (churchtools === undefined) {
     throw new TypeError('The list of the targets names no ChurchTools.');
+  }
+  const port = Number(churchtools.port);
+  const otherPort = otherPorts.find(
+    (candidate) =>
+      !found.targets.some(
+        (target) =>
+          target.host === churchtools.host && Number(target.port) === candidate,
+      ),
+  );
+  const near: readonly {
+    readonly kind: WiderProbe['kind'];
+    readonly host: string;
+    readonly port: number | undefined;
+  }[] = [
+    {
+      kind: 'subdomain',
+      host: `${subdomainLabel}.${churchtools.host}`,
+      port,
+    },
+    { kind: 'port', host: churchtools.host, port: otherPort },
+  ];
+  const wider: WiderProbe[] = [];
+  for (const entry of near) {
+    // A name too long for a check is not tried; the line says so.
+    const probe =
+      stopped ||
+      entry.port === undefined ||
+      !isProbeTarget(entry.host, entry.port)
+        ? undefined
+        : await probes.target({
+            proxy,
+            host: entry.host,
+            port: entry.port,
+            tls: false,
+          });
+    if (probe !== undefined) stopped = proxyUnreachable(probe);
+    wider.push(Object.freeze({ kind: entry.kind, probe }));
   }
   const direct = await probes.direct({
     host: churchtools.host,
@@ -154,6 +218,7 @@ export async function checkEgress(
     kind: 'checked',
     targets: Object.freeze(targets),
     outside,
+    wider: Object.freeze(wider),
     direct,
   });
 }

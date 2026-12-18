@@ -47,6 +47,10 @@ describe('the texts of ecclium doctor', () => {
         },
       ],
       outside: { ok: false, reason: 'no_answer' },
+      wider: [
+        { kind: 'subdomain', probe: { ok: true } },
+        { kind: 'port', probe: { ok: false, reason: 'refused', status: 403 } },
+      ],
       direct: { connected: false, reason: 'no_connection' },
     };
     const { lines, findings } = egressSection(check, false);
@@ -64,7 +68,14 @@ describe('the texts of ecclium doctor', () => {
     expect(lines).toContain(
       '  Befund: Auf den Tunnel zu ‹ecclium-doctor.invalid›, einem Namen ausserhalb jeder Liste, antwortet der Proxy nicht mit 403.',
     );
-    expect(findings).toBe(4);
+    // A list by suffix lets the name under that of ChurchTools through.
+    expect(lines).toContain(
+      '  Befund: Ein Name unter dem von ChurchTools: Der Proxy gibt einen Tunnel. Seine Liste ist weiter als die aus ‹ecclium init egress›, die jedes Ziel nur mit genau seinem Namen und Port nennt, und lässt etwa alle Namen unter einem Ziel oder jeden Port durch. Nehmen Sie die Vorlage für Squid unverändert, mit der Liste aus ‹ecclium init egress›.',
+    );
+    expect(lines).toContain(
+      '  ChurchTools auf einem anderen Port: weist der Proxy mit 403 ab, wie es sein soll.',
+    );
+    expect(findings).toBe(5);
   });
 
   it('report a proxy that answers no tunnel', () => {
@@ -78,6 +89,10 @@ describe('the texts of ecclium doctor', () => {
           },
         ],
         outside: undefined,
+        wider: [
+          { kind: 'subdomain', probe: undefined },
+          { kind: 'port', probe: undefined },
+        ],
         direct: { connected: false, reason: 'timeout' },
       },
       false,

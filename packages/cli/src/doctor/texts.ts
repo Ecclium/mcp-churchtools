@@ -25,7 +25,7 @@ import { formatNumber } from '../messages/index.js';
 import { tokensFileText } from '../token/texts.js';
 import type { AccountCheck } from './accounts.js';
 import { type ClockCheck, clockIsOff } from './clock.js';
-import type { CheckedTarget, EgressCheck } from './egress.js';
+import type { CheckedTarget, EgressCheck, WiderProbe } from './egress.js';
 import { outsideTarget } from './egress.js';
 import {
   expiringWithinDays,
@@ -253,6 +253,38 @@ const outsideTexts = (
   };
 };
 
+// Without the name of ChurchTools, which shows only with `--show-values`.
+const widerLabels: Readonly<Record<WiderProbe['kind'], string>> = {
+  subdomain: 'Ein Name unter dem von ChurchTools',
+  port: 'ChurchTools auf einem anderen Port',
+};
+
+const widerTexts = (
+  wider: WiderProbe,
+): { readonly text: string; readonly finding: boolean } => {
+  const label = widerLabels[wider.kind];
+  const { probe } = wider;
+  if (probe === undefined) {
+    return { text: `${label}: nicht geprüft.`, finding: false };
+  }
+  if (!probe.ok && probe.reason === 'refused' && probe.status === 403) {
+    return {
+      text: `${label}: weist der Proxy mit 403 ab, wie es sein soll.`,
+      finding: false,
+    };
+  }
+  if (probe.ok) {
+    return {
+      text: `${findingPrefix}${label}: Der Proxy gibt einen Tunnel. Seine Liste ist weiter als die aus ‹ecclium init egress›, die jedes Ziel nur mit genau seinem Namen und Port nennt, und lässt etwa alle Namen unter einem Ziel oder jeden Port durch. Nehmen Sie die Vorlage für Squid unverändert, mit der Liste aus ‹ecclium init egress›.`,
+      finding: true,
+    };
+  }
+  return {
+    text: `${findingPrefix}${label}: Der Proxy antwortet nicht mit 403. Er hat das Ziel also aufzulösen oder zu erreichen versucht, statt es an der Liste abzuweisen. Nehmen Sie die Vorlage für Squid unverändert.`,
+    finding: true,
+  };
+};
+
 const directTexts = (
   direct: DirectProbe,
 ): { readonly text: string; readonly finding: boolean } => {
@@ -333,6 +365,7 @@ export function egressSection(
   }
   for (const found of [
     outsideTexts(check.outside),
+    ...check.wider.map(widerTexts),
     directTexts(check.direct),
   ]) {
     lines.push(`  ${found.text}`);
