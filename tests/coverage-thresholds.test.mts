@@ -15,7 +15,7 @@ const full = { statements: 100, branches: 100, functions: 100, lines: 100 };
 describe('the thresholds of coverage', () => {
   const coverage = config.test?.coverage;
 
-  it('ask all of redaction, the outbound path, audit, pipeline, the operation catalog, the keys, the private files, the snapshots, the queue of approvals, the line diff, the write guard, the policy, the content policy, the marking, the shape of JSON, the guard of a model, the schedule and the parts of a run, 80 percent of core and the reached floor of the bridge over HTTP', () => {
+  it('ask all of redaction, the outbound path, audit, pipeline, the operation catalog, the keys, the private files, the snapshots, the queue of approvals, the line diff, the write guard, the policy, the content policy, the marking, the shape of JSON, the guard of a model, the schedule, the parts of a run and the sign-in over HTTP, 80 percent of core and the reached floor of the bridge over HTTP', () => {
     expect(coverage).toMatchObject({ provider: 'v8' });
     expect(
       coverage !== undefined && 'thresholds' in coverage
@@ -47,6 +47,8 @@ describe('the thresholds of coverage', () => {
       'packages/core/src/schedule/**': full,
       'packages/core/src/run/**': full,
       'packages/core/src/oauth/**': full,
+      'packages/core/src/bearer/**': full,
+      'packages/core/src/identity/**': full,
       'packages/server/src/http/**': {
         statements: 97,
         branches: 95,

@@ -231,6 +231,12 @@ describe('serializeBearerTokens and checkBearerTokens', () => {
 });
 
 describe('readBearerTokensFile', () => {
+  it('throws for a path that is no string', () => {
+    expect(() =>
+      readBearerTokensFile(7 as unknown as string, undefined, 'strict'),
+    ).toThrow(TypeError);
+  });
+
   it('reads a file of the user that others do not write', () => {
     const entries = [entry()];
     const path = fileWith(serializeBearerTokens(entries));

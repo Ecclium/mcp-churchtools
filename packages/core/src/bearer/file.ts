@@ -185,12 +185,11 @@ const fileSchema = z.strictObject({
 const fieldOf = (path: readonly PropertyKey[]): string | undefined => {
   let field = '';
   for (const segment of path) {
+    // The reader of YAML gives no symbols, so every other key is a name.
     if (typeof segment === 'number') {
       field += `[${String(segment)}]`;
-    } else if (typeof segment === 'string') {
-      field += field === '' ? segment : `.${segment}`;
     } else {
-      break;
+      field += field === '' ? String(segment) : `.${String(segment)}`;
     }
   }
   return field === '' ? undefined : field;
@@ -340,16 +339,9 @@ export function checkBearerTokensFolder(
     : refuse('bearer_tokens_folder_unsafe');
 }
 
-// Every value the serializer writes: letters, digits and hyphens only, so
-// that double quotes need no escape.
-const plainValue = /^[0-9A-Za-z-]{1,64}$/;
-
-const quoted = (value: string): string => {
-  if (!plainValue.test(value)) {
-    throw new TypeError('A value of the file of the tokens has another form.');
-  }
-  return `"${value}"`;
-};
+// A string of JSON is a double-quoted scalar of YAML with every escape it
+// needs. The schema allows only letters, digits and hyphens anyway.
+const quoted = (value: string): string => JSON.stringify(value);
 
 /**
  * Writes the entries in the fixed form of the file, version 1. The text
