@@ -94,6 +94,8 @@ import {
   recommendedRetentionMonths,
   reservedStdioSubjects,
   searchToolsVariableName,
+  debuggerOptions,
+  preloadOptions,
   tlsKeylogOption,
   tlsTraceOption,
   tlsVariableName,
@@ -746,7 +748,7 @@ interface Ranked {
 
 // The order of the problems: the variables in table order, then the
 // variables of TLS and of debug output, also of the library for YAML, then
-// the options that log TLS, then the name of the replaced switch for the
+// the options that log TLS, then those of the inspector, then the name of the replaced switch for the
 // search tools, then unknown names by code unit, then those too odd to
 // name.
 const tlsRank = variableNames.length;
@@ -754,7 +756,8 @@ const debugRank = tlsRank + 1;
 const yamlDebugRank = debugRank + 1;
 const keylogRank = yamlDebugRank + 1;
 const traceRank = keylogRank + 1;
-const replacedRank = traceRank + 1;
+const debuggerRank = traceRank + 1;
+const replacedRank = debuggerRank + 1;
 const unknownRank = replacedRank + 1;
 
 /** What a name with the prefix is: a known variable or a problem. */
@@ -989,6 +992,8 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   // each in capitals, for the file of the policy below.
   const yamlDebug = new Set<string>();
   let trustStoreExtended = false;
+  // Whether an option loads code before Ecclium (ADR 0056).
+  let preloaded = false;
   // Whether a proxy of the shell, of Node.js or of undici is set, which
   // Ecclium does not use (ADR 0035).
   let environmentProxy = false;
@@ -1054,6 +1059,10 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     if (names.has(tlsTraceOption)) {
       add('tls_trace_enabled', traceRank, variable);
     }
+    if (debuggerOptions.some((option) => names.has(option))) {
+      add('debugger_enabled', debuggerRank, variable);
+    }
+    if (preloadOptions.some((option) => names.has(option))) preloaded = true;
     if (trustStoreOptions.some((option) => names.has(option))) {
       trustStoreExtended = true;
     }
@@ -2284,6 +2293,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   // A wider trust store stays allowed for an instance with a certificate
   // of its own authority, with a warning on every start (ADR 0056).
   if (trustStoreExtended) warnings.add('trust_store_extended');
+  if (preloaded) warnings.add('preload_option_set');
 
   // The proxy of every transport of the process and the switch for a
   // runner without one (ADR 0035). The runner starts only with one of

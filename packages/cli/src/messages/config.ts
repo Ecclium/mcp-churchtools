@@ -563,6 +563,12 @@ const problems: Readonly<
       raw,
       'Damit schriebe Node.js den Ablauf jeder TLS-Verbindung zu ChurchTools am Protokoll vorbei nach stderr.',
     ),
+  debugger_enabled: (_name, raw) =>
+    optionFound(
+      '--inspect',
+      raw,
+      'Diese Option oder eine verwandte wie ‹--inspect-brk›, ‹--inspect-wait› oder ‹--inspect-port› öffnet den Debugger von Node.js. Wer seinen Port erreicht, führt Code in Ecclium aus und liest die Tokens aus dem Speicher.',
+    ),
   empty_value: (name) =>
     message(
       `${name ?? 'Eine Variable'} ist leer.`,
@@ -2007,6 +2013,11 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
   ),
   // One text for every setting, which the report of the loader does not
   // name: a value of such a variable can hold a user and a password.
+  preload_option_set: message(
+    'Node.js lädt vor Ecclium weiteren Code.',
+    'Mindestens eine der Optionen ‹--require›, ‹-r›, ‹--import›, ‹--loader› und ‹--experimental-loader› ist gesetzt, in ‹NODE_OPTIONS› oder im Befehl. Dieser Code läuft mit allen Rechten von Ecclium und sieht die Tokens.',
+    'Behalten Sie die Option nur für Code, dem Sie wie Ecclium selbst vertrauen, etwa ein Werkzeug zur Überwachung. Sonst entfernen Sie sie.',
+  ),
   environment_proxy_ignored: message(
     'Eine Einstellung für einen Proxy der Shell ist gesetzt, die Ecclium nicht nutzt.',
     `Mindestens eine der Einstellungen ‹HTTP_PROXY›, ‹HTTPS_PROXY›, ‹ALL_PROXY›, ‹NODE_USE_ENV_PROXY› und ‹--use-env-proxy› ist gesetzt. Ecclium nutzt nur den Proxy aus ${egressProxy}. Ist diese Variable nicht gesetzt, verbindet es direkt.`,

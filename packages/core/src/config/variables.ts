@@ -289,6 +289,33 @@ export const tlsKeylogOption = '--tls-keylog';
 export const tlsTraceOption = '--trace-tls';
 
 /**
+ * The options that open the inspector of Node.js, or name its port for a
+ * later SIGUSR1, frozen. Whoever reaches the port runs code in the
+ * process and reads its memory with the tokens, so they stop the start
+ * (ADR 0056).
+ */
+export const debuggerOptions = Object.freeze([
+  '--inspect',
+  '--inspect-brk',
+  '--inspect-wait',
+  '--inspect-port',
+  '--debug-port',
+] as const);
+
+/**
+ * The options that load code before Ecclium, frozen. They have honest
+ * uses, such as a monitoring agent, so they warn on every start instead
+ * (ADR 0056).
+ */
+export const preloadOptions = Object.freeze([
+  '--require',
+  '-r',
+  '--import',
+  '--loader',
+  '--experimental-loader',
+] as const);
+
+/**
  * A neutral name for whoever calls over stdio, such as `local-stdio`: no
  * capital, dot, space or `@`, so never an e-mail address. A name written as
  * a slug still fits; the subject must not be the name of a person. Never
