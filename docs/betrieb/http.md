@@ -184,6 +184,7 @@ ecclium_http_rate_limited_total{limit="sign_ins"} 0
 ecclium_http_auth_lines_total{outcome="recorded"} 3
 ecclium_http_oauth_key_fetches_total{outcome="fetched"} 1
 ecclium_http_tool_calls_total{result="ok"} 40
+ecclium_http_audit_lines_lost_total 0
 ecclium_http_ready 1
 ```
 
@@ -193,6 +194,7 @@ ecclium_http_ready 1
 - `ecclium_http_auth_lines_total`: was aus der Zeile vom Typ `auth` eines Fehlversuchs wurde: `recorded` steht in der Audit-Datei, `failed` hat sie nicht angenommen, `limited` fiel über der Grenze von 60 je Minute weg.
 - `ecclium_http_oauth_key_fetches_total`: Abrufe der Schlüssel des Anmeldediensts im OAuth-Modus je Ausgang, der erste beim Start eingeschlossen: `fetched` brachte einen Satz, den der Server benutzen kann, `failed` nicht. Ohne OAuth-Modus bleiben beide bei 0.
 - `ecclium_http_tool_calls_total`: Aufrufe von Tools je Ergebnis, `ok`, `question` für einen Schreibvorgang, der auf eine Antwort wartet, sonst der Fehlercode.
+- `ecclium_http_audit_lines_lost_total`: Zeilen des Audits, die nicht ganz in die Audit-Datei kamen, etwa bei voller Platte. Jeder Wert über 0 verlangt einen Blick auf den Zustandsordner; das Log nennt solche Zeilen höchstens einmal je Minute mit `audit_lines_lost`.
 - `ecclium_http_ready`: 1, wenn ChurchTools bei der letzten Frage von `/readyz` antwortete, sonst 0. Solange niemand gefragt hat, fehlt der Wert; die Abfrage von `/metrics` fragt ChurchTools nie.
 
 Alle Zähler beginnen beim Start bei 0 und nennen weder Tokens noch Adressen, Pfade oder Namen von Tools. Die Abfrage von `/metrics` zählt sich nicht selbst.

@@ -134,6 +134,7 @@ import {
 import { tokensFileText } from '../token/texts.js';
 import { version } from '../version.js';
 import { countedPipeline } from './counted-pipeline.js';
+import { lostLinesLook } from './lost-lines.js';
 import { startOAuth } from './oauth.js';
 import {
   bindText,
@@ -579,6 +580,20 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
   // The transport to the keys of the sign-in service, in the OAuth mode.
   let keysTransport: OAuthTransport | undefined;
   let dayTimer: ReturnType<typeof setTimeout> | undefined;
+  // Each minute, a line when the audit file lost lines since the last
+  // look, so that an operator sees it before the end of the process and
+  // a full disk writes at most one line a minute (ADR 0028, ADR 0073).
+  const lostTimer = setInterval(
+    lostLinesLook(
+      () => auditFile.counts().failed,
+      (count) => {
+        processLogger.warn('audit_lines_lost', {
+          count: Math.min(count, maxCount),
+        });
+      },
+    ),
+    60_000,
+  ).unref();
   // Set once the close begins, so that a look of the timer that was still
   // running then arms no new one.
   let closing = false;
@@ -588,6 +603,7 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
   const closeAll = async (): Promise<void> => {
     closing = true;
     clearTimeout(dayTimer);
+    clearInterval(lostTimer);
     try {
       await transport?.close();
     } catch {
@@ -607,7 +623,9 @@ const serve = async (parts: ServeParts): Promise<ExitCode> => {
   // The counters of the process, also without a port for the metrics,
   // only numbers per kind of event; a restart resets them (ADR 0073). They
   // come first, so that the first fetch of the keys counts as well.
-  const metrics = createHttpMetrics();
+  const metrics = createHttpMetrics({
+    auditLinesLost: () => auditFile.counts().failed,
+  });
   let jwtCheck: JwtCheck | undefined;
   try {
     // The OAuth mode: the metadata and the keys of the sign-in service,
