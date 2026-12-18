@@ -2575,7 +2575,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       version: committed.version,
       // The policy confirms a write of a run only with its snapshot, so
       // it always has the ID to take it back (ADR 0031).
-      undoId: committed.undoId as string,
+      undoId: committed.undoId,
     });
     return {
       ok: true,
