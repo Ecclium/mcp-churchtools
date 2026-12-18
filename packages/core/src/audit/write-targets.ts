@@ -15,7 +15,9 @@
  * back (ADR 0031); like every valid line, it still widens the days read.
  * Every counted line makes its category, calendar or resource a target,
  * also a refused one, since a target without an entry is what the
- * operator wants to see. For the daily limit the refused and the skipped
+ * operator wants to see. A tool the audit shows on a target only refused
+ * or skipped stands apart from the others, since nothing says that the
+ * operator wants it there: it may be a wish of the model. For the daily limit the refused and the skipped
  * calls do not count, and neither does a call that ended with a question
  * to the person: its answer is a call of its own, whose line carries the
  * state of the write (ADR 0029). Every other one counts, also one that
@@ -33,8 +35,16 @@ import { auditEventV1Schema } from './schema.js';
 export interface WriteTargetObject {
   /** The ID of the category, calendar or resource. */
   readonly id: number;
-  /** The write tools seen on it, sorted. */
+  /**
+   * The write tools seen on it, sorted, without those it shows only
+   * refused or skipped.
+   */
   readonly tools: readonly string[];
+  /**
+   * The write tools seen on it only refused or skipped, sorted; left out
+   * when there is none.
+   */
+  readonly refusedTools?: readonly string[];
   /**
    * The most calls of one of these tools on it on one UTC day, without the
    * refused and the skipped ones; 0 when the audit shows only those.
@@ -75,6 +85,12 @@ const countingStates: readonly WriteState[] = Object.freeze([
   'rolledBack',
 ]);
 
+// The states of a call that wrote nothing and asked nobody.
+const refusedStates: readonly WriteState[] = Object.freeze([
+  'denied',
+  'skipped',
+]);
+
 // The largest ID of an object of ChurchTools, as the policy takes it.
 const maxId = 2_147_483_647;
 // The kinds of an object the policy has an entry for by ID alone, as the
@@ -95,6 +111,8 @@ const parse = (text: string | undefined): unknown => {
 /** The counts of one target while they grow. */
 interface Growing {
   readonly tools: Set<string>;
+  // Tools seen on it in a state other than refused or skipped.
+  readonly tried: Set<string>;
   // Calls that count, per tool and day: `<day> <tool>`.
   readonly perDay: Map<string, number>;
 }
@@ -106,13 +124,18 @@ const listOf = (
   Object.freeze(
     [...targets.entries()]
       .sort(([a], [b]) => a - b)
-      .map(([id, target]) =>
-        Object.freeze({
+      .map(([id, target]) => {
+        const sorted = [...target.tools].sort();
+        const refused = sorted.filter((tool) => !target.tried.has(tool));
+        return Object.freeze({
           id,
-          tools: Object.freeze([...target.tools].sort()),
+          tools: Object.freeze(sorted.filter((tool) => target.tried.has(tool))),
+          ...(refused.length > 0
+            ? { refusedTools: Object.freeze(refused) }
+            : {}),
           highestPerDay: Math.max(0, ...target.perDay.values()),
-        }),
-      ),
+        });
+      }),
   );
 
 /**
@@ -165,13 +188,14 @@ export function collectWriteTargets(folder: AuditFolder): WriteTargets {
         const targets = found[match[1] as TargetKind];
         let target = targets.get(id);
         if (target === undefined) {
-          target = { tools: new Set(), perDay: new Map() };
+          target = { tools: new Set(), tried: new Set(), perDay: new Map() };
           targets.set(id, target);
         }
         // A confirmation by echo plans nothing; its write belongs to the
         // tool that planned it, which a policy names (ADR 0029).
         if (tool === 'ct_write_confirm') continue;
         target.tools.add(tool);
+        if (!refusedStates.includes(writeState)) target.tried.add(tool);
         if (counts) {
           const key = `${day} ${tool}`;
           target.perDay.set(key, (target.perDay.get(key) ?? 0) + 1);

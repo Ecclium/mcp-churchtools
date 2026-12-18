@@ -39,8 +39,10 @@ export interface ProposedTarget {
    * as a comment.
    */
   readonly nameChanged?: boolean;
-  /** The write tools seen on it. */
+  /** The write tools seen on it, without those seen only refused. */
   readonly tools: readonly string[];
+  /** The write tools seen on it only refused or skipped. */
+  readonly refusedTools?: readonly string[];
   /**
    * The most calls of one of these tools on it on one UTC day, without
    * the refused and the skipped ones; 0 when the audit shows only those.
@@ -59,6 +61,11 @@ export interface ProposalInput {
   readonly calendars?: readonly ProposedTarget[];
   /** The resources, in any order; none when left out. */
   readonly resources?: readonly ProposedTarget[];
+  /**
+   * How many entries the interactive part of the policy in force has; when
+   * the audit names no target, a policy with entries gets no empty list.
+   */
+  readonly entriesInForce?: number;
   /** The read budget of the policy in force, kept in the proposal. */
   readonly readBudgetPerDay: number;
   /** The contact values of the policy in force, kept in the proposal. */
@@ -68,6 +75,12 @@ export interface ProposalInput {
   /** The first and the last UTC day of the audit read, if it had a line. */
   readonly days?: { readonly first: string; readonly last: string };
 }
+
+// The tools whose name the policy takes, each once, sorted.
+const validTools = (tools: readonly string[]): string[] =>
+  [...new Set(tools)]
+    .filter((tool) => tool.length <= 63 && toolNamePattern.test(tool))
+    .sort();
 
 /** The lowest daily limit a proposal gives. */
 export const minProposedPerDay = 5;
@@ -215,8 +228,8 @@ export function renderPolicyProposal(input: ProposalInput): string {
   const wikiOnly = calendars.length === 0 && resources.length === 0;
   lines.push(
     wikiOnly
-      ? '# Ein Eintrag je Kategorie des Wikis, die das Audit in einer Zeile eines Schreib-Tools nennt, auch bei abgelehnten Versuchen.'
-      : '# Ein Eintrag je Kategorie des Wikis, je Kalender und je Ressource, die das Audit in einer Zeile eines Schreib-Tools nennt, auch bei abgelehnten Versuchen.',
+      ? '# Ein Eintrag je Kategorie des Wikis, die das Audit in einer Zeile eines Schreib-Tools nennt; ein Tool oder Ziel, das es nur abgelehnt oder übersprungen zeigt, steht als Kommentar.'
+      : '# Ein Eintrag je Kategorie des Wikis, je Kalender und je Ressource, die das Audit in einer Zeile eines Schreib-Tools nennt; ein Tool oder Ziel, das es nur abgelehnt oder übersprungen zeigt, steht als Kommentar.',
     `# maxPerDay ist das Doppelte des höchsten Tageswerts eines Tools, mindestens ${String(minProposedPerDay)}, ohne abgelehnte und übersprungene Aufrufe.`,
     '# Prüfen Sie jeden Eintrag, bevor Sie die Datei mit ECCLIUM_POLICY_FILE einsetzen.',
     'schema: policy.v1',
@@ -240,10 +253,8 @@ export function renderPolicyProposal(input: ProposalInput): string {
   for (const { target, words } of sorted) {
     const id = String(target.id);
     const { noun, its } = words;
-    const tools = [...new Set(target.tools)]
-      .filter((tool) => tool.length <= 63 && toolNamePattern.test(tool))
-      .sort()
-      .slice(0, policyLimits.tools);
+    const tools = validTools(target.tools).slice(0, policyLimits.tools);
+    const refused = validTools(target.refusedTools ?? []);
     const { name } = target;
     if (name === undefined) {
       skipped.push(
@@ -263,17 +274,32 @@ export function renderPolicyProposal(input: ProposalInput): string {
       );
       continue;
     }
-    if (tools.length === 0) continue;
+    // A tool the audit shows only refused or skipped came from a wish,
+    // maybe of the model, not from a write; the operator decides on it.
+    const refusedText = refused.join(', ');
+    if (tools.length === 0) {
+      if (refused.length > 0) {
+        skipped.push(
+          `    # ${noun} ${id}: Das Audit zeigt nur abgelehnte oder übersprungene Versuche mit ${refusedText}, darum kein Eintrag. Tragen Sie ihn von Hand ein, wenn Ecclium hier schreiben soll.`,
+        );
+      }
+      continue;
+    }
     if (count >= policyLimits.entries) {
       more += 1;
       continue;
     }
     count += 1;
-    // A target that the audit shows only refused came from a wish, maybe
-    // of the model, not from a write; the operator decides on it.
+    if (refused.length > 0) {
+      entries.push(
+        `    # Nur abgelehnt oder übersprungen im Audit, darum nicht unter tools: ${refusedText}. Tragen Sie sie von Hand ein, wenn Ecclium so schreiben soll.`,
+      );
+    }
+    // Only questions without an answer, or confirmations by echo, whose
+    // writes the audit names under ct_write_confirm.
     if (target.highestPerDay === 0) {
       entries.push(
-        '    # Nur abgelehnte oder übersprungene Versuche im Audit: Prüfen Sie, ob Ecclium hier schreiben soll.',
+        '    # Kein gezählter Schreibvorgang im Audit: Prüfen Sie, ob Ecclium hier schreiben soll.',
       );
     }
     entries.push(
@@ -287,8 +313,17 @@ export function renderPolicyProposal(input: ProposalInput): string {
   // confirmed write: it stands only when the audit names no target, and
   // when every target it names fell out, a placeholder keeps the file from
   // loading until the operator enters the targets.
+  const inForce = input.entriesInForce ?? 0;
   if (count > 0) {
     lines.push('  targets:', ...entries);
+  } else if (sorted.length === 0 && inForce > 0) {
+    // The policy in force is narrower than an empty list; the proposal
+    // must not widen it unseen.
+    lines.push(
+      `  # Das Audit nennt kein Ziel. Die Richtlinie, die gilt, hat ${String(inForce)} ${inForce === 1 ? 'Eintrag' : 'Einträge'}; eine leere Liste erlaubte jeden bestätigten Schreibvorgang, darum nimmt Ecclium diese Datei erst an, wenn Sie die Ziele von Hand eintragen.`,
+      '  targets:',
+      '    - ERSETZEN',
+    );
   } else if (sorted.length === 0) {
     lines.push(
       '  # Keine Einträge: Erlaubt ist dann jeder bestätigte Schreibvorgang, den das Dienstkonto darf, ausser bei Gruppen und Diensten.',

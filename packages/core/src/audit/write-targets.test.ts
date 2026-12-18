@@ -133,7 +133,12 @@ describe('collectWriteTargets', () => {
     );
     expect(targets.categories).toEqual([]);
     expect(targets.calendars).toEqual([
-      { id: 3, tools: ['ct_appointments_update'], highestPerDay: 0 },
+      {
+        id: 3,
+        tools: [],
+        refusedTools: ['ct_appointments_update'],
+        highestPerDay: 0,
+      },
       { id: 8, tools: [appointments], highestPerDay: 2 },
     ]);
     expect(targets.resources).toEqual([
@@ -154,9 +159,34 @@ describe('collectWriteTargets', () => {
       }),
     );
     expect(targets.categories).toEqual([
-      { id: 12, tools: [create], highestPerDay: 0 },
-      { id: 13, tools: [create], highestPerDay: 0 },
+      { id: 12, tools: [], refusedTools: [create], highestPerDay: 0 },
+      { id: 13, tools: [], refusedTools: [create], highestPerDay: 0 },
     ]);
+  });
+
+  it('sets a tool the audit shows on a target only refused or skipped apart', () => {
+    const targets = collectWriteTargets(
+      folderOf({
+        [nameOf(1)]: [
+          write('verified'),
+          write('denied', { tool: update }),
+          write('skipped', { tool: update }),
+          // A refused call of a tool that also wrote elsewhere on it.
+          write('denied'),
+          // A question without an answer is no refusal.
+          write('planned', { tool: 'ct_wiki_page_append_section' }),
+        ],
+      }),
+    );
+    expect(targets.categories).toEqual([
+      {
+        id: 12,
+        tools: ['ct_wiki_page_append_section', create],
+        refusedTools: [update],
+        highestPerDay: 1,
+      },
+    ]);
+    expect(Object.isFrozen(targets.categories[0]?.refusedTools)).toBe(true);
   });
 
   it('leaves out other modes, reading tools, other IDs and broken lines', () => {
