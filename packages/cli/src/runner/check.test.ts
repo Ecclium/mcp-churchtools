@@ -450,4 +450,12 @@ describe('ecclium config check --runner', () => {
     expect(stdout).toContain(runnerStartTexts.read_only_wiki(wikiRoutine));
     expect(stdout.at(-1)).toBe(invalidText);
   });
+
+  it('ends with 78 when a routine into the wiki meets snapshots that are off', () => {
+    const { check } = setup({ extra: { ECCLIUM_SNAPSHOTS: 'off' } });
+    const { code, stdout } = check();
+    expect(code).toBe(exitCodes.invalidConfig);
+    expect(stdout).toContain(runnerStartTexts.snapshots_off_wiki(wikiRoutine));
+    expect(stdout.at(-1)).toBe(invalidText);
+  });
 });

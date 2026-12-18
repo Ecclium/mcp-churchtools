@@ -1247,6 +1247,36 @@ describe('ecclium run-once --due with a routine into the wiki', () => {
     t.assertNothingLeaked();
   });
 
+  it('does not start into the wiki without snapshots, with 78, and reads nothing', async () => {
+    const t = setup({ extra: { ECCLIUM_SNAPSHOTS: 'off' } });
+    const { code, stdout, stderr } = await t.call(due);
+    expect(code).toBe(exitCodes.invalidConfig);
+    expect(stdout).toEqual([]);
+    expect(stderr).toEqual([runnerStartTexts.snapshots_off_wiki(wikiRoutine)]);
+    expect(t.plugin.calls()).toEqual([]);
+    expect(t.modelCalls).toEqual([]);
+    expect(t.churchtoolsCalls).toEqual([]);
+    expect(t.auditLines()).toEqual([]);
+    t.assertNothingLeaked();
+  });
+
+  it('warns at the start without snapshots and with more authorities, and runs a draft', async () => {
+    const t = setup({
+      ...draftOnly,
+      extra: {
+        ECCLIUM_SNAPSHOTS: 'off',
+        NODE_EXTRA_CA_CERTS: '/etc/ecclium/ca.pem',
+      },
+    });
+    const { code, stderr } = await t.call(due);
+    expect(code).toBe(exitCodes.ok);
+    expect(stderr).toContain(warningText('snapshots_off'));
+    expect(stderr).toContain(warningText('trust_store_extended'));
+    expect(t.runLines()).toEqual([
+      expect.objectContaining({ runResult: 'drafted' }),
+    ]);
+  });
+
   it('does not start when the entries of a routine name two accounts, with 78, and reads nothing', async () => {
     const t = setup({
       entries: [

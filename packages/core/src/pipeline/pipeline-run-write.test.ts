@@ -509,6 +509,12 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((item) => item.close()));
 });
 
+// Snapshots that keep nothing, for the tests that look at other things.
+const keepNothing: WriteSnapshots = Object.freeze({
+  save: () => Promise.resolve(),
+  load: () => Promise.resolve({ kind: 'missing' } as const),
+});
+
 const setup = (
   options: {
     readonly policy?: Policy;
@@ -606,9 +612,9 @@ const setup = (
     ...(options.writeHalt === undefined
       ? {}
       : { writeHalt: options.writeHalt }),
-    ...(options.snapshots === undefined
-      ? {}
-      : { snapshots: options.snapshots }),
+    // Snapshots by default, as the policy confirms only a write that can
+    // be taken back (ADR 0031).
+    snapshots: options.snapshots ?? keepNothing,
   });
   const events = () =>
     auditLines.map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -676,11 +682,13 @@ const operatorRequest = (): ToolRequest => ({
   signal: new AbortController().signal,
 });
 
+// With the ID to take it back, as every write of a run keeps a snapshot.
 const verified = (version: number, at = target) => ({
   ok: true,
   state: 'verified',
   target: at,
   version,
+  undoId: expect.any(String) as unknown,
 });
 
 const refused = (code: string, transient = false) => ({
@@ -1149,6 +1157,27 @@ describe('rights of the account of a run', () => {
     expect(patches()).toBe(0);
   });
 
+  it('says in the summary of a queued replacement that it replaces the section of the period', async () => {
+    const { pipeline, fake, keeper, events } = setup();
+    expect(await pipeline.writeForRun(writeRequest())).toEqual(verified(4));
+    fake.rights = { churchwiki: { 'edit category': [12], view: true } };
+    expect(
+      await pipeline.writeForRun(
+        writeRequest({ section: '## Woche 46\n\nSigrist fehlt am Sonntag.' }),
+      ),
+    ).toMatchObject({ ok: true, state: 'queued' });
+    expect(
+      await keeper.load(ctxOf, events()[1]?.['eventId'] as string),
+    ).toMatchObject({
+      kind: 'found',
+      content: {
+        summary: expect.stringContaining(
+          'den Abschnitt der Periode ersetzen:',
+        ) as unknown,
+      },
+    });
+  });
+
   it('queues a write when the account has a right no tool of its routines needs', async () => {
     const { pipeline, fake, patches } = setup();
     fake.rights = { churchwiki: { 'edit category': [12], view: true } };
@@ -1522,6 +1551,25 @@ describe('how a write of a run ends', () => {
     delete fake.patch;
     expect(await pipeline.writeForRun(writeRequest())).toEqual(verified(4));
     expect(patches()).toBe(2);
+  });
+
+  it('may try again after a clock that differs from the one of ChurchTools, and sends nothing', async () => {
+    const { pipeline, patches } = setup();
+    const date = json.headers.date;
+    // ChurchTools answers ten minutes behind the clock of the server.
+    json.headers.date = new Date(now - 600_000).toUTCString();
+    try {
+      expect(await pipeline.writeForRun(writeRequest())).toEqual({
+        ok: false,
+        code: 'policy_denied',
+        sent: false,
+        transient: true,
+      });
+    } finally {
+      json.headers.date = date;
+    }
+    expect(patches()).toBe(0);
+    expect(await pipeline.writeForRun(writeRequest())).toEqual(verified(4));
   });
 
   it('may try again after a write that someone changed at the same time, which the marking keeps from adding twice', async () => {

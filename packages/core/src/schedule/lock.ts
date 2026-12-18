@@ -425,9 +425,13 @@ export function createRoutineLocks(options: RoutineLockOptions): RoutineLocks {
     }
     const ts = ownData(data, 'ts');
     const start = typeof ts === 'string' ? Date.parse(ts) : Number.NaN;
-    const since = Number.isFinite(start) ? start : stats.mtimeMs;
+    const now = clock.now();
+    // A start after now, as after a step of the clock back, would never
+    // age; it counts like one that cannot be read.
+    const since =
+      Number.isFinite(start) && start <= now ? start : stats.mtimeMs;
     const { maxRunMs, graceMs } = routineLockLimits;
-    if (clock.now() - since > maxRunMs + graceMs) return true;
+    const old = now - since > maxRunMs + graceMs;
     const owner = ownData(data, 'pid');
     if (
       host === 'unknown' ||
@@ -435,8 +439,11 @@ export function createRoutineLocks(options: RoutineLockOptions): RoutineLocks {
       (ownData(data, 'space') ?? '') !== space ||
       !Number.isSafeInteger(owner)
     ) {
-      return false;
+      return old;
     }
+    // In the same space the process itself tells, never the age: a clock
+    // that jumps ahead or a process that stood still must not let a second
+    // process take the lock of a run that lives (ADR 0034).
     return owner === pid ? !mine.has(routineId) : !runs(owner as number);
   };
 

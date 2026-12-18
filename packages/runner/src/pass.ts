@@ -29,7 +29,9 @@
  * 6. The try, counted before the run.
  * 7. A kill switch that hits the routine ends the run before its first
  *    read, so that a stopped routine sends no data to its model (decided
- *    on 10.11.2026), and closes the trigger as at the write.
+ *    on 10.11.2026). A switch that is set closes the trigger as at the
+ *    write; a folder of switches that cannot be read leaves it open for
+ *    the next try (18.12.2026).
  * 8. The run, with a deadline for reading, the model and the search of
  *    the page to write to. A write whose page the core has found is never
  *    aborted, and after the deadline none begins (ADR 0036).
@@ -343,17 +345,21 @@ const perform = async (
   opened: OpenedRun,
   ports: RunnerPorts,
   options: PassOptions,
+  leftMs: number,
 ): Promise<{ readonly outcome: RunOutcome; readonly section?: string }> => {
   const { routine } = run.loaded;
   try {
     // A kill switch stops the run before its first read (decided on
     // 10.11.2026): a stopped routine reads nothing and asks no model.
-    if (ports.killSwitch(routine.id) !== 'on') {
-      return { outcome: failed('write', 'policy_denied', true) };
+    const kill = ports.killSwitch(routine.id);
+    if (kill !== 'on') {
+      // Only a switch that is set ends the trigger: a folder that cannot
+      // be read now may be read at the next try.
+      return { outcome: failed('write', 'policy_denied', kill === 'off') };
     }
     const signal = AbortSignal.any([
       options.signal,
-      AbortSignal.timeout(options.maxRunMs),
+      AbortSignal.timeout(leftMs),
     ]);
     const rendered = await executeRun(
       run,
@@ -365,6 +371,7 @@ const perform = async (
         policy: ports.policy,
         log: opened.log,
         clock: ports.clock,
+        killSwitch: () => ports.killSwitch(routine.id),
       },
       signal,
     );
@@ -445,6 +452,10 @@ const runRoutine = async (
       if (check.status !== 'due') return report(routineId, 'not_due', 'ok');
     }
     const lock = ports.locks.acquire(routineId);
+    // The longest run counts from the lock, which another process takes
+    // over only after the longest run and its grace (ADR 0034): slow steps
+    // before the run shorten it rather than outlast the lock.
+    const lockedAt = ports.clock.now();
     if (lock.kind === 'busy') {
       // Not a fault of a pass; but a run by hand did not happen.
       return report(routineId, 'busy', byHand ? 'temporary' : 'ok');
@@ -503,6 +514,7 @@ const runRoutine = async (
           opened.run,
           ports,
           options,
+          Math.max(0, options.maxRunMs - (began - lockedAt)),
         );
         // A final outcome ends the trigger, also by hand (ADR 0034).
         const closed = outcome.final

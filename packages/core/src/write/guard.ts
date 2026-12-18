@@ -966,6 +966,7 @@ const textOf = (intent: WikiIntent, derived: Derived): ConfirmationText =>
           title: derived.before.title,
           before: derived.before.text,
           after: derived.text,
+          ...(derived.marking === 'replaced' ? { replaces: true } : {}),
         }
       : { title: derived.title, before: '', after: derived.text }),
   });

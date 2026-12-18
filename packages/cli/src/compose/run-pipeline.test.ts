@@ -21,6 +21,7 @@ import {
   runAssignmentOf,
 } from '@ecclium/mcp-churchtools-core';
 import {
+  createRequestThrottle,
   createStderrWriter,
   createWriteHalt,
   openAuditFile,
@@ -254,6 +255,7 @@ const setup = (options: SetupOptions = {}) => {
       readonly ownAccount?: boolean;
       readonly runner?: boolean;
       readonly config?: EccliumConfig;
+      readonly throttle?: ReturnType<typeof createRequestThrottle>;
     } = {},
   ): RunPipelineResult => {
     const { runner, config: other, ...rest } = extra;
@@ -420,6 +422,24 @@ describe('the token of the pipeline of a run', () => {
     expect(doubles[1]?.calls()[0]?.headers['authorization']).toBe(
       `Login ${renewed.value}`,
     );
+  });
+});
+
+describe('the throttle of the pipelines of the runs', () => {
+  it('holds the rate across the runs one after another when the runner shares it', async () => {
+    const { doubles, build, read } = setup();
+    // Six requests a minute: a full bucket holds one place, and the clock
+    // of the test stands still, so no place comes back (ADR 0034).
+    const throttle = createRequestThrottle({ requestsPerMinute: 6, clock });
+    await expect(read(build(routineId, { throttle }))).resolves.toMatchObject({
+      ok: true,
+    });
+    await expect(read(build(routineId, { throttle }))).resolves.toMatchObject({
+      ok: false,
+      code: 'rate_limited',
+    });
+    // The second run sent nothing.
+    expect(doubles.map((double) => double.calls().length)).toEqual([1, 0]);
   });
 });
 

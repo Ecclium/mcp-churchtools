@@ -78,6 +78,7 @@ export type RunnerStartProblem =
   | { readonly kind: 'routines'; readonly problem: RoutineLoadProblem }
   | { readonly kind: 'credential_mixed'; readonly routineId: string }
   | { readonly kind: 'read_only_wiki'; readonly routineId: string }
+  | { readonly kind: 'snapshots_off_wiki'; readonly routineId: string }
   | { readonly kind: 'routine_unknown' };
 
 // The warnings of the loader that concern the runner: a runner without
@@ -89,12 +90,16 @@ export const egressWarnings: readonly ConfigWarningCode[] = Object.freeze([
   'environment_proxy_ignored',
 ]);
 
-// The warnings that every start of the runner shows: those about the proxy
-// and the relaxed check of the secret files in the official image (ADR
-// 0038).
+// The warnings that every start of the runner shows: those about the proxy,
+// the relaxed check of the secret files in the official image (ADR 0038),
+// writes without snapshots (ADR 0031) and more authorities trusted than
+// those of Node.js, as the runner sends data to ChurchTools and to the
+// provider of the model (ADR 0056).
 export const runnerStartWarnings: readonly ConfigWarningCode[] = Object.freeze([
   ...egressWarnings,
   'secret_file_check_relaxed',
+  'snapshots_off',
+  'trust_store_extended',
 ]);
 
 /** The started runner, or why it does not start. */
@@ -279,6 +284,17 @@ export function startRunner(options: RunnerStartOptions): RunnerStart {
     );
     if (wiki !== undefined) {
       return fail({ kind: 'read_only_wiki', routineId: wiki.routine.id });
+    }
+  }
+  // Nor does one that would write into the wiki without snapshots: no
+  // person sees such a write, so it must be one that can be taken back
+  // (ADR 0031). A draft as a file needs none.
+  if (!config.snapshots && !preview) {
+    const wiki = routines.routines.find(
+      (routine) => routine.routine.output.target === 'wiki',
+    );
+    if (wiki !== undefined) {
+      return fail({ kind: 'snapshots_off_wiki', routineId: wiki.routine.id });
     }
   }
 

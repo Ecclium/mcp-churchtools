@@ -258,6 +258,9 @@ const dueWiki = [
   'start',
   'kill',
   'read',
+  // Again before the model, so that a switch set while it reads keeps the
+  // data from the model.
+  'kill',
   'model',
   'write',
   'close-trigger',
@@ -698,6 +701,9 @@ describe('a pass over the routines that are due', () => {
   ])(
     'ends a run whose kill switch is %s before its first read (%s)',
     async (state, target, period) => {
+      // A folder that cannot be read leaves the trigger open for the next
+      // try; only a switch that is set ends it.
+      const final = state === 'off';
       const h = setup({ killSwitch: () => state });
       const pass = await runDue(
         [prepared('alpha', target)],
@@ -707,18 +713,18 @@ describe('a pass over the routines that are due', () => {
       expect(pass.routines[0]).toEqual({
         routineId: 'alpha',
         status: 'ran',
-        severity: 'refused',
+        severity: final ? 'refused' : 'temporary',
         outcome: {
           result: 'failed',
           step: 'write',
           code: 'policy_denied',
-          final: true,
+          final,
         },
         runId: 'run-alpha',
         period,
         attempt: 1,
         recorded: true,
-        closed: true,
+        ...(final ? { closed: true } : {}),
         notified: true,
         endedAt: expect.any(Number) as number,
       });
@@ -732,7 +738,7 @@ describe('a pass over the routines that are due', () => {
           'open',
           'start',
           'kill',
-          'close-trigger',
+          ...(final ? ['close-trigger'] : []),
           'end',
           'notify',
           'close-run',
@@ -744,7 +750,7 @@ describe('a pass over the routines that are due', () => {
           result: 'failed',
           step: 'write',
           code: 'policy_denied',
-          refused: true,
+          ...(final ? { refused: true } : {}),
           attempt: 1,
           period,
           durationMs: 0,
@@ -1235,7 +1241,7 @@ describe('a pass over the routines that are due', () => {
       'the write',
       'wiki',
       { write: () => Promise.reject(new Error('A write failed.')) },
-      ['kill', 'read', 'model', 'write'],
+      ['kill', 'read', 'kill', 'model', 'write'],
     ],
     [
       'the draft',
@@ -1243,7 +1249,7 @@ describe('a pass over the routines that are due', () => {
       {
         draft: (call) => (call.routineId === 'alpha' ? fault() : { ok: true }),
       },
-      ['kill', 'read', 'model', 'draft'],
+      ['kill', 'read', 'kill', 'model', 'draft'],
     ],
   ])(
     'ends a run as a final internal failure when %s throws inside it',
@@ -1307,6 +1313,7 @@ describe('the deadline and the stop of a pass', () => {
     'start',
     'kill',
     'read',
+    'kill',
     'model',
     'end',
     'notify',
@@ -1335,6 +1342,50 @@ describe('the deadline and the stop of a pass', () => {
     });
     expect(h.order).toEqual(notClosed);
     expect(h.writeCalls).toEqual([]);
+  });
+
+  it('asks no model when the kill switch is set while the run reads', async () => {
+    let looks = 0;
+    const h = setup({
+      killSwitch: () => {
+        looks += 1;
+        return looks === 1 ? 'on' : 'off';
+      },
+    });
+    const pass = await runDue([prepared('alpha', 'wiki')], h.ports, options());
+    expect(pass.routines[0]).toMatchObject({
+      severity: 'refused',
+      outcome: { step: 'model', code: 'policy_denied', final: true },
+      closed: true,
+    });
+    expect(h.order).toContain('read:alpha');
+    expect(h.order).not.toContain('model:alpha');
+    expect(h.writeCalls).toEqual([]);
+  });
+
+  it('counts the longest run from the lock, so slow steps before the run shorten it', async () => {
+    const h = setup({
+      // The look at the trigger takes the whole longest run.
+      start: () => {
+        h.advance(60_000);
+        return { ok: true, attempt: 1 };
+      },
+      read: (_id, signal) =>
+        abortOf(signal).then((): RunCallOutcome => ({
+          ok: false,
+          code: 'network',
+          transient: true,
+        })),
+    });
+    const pass = await runDue(
+      [prepared('alpha', 'wiki')],
+      h.ports,
+      options({ maxRunMs: 60_000 }),
+    );
+    expect(pass.routines[0]).toMatchObject({
+      outcome: { step: 'input', code: 'network', final: false },
+    });
+    expect(h.order).not.toContain('model:alpha');
   });
 
   it('aborts reading after the longest run and asks no model', async () => {
@@ -1515,6 +1566,7 @@ describe('a run by hand', () => {
         'open',
         'kill',
         'read',
+        'kill',
         'model',
         'write',
         'close-trigger',

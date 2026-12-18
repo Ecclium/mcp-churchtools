@@ -30,6 +30,7 @@ import {
   createLogger,
   createRoutineLocks,
   createStderrWriter,
+  createRequestThrottle,
   createWriteHalt,
   openAuditFile,
   prepareDayKeyFolder,
@@ -388,6 +389,12 @@ export function openRunnerProcess(
       host: hostName(),
     });
     const writeHalt = createWriteHalt();
+    // One throttle for every run of the process, so that the rate of the
+    // configuration holds for the runner, not for each run (ADR 0034).
+    const throttle = createRequestThrottle({
+      requestsPerMinute: config.churchtoolsRequestsPerMinute,
+      clock,
+    });
     // The deletion past the retention, which a preview leaves alone, since
     // it writes nothing (ADR 0031).
     const sweepDayKeys = preview
@@ -468,6 +475,7 @@ export function openRunnerProcess(
         store,
         locks,
         writeHalt,
+        throttle,
         output,
         pid: process.pid,
         ...(options.createTransport === undefined

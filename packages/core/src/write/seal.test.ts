@@ -294,6 +294,24 @@ describe('a proof', () => {
     expect(useProof(proof, rest as unknown as PlanView, soon)).toBeUndefined();
   });
 
+  it('is not issued by the policy for a plan of a run that cannot be taken back', () => {
+    // Without snapshots no person could take the write of the run back,
+    // so the policy confirms none, as the echo confirms none (ADR 0031).
+    const plan = sealed({ ...fromRun, snapshots: false });
+    expect(viewOf(plan).rules.reversible).toBe('no');
+    expect(() => issueProof(plan, 'policy', issued)).toThrow(TypeError);
+    // A proof of the policy confirms nothing once the plan derived again
+    // cannot be taken back.
+    const proof = issueProof(sealed(fromRun), 'policy', issued);
+    expect(
+      useProof(
+        proof,
+        withRules(viewOf(sealed(fromRun)), { reversible: 'no' }),
+        soon,
+      ),
+    ).toBeUndefined();
+  });
+
   it('confirms nothing by the policy for a plan of the Pro module', () => {
     const plan = sealed(fromRun);
     const proof = issueProof(plan, 'policy', issued);

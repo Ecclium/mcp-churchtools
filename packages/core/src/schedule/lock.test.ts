@@ -530,6 +530,31 @@ describe('the locks on disk', () => {
     lock.release();
   });
 
+  it('never takes over by age the lock of a process of its own space that runs', () => {
+    held(onDisk().acquire(routine));
+    let running = true;
+    const second = onDisk({
+      pid: 5151,
+      clock: fixed(start + stale + 60_000),
+      processRuns: () => running,
+    });
+    expect(second.acquire(routine)).toEqual(busy);
+    running = false;
+    held(second.acquire(routine)).release();
+  });
+
+  it('ages a lock whose start lies after now by its last change', () => {
+    // A lock of another host, written before a step of the clock back.
+    plant(
+      lockText({
+        host: 'other-host',
+        ts: new Date(start + 3_600_000).toISOString(),
+      }),
+      start - stale - 1000,
+    );
+    held(onDisk().acquire(routine)).release();
+  });
+
   it('takes over a lock older than the longest run and its grace by its start, also of another host, and not a moment earlier', () => {
     held(onDisk({ pid: 5151, host: 'other-host' }).acquire(routine));
     expect(onDisk({ clock: fixed(start + maxRunMs) }).acquire(routine)).toEqual(
@@ -555,9 +580,12 @@ describe('the locks on disk', () => {
     ['bytes that are no UTF-8', new Uint8Array([0x7b, 0xff, 0x7d])],
     ['null', 'null'],
     ['a number', '5'],
-    ['no start', lockText({ ts: undefined })],
-    ['a start that is no time', lockText({ ts: 'yesterday' })],
-    ['a start that is no string', lockText({ ts: start })],
+    ['no start', lockText({ host: 'other-host', ts: undefined })],
+    [
+      'a start that is no time',
+      lockText({ host: 'other-host', ts: 'yesterday' }),
+    ],
+    ['a start that is no string', lockText({ host: 'other-host', ts: start })],
   ])('judges a lock with %s by its last change', (_, content) => {
     plant(content, start - stale - 1000);
     held(onDisk().acquire(routine)).release();
@@ -929,9 +957,11 @@ describe('the locks in memory', () => {
       ).toEqual(failed);
       expect(m.names()).toEqual([fakeRunner, fakeLock]);
       expect(fakeLocks(m.fs, { pid: 5151 }).acquire(routine)).toEqual(busy);
+      // Another host judges it by its age; this one asks its process.
       expect(
         fakeLocks(m.fs, {
           pid: 5151,
+          host: 'other-host',
           clock: fixed(start + stale + 1),
         }).acquire(routine).kind,
       ).toBe('held');
@@ -1102,7 +1132,9 @@ describe('the locks in memory', () => {
 });
 
 describe('clearing a lock left behind, in memory', () => {
-  const old = lockText({ ts: oldStart });
+  // Of another host, so that only its age tells: a process of this host
+  // that runs keeps its lock whatever its age.
+  const old = lockText({ host: 'other-host', ts: oldStart });
   // A lock a third process made in the place: young, of a process that
   // runs.
   const third = lockText({ pid: 6161 });

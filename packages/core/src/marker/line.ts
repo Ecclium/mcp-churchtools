@@ -174,7 +174,7 @@ export function readMarkingLine(line: string): Marking | undefined {
 
 // Signs that may stand before a line in Markdown: list markers, the number
 // of an item, quotes, cells and headings, escapes and spaces.
-const leadingSigns = /^(?:[\s\-*+>|#\\]|\d+[.)](?=\s))*/u;
+export const leadingSigns = /^(?:[\s\-*+>|#\\]|\d+[.)](?=\s))*/u;
 
 // The words a reader takes for the start of a marking, wherever they stand,
 // with 0 for any digit.

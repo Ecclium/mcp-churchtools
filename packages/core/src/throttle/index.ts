@@ -1,6 +1,8 @@
 /**
- * The throttle of requests to ChurchTools (ADR 0057). Only the ChurchTools
- * client imports it; no entry point of core passes it on.
+ * The throttle of requests to ChurchTools (ADR 0057). The ChurchTools
+ * client imports it; the composition root gets it through the subpath
+ * `./composition` only to share one throttle across the runs of the runner
+ * (ADR 0034).
  *
  * @packageDocumentation
  */

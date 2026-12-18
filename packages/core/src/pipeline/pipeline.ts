@@ -85,6 +85,7 @@ import {
   writeStateOutcomes,
 } from '../audit/index.js';
 import { createChurchToolsClient } from '../churchtools/index.js';
+import type { RequestThrottle } from '../throttle/index.js';
 import type { WriteConfirmation } from '../config/index.js';
 import {
   describeError,
@@ -935,6 +936,13 @@ export interface ToolPipelineOptions {
   readonly origin: string;
   /** Requests per minute to ChurchTools, from the configuration. */
   readonly requestsPerMinute: number;
+  /**
+   * The throttle of the origin, made by the composition root with
+   * `createRequestThrottle` and shared by every pipeline it builds for the
+   * runs of the runner, so that the rate holds for the process (ADR
+   * 0034). Without it the client of this pipeline makes its own.
+   */
+  readonly throttle?: RequestThrottle | undefined;
   /** A frozen clock whose own method is frozen as well. */
   readonly clock: Clock;
   /** Where the log lines of each call go. */
@@ -1506,6 +1514,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     origin,
     requestsPerMinute: options.requestsPerMinute,
     clock,
+    throttle: options.throttle,
   });
   // The write guard of this pipeline, the only code that writes, built
   // here like the client, so that the composition root never sees either
@@ -2541,6 +2550,12 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     );
     addTarget(refs, committed.target);
     if (!committed.ok) {
+      // A clock that differs from the one of ChurchTools is a fault of the
+      // moment, as a lost connection is: the trigger stays open for its
+      // three tries (ADR 0034).
+      if (committed.error.message === writeSentences.clock) {
+        run.transient = true;
+      }
       const failure = writeFailure(
         run,
         committed.error,
@@ -2558,7 +2573,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       sent: true,
       target: committed.target,
       version: committed.version,
-      ...(committed.undoId === undefined ? {} : { undoId: committed.undoId }),
+      // The policy confirms a write of a run only with its snapshot, so
+      // it always has the ID to take it back (ADR 0031).
+      undoId: committed.undoId,
     });
     return {
       ok: true,
@@ -3055,7 +3072,8 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
             state: 'verified',
             target,
             version: done.version as number,
-            ...(done.undoId === undefined ? {} : { undoId: done.undoId }),
+            // Always there: a run writes only with a snapshot (ADR 0031).
+            undoId: done.undoId as string,
           });
         }
         if (done.writeState === 'queued') {

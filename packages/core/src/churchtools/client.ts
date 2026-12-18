@@ -87,7 +87,10 @@ import type {
   ChurchToolsStatusEvent,
   ChurchToolsTermEvent,
 } from '../logger/index.js';
-import { createRequestThrottle } from '../throttle/index.js';
+import {
+  createRequestThrottle,
+  type RequestThrottle,
+} from '../throttle/index.js';
 import {
   appendIds,
   appendLimit,
@@ -155,6 +158,12 @@ export interface ChurchToolsClientOptions {
   readonly requestsPerMinute: number;
   /** The clock of the throttle. */
   readonly clock: Clock;
+  /**
+   * The throttle of the origin, when the composition root shares one
+   * across the clients of a process, as the runner does for its runs.
+   * Without it the client makes its own from the rate.
+   */
+  readonly throttle?: RequestThrottle | undefined;
 }
 
 /** The client of one ChurchTools instance. */
@@ -785,7 +794,8 @@ const toSong = (song: {
 
 /**
  * Builds the client of one origin. Exactly one client exists per origin, so
- * that all its requests share one throttle.
+ * that all its requests share one throttle; the runner builds one client
+ * per run and gives each the same throttle.
  *
  * @param options - Transport, origin, rate and clock.
  * @returns The client, frozen. Its only state is the throttle.
@@ -808,7 +818,8 @@ export function createChurchToolsClient(
   const path: RequestPath = Object.freeze({
     origin,
     transport,
-    throttle: createRequestThrottle({ requestsPerMinute, clock }),
+    throttle:
+      options.throttle ?? createRequestThrottle({ requestsPerMinute, clock }),
     reserved: new WeakSet(),
   });
 

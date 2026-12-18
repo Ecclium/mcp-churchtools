@@ -12,7 +12,7 @@ Der Runner liest dieselben Variablen wie der Server ([Konfiguration](../configur
 
 - Pflicht sind `ECCLIUM_TIME_ZONE`, `ECCLIUM_POLICY_FILE`, `ECCLIUM_ROUTINES_DIR`, `ECCLIUM_STATE_DIR`, `ECCLIUM_KILL_SWITCH_DIR` und `ECCLIUM_RUNNER_TOKENS_DIR`, dazu entweder `ECCLIUM_EGRESS_PROXY` oder `ECCLIUM_EGRESS=off` (siehe «Ausgehender Weg»).
 - Der Runner liest nie das Token des Servers. `ECCLIUM_CHURCHTOOLS_TOKEN_FILE` und `ECCLIUM_CHURCHTOOLS_TOKEN` halten ihn vom Start ab. Sein eigenes Konto liegt als `ct_token_runner` im Ordner aus `ECCLIUM_RUNNER_TOKENS_DIR`, jedes Konto, das die Richtlinie nennt, als `ct_token_<Alias>` daneben, jede Datei mit den Rechten 400 oder 600 (zu Secrets einer Plattform siehe [Container](container.md#geheimnisse-einer-plattform)). Mit dem eigenen Konto liest eine Routine, für die die Richtlinie keinen Eintrag hat. Jeder Lauf liest seine Token-Datei neu, ein neues Token wirkt also ohne Neustart.
-- Schreibt eine Routine ins Wiki, verlangt der Runner `ECCLIUM_READ_ONLY=false` mit allem, was das Schreiben sonst braucht. Sonst startet er nicht, weil ein Lauf lesen und das Modell fragen würde, ohne zu schreiben.
+- Schreibt eine Routine ins Wiki, verlangt der Runner `ECCLIUM_READ_ONLY=false` mit allem, was das Schreiben sonst braucht. Sonst startet er nicht, weil ein Lauf lesen und das Modell fragen würde, ohne zu schreiben. Ebenso startet er mit `ECCLIUM_SNAPSHOTS=off` nicht, weil sich ein Schreibvorgang ohne Menschen dann nicht zurücknehmen liesse.
 - Für einen Entwurf als Datei braucht die Routine `ECCLIUM_DRAFTS_DIR`, den Ordner der Kill-Switches aus `ECCLIUM_KILL_SWITCH_DIR` und unter `interactive.inquiriesTo` in der Richtlinie, wen Leserinnen und Leser fragen können, auch mit `ECCLIUM_READ_ONLY=true`.
 - Für Meldungen in eine Datei braucht die Routine `ECCLIUM_NOTIFY_FILE`.
 - Eine Metrikdatei schreibt der Runner nur mit `ECCLIUM_RUNNER_METRICS_FILE` (siehe «Metrikdatei»), einen Ping an eine Überwachung nur mit `ECCLIUM_RUNNER_PING_URL_FILE` (siehe «Ping an eine Überwachung»).
@@ -69,9 +69,9 @@ Kill-Switches sind Dateien im Ordner aus `ECCLIUM_KILL_SWITCH_DIR`, im Container
 - `writes-off-<Mandant>` die Läufe eines Mandanten (`writes-off-default` über stdio und im Runner),
 - `writes-off-routine-<Routine>` die Läufe einer Routine.
 
-Ecclium legt den Ordner nicht an und prüft nicht, wem er gehört, damit Sie einen Kill-Switch ohne Rechte von root anlegen können. Weder die Gruppe noch andere dürfen darin schreiben, etwa mit den Rechten 755, weil sie einen Kill-Switch sonst entfernen könnten. Fehlt der Ordner oder dürfen sie es doch, startet ein Runner nicht, der ins Wiki schreibt, und eine Routine mit Entwurf ebenso nicht. Der Ordner darf im Zustandsordner liegen, aber nicht in einem der Ordner, die Ecclium dort selbst füllt.
+Ecclium legt den Ordner nicht an und prüft nicht, wem er gehört, damit Sie einen Kill-Switch ohne Rechte von root anlegen können. Weder die Gruppe noch andere dürfen darin schreiben, etwa mit den Rechten 755, weil sie einen Kill-Switch sonst entfernen könnten. Fehlt der Ordner oder dürfen sie es doch, startet ein Runner nicht, der ins Wiki schreibt, und eine Routine mit Entwurf ebenso nicht. Der Ordner darf im Zustandsordner liegen, aber nicht in einem der Ordner, die Ecclium dort selbst füllt. Lässt er sich während eines Durchgangs nicht lesen, hält der Runner den Lauf ebenfalls an, die Auslösung bleibt aber offen und zählt als Versuch.
 
-Ein angehaltener Lauf liest nichts und schickt dem Modell keine Daten. Er endet endgültig, die Auslösung gilt als abgeschlossen. Nach dem Entfernen der Datei läuft die Routine zu ihrer nächsten Auslösung, oder Sie starten sie mit `ecclium run-once <Routine>` von Hand.
+Ein angehaltener Lauf liest nichts und schickt dem Modell keine Daten. Setzen Sie den Kill-Switch, während ein Lauf liest, liest er zu Ende, fragt aber das Modell nicht mehr: Der Runner schaut unmittelbar davor noch einmal nach. Er endet endgültig, die Auslösung gilt als abgeschlossen. Nach dem Entfernen der Datei läuft die Routine zu ihrer nächsten Auslösung, oder Sie starten sie mit `ecclium run-once <Routine>` von Hand.
 
 ## Rücknahme
 
