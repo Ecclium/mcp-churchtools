@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { canonicalMarkdown } from './canonical.js';
+import { canonicalMarkdown, canonicalPartsOf } from './canonical.js';
 import { checkMarkdown, checkPlainLines, checkPlainText } from './check.js';
 import { maxContentBytes, maxDelimiterSigns } from './normalize.js';
 import { contactKeyOf } from './scan.js';
@@ -8,6 +8,28 @@ import { contactKeyOf } from './scan.js';
 const u = (codePoint: number): string => String.fromCodePoint(codePoint);
 
 const options = { contacts: new Set<string>() };
+
+// Shapes of 60'000 signs that make a parser of Markdown work harder than
+// a run of one sign: nested blocks, many short lines and constructs that
+// never close. Synthetic, without a meaning.
+const fill = (unit: string): string =>
+  unit.repeat(Math.floor(60_000 / unit.length));
+const slowShapes: readonly (readonly [string, string])[] = [
+  ['nested quotes', fill('> ')],
+  ['nested lists', fill('- ')],
+  ['nested numbered lists', fill('1. ')],
+  ['lists in quotes', fill('> - ')],
+  ['many short lines', fill('a\n')],
+  ['many short paragraphs', fill('a\n\n')],
+  ['many headings', fill('# a\n')],
+  ['open links', fill('[a](')],
+  ['open labels', fill('[a')],
+  ['open tags', fill('<a b="')],
+  ['open code', fill('`a')],
+  ['escapes', fill('\\*')],
+  ['a wide table', `${fill('| a ')}|\n${fill('|---')}|\n`],
+  ['emphasis in links', fill('[*a](_')],
+];
 
 const reasons = (markdown: string): readonly string[] => {
   const result = checkMarkdown(markdown, options);
@@ -222,6 +244,18 @@ describe('checkMarkdown', () => {
       }
     }
   }, 300_000);
+
+  it('reads nested blocks, many lines and open constructs in bounded time', () => {
+    for (const [name, text] of slowShapes) {
+      const started = performance.now();
+      checkMarkdown(text, options);
+      canonicalPartsOf(text);
+      canonicalMarkdown(text);
+      // Nested lists take marked 18.3.0 over a second at 60'000 signs on a
+      // fast machine, so the bound is wide (ADR 0030, addendum of 18.12.2026).
+      expect(performance.now() - started, name).toBeLessThan(5_000);
+    }
+  }, 120_000);
 
   it('refuses a text it cannot read', () => {
     expect(reasons(`a${String.fromCharCode(0xdc00)}`)).toEqual(['unparsable']);

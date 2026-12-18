@@ -203,6 +203,12 @@ describe('the differential test with markdown-it', () => {
       word.map((value) => `**${value}**`),
       word.map((value) => `_${value}_`),
       fc.constantFrom('- ', '1. ', '# ', '| a |\n|---|\n| b |', '\n\n', '\n'),
+      // Pieces of addresses, so that a user part, a scheme and a bare IPv4
+      // address meet the words around them.
+      fc.constantFrom('http://', '//', '@', '%@', 'www.', '.example', ':8080'),
+      fc
+        .array(fc.nat({ max: 300 }), { minLength: 2, maxLength: 5 })
+        .map((parts) => parts.join('.')),
     );
     const markdown = fc
       .array(piece, { minLength: 1, maxLength: 8 })
