@@ -1158,7 +1158,7 @@ export function createChurchToolsClient(
     const property = Object.getOwnPropertyDescriptor(meta, 'modifiedDate');
     const value: unknown =
       property !== undefined && 'value' in property ? property.value : null;
-    return typeof value === 'string' && dateTimePattern.test(value)
+    return typeof value === 'string' && dateTimePattern().test(value)
       ? value
       : null;
   };

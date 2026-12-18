@@ -48,7 +48,7 @@ describe('the names of prompts and arguments', () => {
     ['dienstplan wochenende', false],
     ['', false],
   ])('takes %j as a prompt name: %s', (name, fits) => {
-    expect(promptNamePattern.test(name)).toBe(fits);
+    expect(promptNamePattern().test(name)).toBe(fits);
   });
 
   it.each([
@@ -59,12 +59,12 @@ describe('the names of prompts and arguments', () => {
     ['sam-stag', false],
     ['2tag', false],
   ])('takes %j as an argument name: %s', (name, fits) => {
-    expect(promptArgumentNamePattern.test(name)).toBe(fits);
+    expect(promptArgumentNamePattern().test(name)).toBe(fits);
   });
 
   it('carries no flag that would share a lastIndex', () => {
-    expect(promptNamePattern.flags).toBe('');
-    expect(promptArgumentNamePattern.flags).toBe('');
+    expect(promptNamePattern().flags).toBe('');
+    expect(promptArgumentNamePattern().flags).toBe('');
   });
 });
 

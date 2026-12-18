@@ -274,13 +274,28 @@ describe('verifyAuditFiles and the chain', () => {
     ]);
   });
 
-  it('counts a file without a chain and finds none', () => {
+  // A file of a version before the chain looks the same as a file whose
+  // chain fields someone stripped, so only the operator can let it pass.
+  it('finds a file without a chain unless it is let through', () => {
     const plain = textOf(['{"v":1,"n":1}', '{"v":1,"n":2}']);
+    const folder = folderOf({ [name]: plain });
 
-    const report = verify(folderOf({ [name]: plain }));
+    const report = verify(folder);
+    const allowed = verifyAuditFiles({
+      folder,
+      retentionMonths: 12,
+      clock,
+      allowUnchained: true,
+    });
 
     expect(report.unchained).toBe(1);
-    expect(report.findings).toEqual([]);
+    expect(report.findings).toEqual([{ kind: 'chain_missing', file: name }]);
+    expect(allowed.unchained).toBe(1);
+    expect(allowed.findings).toEqual([]);
+  });
+
+  it('finds nothing in a file without a whole line', () => {
+    expect(verify(folderOf({ [name]: '' })).findings).toEqual([]);
   });
 
   it('finds a chain in only a part of the lines', () => {
@@ -623,7 +638,7 @@ describe('verifyAuditFiles and files it cannot read', () => {
   });
 
   it('knows its kinds of finding', () => {
-    expect(auditFindingKinds).toHaveLength(14);
+    expect(auditFindingKinds).toHaveLength(15);
     expect(Object.isFrozen(auditFindingKinds)).toBe(true);
   });
 });

@@ -64,7 +64,7 @@ describe('the result of a write tool', () => {
         queueId: '00000000-0000-4000-8000-000000000001',
       },
     ]) {
-      expect(writeResultSchema.safeParse(value).success).toBe(true);
+      expect(writeResultSchema().safeParse(value).success).toBe(true);
     }
   });
 
@@ -89,7 +89,7 @@ describe('the result of a write tool', () => {
         version: -1,
       },
     ]) {
-      expect(writeResultSchema.safeParse(value).success).toBe(false);
+      expect(writeResultSchema().safeParse(value).success).toBe(false);
     }
   });
 
@@ -126,7 +126,9 @@ describe('a write tool', () => {
           baseVersion: 1,
         }),
     });
-    expect(tool.output).toBe(writeResultSchema);
+    expect(z.toJSONSchema(tool.output as z.ZodType)).toEqual(
+      z.toJSONSchema(writeResultSchema()),
+    );
     expect(tool.name).toBe('ct_example_note_append');
     const call = {
       write: { plan: () => Promise.resolve(planned) },

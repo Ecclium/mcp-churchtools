@@ -146,6 +146,7 @@ const setup = (
     readonly afterTornLine?: boolean;
     readonly answer?: boolean;
     readonly failTransport?: boolean;
+    readonly failSignal?: boolean;
     readonly logLevel?: EccliumConfig['logLevel'];
     readonly auditFile?: ServeOptions['auditFile'];
     readonly config?: EccliumConfig;
@@ -212,6 +213,15 @@ const setup = (
     written += chunk.toString('utf8');
   });
   const fake = fakeHost();
+  const host: StdioHost =
+    options.failSignal === true
+      ? Object.freeze({
+          ...fake.host,
+          onSignal: () => {
+            throw new Error(canary.token.value);
+          },
+        })
+      : fake.host;
   const code = serve({
     config: configured,
     catalog: createStdioCatalog(configured),
@@ -220,7 +230,7 @@ const setup = (
     createTransport,
     input,
     output,
-    host: fake.host,
+    host,
     ...(options.auditFile === undefined
       ? {}
       : { auditFile: options.auditFile }),
@@ -243,6 +253,7 @@ const setup = (
     code,
     agents,
     input,
+    received,
     stderr,
     lines,
     events,
@@ -1308,6 +1319,20 @@ describe('the second stage of the start over stdio', () => {
     ]);
     assertNoCanary(session.stderr(), allCanaries, 'stderr');
     expect(session.signals.size).toBe(0);
+  });
+
+  // The server already reads stdin when a later step of the start fails;
+  // it must not keep answering while the start reports 70.
+  it('closes the server when the start fails after it began to read', async () => {
+    const session = setup({ failSignal: true, answer: true });
+    expect(session.code).toBe(70);
+    expect(session.events()).toEqual(['stdio_start_failed']);
+    assertNoCanary(session.stderr(), allCanaries, 'stderr');
+    session.send(initialize);
+    for (let turn = 0; turn < 50; turn += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(session.received()).toEqual([]);
   });
 
   it('starts its first line on a line of its own after a torn notice', () => {

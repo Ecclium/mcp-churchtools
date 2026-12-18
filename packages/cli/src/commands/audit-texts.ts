@@ -61,6 +61,8 @@ const findingTexts: Readonly<Record<AuditFindingKind, string>> = Object.freeze({
   line_form: 'Die Zeile hat nicht die Form, in der Ecclium Zeilen schreibt.',
   line_too_long: 'Die Zeile ist länger, als Ecclium eine Zeile schreibt.',
   chain_mixed: 'Nur ein Teil der Zeilen dieser Datei trägt eine Kette.',
+  chain_missing:
+    'Keine Zeile dieser Datei trägt eine Kette. Stammt die Datei aus einer Version von Ecclium vor der Kette, lassen Sie sie mit ‹--allow-unchained› zu. Sonst hat jemand die Felder der Kette entfernt.',
   chain_name:
     'Die erste Zeile passt nicht zum Namen der Datei. Die Datei wurde umbenannt oder vertauscht, oder ihre ersten Zeilen fehlen.',
   chain_link:
@@ -140,6 +142,7 @@ export const hasDataFinding = (
  *
  * @param report - What the check found.
  * @param anchors - The anchors from the logs, if any were given.
+ * @param allowUnchained - Whether files without a chain were let through.
  * @returns The lines, frozen.
  * @example
  * ```ts
@@ -149,6 +152,7 @@ export const hasDataFinding = (
 export function renderVerifyReport(
   report: AuditVerifyReport,
   anchors: AuditAnchorSet | undefined,
+  allowUnchained = false,
 ): readonly string[] {
   const lines = [
     'Prüfung der Audit-Dateien',
@@ -162,7 +166,9 @@ export function renderVerifyReport(
   }
   if (report.unchained > 0) {
     lines.push(
-      `  Dateien ohne Kette, aus einer Version von Ecclium vor der Kette: ${formatNumber(report.unchained)}`,
+      allowUnchained
+        ? `  Dateien ohne Kette, zugelassen mit ‹--allow-unchained›: ${formatNumber(report.unchained)}`
+        : `  Dateien ohne Kette: ${formatNumber(report.unchained)}`,
     );
   }
   if (report.others > 0) {

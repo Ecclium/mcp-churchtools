@@ -57,7 +57,7 @@ const input = z.strictObject({
     z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     'wiki_category',
   ),
-  guid: refersTo(z.string().regex(wikiPageGuidPattern), 'wiki_page'),
+  guid: refersTo(z.string().regex(wikiPageGuidPattern()), 'wiki_page'),
   part: classify(z.number().int().min(1).max(maxPart), 'none').optional(),
   // The number of a version of the page, no object of its own.
   version: classify(
@@ -72,7 +72,7 @@ const input = z.strictObject({
 const output = z.object({
   categoryId: classify(z.number().int().positive(), 'none'),
   // The form of a GUID also here, as in the list (see pages.ts).
-  guid: classify(z.string().regex(wikiPageGuidPattern), 'none'),
+  guid: classify(z.string().regex(wikiPageGuidPattern()), 'none'),
   title: classify(z.string().max(maxWikiTitleLength), 'untrusted'),
   isMarkdown: classify(z.boolean(), 'none'),
   version: classify(z.number().int().positive(), 'none'),

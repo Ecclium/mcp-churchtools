@@ -184,6 +184,7 @@ Es meldet jeden Befund mit dem Namen der Datei und, wo es eine gibt, der Nummer 
 
 - eine geänderte, entfernte, eingefügte oder verschobene Zeile, an der Stelle, an der die Kette bricht,
 - eine umbenannte oder vertauschte Datei an ihrer ersten Zeile,
+- eine Datei, deren Zeilen keine Kette tragen. Dateien aus einer Version von Ecclium vor der Kette lassen Sie mit `--allow-unchained` zu; `audit verify` zählt sie dann nur. Ohne die Option sieht eine solche Datei gleich aus wie eine, aus der jemand die Felder der Kette entfernt hat,
 - mit Ankern auch eine geänderte Zeile, die ein Anker nennt, eine gekürzte Datei und Zeilen nach dem Anker beim Schliessen,
 - eine Datei, die ein Anker nennt, die aber fehlt, solange ihre Frist nicht abgelaufen ist. Nach Ablauf der Frist zählt sie nur,
 - zwei verschiedene Anker im Log für dieselbe Zeile einer Datei, zwei verschiedene Anker beim Schliessen oder einen Anker nach dem beim Schliessen. Derselbe Anker in mehreren Kopien des Logs zählt einmal,

@@ -142,6 +142,6 @@ export class RegistryRefusal extends Error {
     this.reason = reason;
     this.plugin = safe(where.plugin, pluginNamePattern, 214);
     this.tool = safe(where.tool, toolNamePattern, 63);
-    this.prompt = safe(where.prompt, promptNamePattern, 63);
+    this.prompt = safe(where.prompt, promptNamePattern(), 63);
   }
 }

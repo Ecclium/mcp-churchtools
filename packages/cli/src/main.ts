@@ -125,7 +125,67 @@ export interface RunOptions {
     InitOptions,
     'environment' | 'execArgv' | 'output' | 'publicName' | 'httpPort'
   >;
+  /** Replaces the process for the handler of faults nothing caught. */
+  readonly faults?: FaultHost;
 }
+
+/** The part of the process the handler of faults needs. */
+export interface FaultHost {
+  /**
+   * Adds a listener for an exception or a rejection that nothing caught.
+   *
+   * @param listener - Gets which of the two it was and the value.
+   * @returns A function that removes the listener again.
+   */
+  readonly onFault: (
+    listener: (kind: 'exception' | 'rejection', value: unknown) => void,
+  ) => () => void;
+  /**
+   * Ends the process at once.
+   *
+   * @param code - The exit code.
+   */
+  readonly exit: (code: ExitCode) => void;
+}
+
+// The process itself. Only properties are used: loading node:process
+// would make fd 1 and fd 2 non-blocking (ADR 0054).
+const processFaults: FaultHost = Object.freeze({
+  onFault: (
+    listener: (kind: 'exception' | 'rejection', value: unknown) => void,
+  ) => {
+    const exception = (error: unknown): void => {
+      listener('exception', error);
+    };
+    const rejection = (reason: unknown): void => {
+      listener('rejection', reason);
+    };
+    process.on('uncaughtException', exception);
+    process.on('unhandledRejection', rejection);
+    return () => {
+      process.off('uncaughtException', exception);
+      process.off('unhandledRejection', rejection);
+    };
+  },
+  exit: (code: ExitCode) => {
+    process.exit(code);
+  },
+});
+
+// The kinds of call that install handlers of their own, with an event in
+// the log: run-once, the runner and the server over HTTP. stdio never
+// comes here (bin.ts).
+const ownHandlers: readonly string[] = ['run', 'daemon', 'serve'];
+
+// The kind of a call, from the parsed arguments, so that options before
+// the command word count as well. A call that cannot be read has none.
+const kindOf = (args: readonly string[]): string | undefined => {
+  try {
+    return readCall(args).kind;
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * A command: its words, the options it takes besides the help, and
@@ -140,7 +200,7 @@ interface Command {
 const commands: readonly Command[] = Object.freeze(
   [
     { words: ['config', 'check'], options: ['show-values', 'runner', 'http'] },
-    { words: ['audit', 'verify'], options: ['log'] },
+    { words: ['audit', 'verify'], options: ['log', 'allow-unchained'] },
     {
       words: ['audit', 'show'],
       options: ['object', 'run', 'since', 'until'],
@@ -209,6 +269,8 @@ const options = Object.freeze({
   version: Object.freeze({ type: 'boolean' }),
   // Several logs, such as rotated ones (ADR 0028).
   log: Object.freeze({ type: 'string', multiple: true }),
+  // Files from a version before the chain (ADR 0028).
+  'allow-unchained': Object.freeze({ type: 'boolean' }),
   object: Object.freeze({ type: 'string' }),
   run: Object.freeze({ type: 'string' }),
   since: Object.freeze({ type: 'string' }),
@@ -242,7 +304,11 @@ type Call =
       readonly runner: boolean;
       readonly http: boolean;
     }
-  | { readonly kind: 'verify'; readonly logs: readonly string[] }
+  | {
+      readonly kind: 'verify';
+      readonly logs: readonly string[];
+      readonly allowUnchained: boolean;
+    }
   | {
       readonly kind: 'show';
       readonly object: string | undefined;
@@ -384,7 +450,11 @@ const readCall = (args: readonly string[]): Call => {
   }
   switch (chosen.words.join(' ')) {
     case 'audit verify':
-      return { kind: 'verify', logs: values.log ?? [] };
+      return {
+        kind: 'verify',
+        logs: values.log ?? [],
+        allowUnchained: values['allow-unchained'] === true,
+      };
     case 'audit show':
       return {
         kind: 'show',
@@ -558,6 +628,40 @@ export function run(
   execArgv: readonly string[],
   runOptions: RunOptions = {},
 ): ExitCode | Promise<ExitCode> {
+  if (ownHandlers.includes(kindOf(args) ?? '')) {
+    return runCommand(args, environment, execArgv, runOptions);
+  }
+  // A throw in a timer or a rejection nobody awaits would reach Node.js,
+  // which prints message and stack. As in the catch below, the value is
+  // never looked at (ADR 0054).
+  const host = runOptions.faults ?? processFaults;
+  const remove = host.onFault(() => {
+    try {
+      createOutput(
+        runOptions.writeSync === undefined
+          ? {}
+          : { writeSync: runOptions.writeSync },
+      ).stderr(internalErrorText);
+    } finally {
+      host.exit(exitCodes.internal);
+    }
+  });
+  // runCommand catches everything it throws itself.
+  const result = runCommand(args, environment, execArgv, runOptions);
+  if (!(result instanceof Promise)) {
+    remove();
+    return result;
+  }
+  return result.finally(remove);
+}
+
+// The command itself, see run.
+function runCommand(
+  args: readonly string[],
+  environment: Record<string, string | undefined>,
+  execArgv: readonly string[],
+  runOptions: RunOptions,
+): ExitCode | Promise<ExitCode> {
   let output: Output | undefined;
   try {
     output = createOutput(
@@ -610,7 +714,12 @@ export function run(
         });
       }
       case 'verify':
-        return verifyAudit({ environment: taken, logs: call.logs, output });
+        return verifyAudit({
+          environment: taken,
+          logs: call.logs,
+          allowUnchained: call.allowUnchained,
+          output,
+        });
       case 'show':
         return showAudit({
           environment: taken,

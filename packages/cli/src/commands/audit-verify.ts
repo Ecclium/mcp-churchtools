@@ -2,7 +2,8 @@
  * `ecclium audit verify` (ADR 0028): checks every audit file in the folder
  * `audit` against its chain and, with `--log`, against the anchors in a
  * log. It only reads. Its exit code follows sysexits: 0 when chains and
- * anchors agree, 65 for a finding, 66 when the folder `audit` or a log is
+ * anchors agree, 65 for a finding, a file without a chain included unless
+ * `--allow-unchained` lets it through, 66 when the folder `audit` or a log is
  * missing or cannot be read, 74 when a file could not be read whole and
  * nothing else was found, 78 for an invalid configuration.
  *
@@ -38,6 +39,8 @@ export interface AuditVerifyOptions {
   readonly environment: Readonly<Record<string, string>>;
   /** The logs with anchors, paths or `-` for stdin, in the given order. */
   readonly logs: readonly string[];
+  /** Lets files without a chain through, from a version before the chain. */
+  readonly allowUnchained?: boolean | undefined;
   readonly output: Output;
   /** Replaces the clock, for tests. */
   readonly clock?: Clock | undefined;
@@ -119,9 +122,14 @@ export function verifyAudit(options: AuditVerifyOptions): ExitCode {
     anchors,
     retentionMonths: loaded.config.auditRetentionMonths,
     clock: options.clock ?? systemClock,
+    allowUnchained: options.allowUnchained,
   });
   // Rendered whole before the first line goes out.
-  const lines = renderVerifyReport(report, anchors);
+  const lines = renderVerifyReport(
+    report,
+    anchors,
+    options.allowUnchained === true,
+  );
   for (const line of lines) output.stdout(line);
   if (hasDataFinding(report, anchors)) return exitCodes.dataError;
   return report.findings.length > 0 ? exitCodes.ioError : exitCodes.ok;

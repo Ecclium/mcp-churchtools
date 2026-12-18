@@ -308,6 +308,7 @@ export function serve(options: ServeOptions): ExitCode | undefined {
   host.onUnhandledRejection(crash(rejectionEvent));
 
   let transport: HttpTransport | undefined;
+  let server: ReturnType<typeof startStdioServer> | undefined;
   try {
     // Transport, keys, audit sink, counters and pipeline, built as for
     // every command that talks to ChurchTools (ADR 0056).
@@ -321,7 +322,7 @@ export function serve(options: ServeOptions): ExitCode | undefined {
     });
     transport = composed.transport;
     const { pipeline } = composed;
-    const server = startStdioServer({
+    server = startStdioServer({
       catalog,
       pipeline,
       identity: createStdioIdentity(config),
@@ -363,13 +364,14 @@ export function serve(options: ServeOptions): ExitCode | undefined {
         signalCode = code;
         processLogger.info(event);
         // Closing ends the connection, and the end below ends the process.
-        void server.close();
+        void started.close();
       };
+    const started = server;
     host.onSignal('SIGTERM', onSignal(sigtermEvent, exitCodes.terminated));
     host.onSignal('SIGINT', onSignal(sigintEvent, exitCodes.interrupted));
 
     const open = transport;
-    void server.closed.then(async () => {
+    void started.closed.then(async () => {
       const code = signalCode ?? exitCodes.ok;
       host.setExitCode(code);
       // Armed before the transport closes, which waits for running
@@ -400,6 +402,9 @@ export function serve(options: ServeOptions): ExitCode | undefined {
     return undefined;
   } catch (error) {
     logger.error(startFailedEvent, { code: codeOf(error) });
+    // A server that already reads stdin would go on answering while the
+    // start reports 70.
+    void server?.close().catch(() => undefined);
     void transport?.close().catch(() => undefined);
     clearTimeout(dayTimer);
     auditFile?.close();

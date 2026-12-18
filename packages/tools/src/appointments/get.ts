@@ -63,8 +63,8 @@ const output = z.object({
   dates: z
     .array(
       z.object({
-        startDate: classify(z.string().regex(dateOrDateTimePattern), 'none'),
-        endDate: classify(z.string().regex(dateOrDateTimePattern), 'none'),
+        startDate: classify(z.string().regex(dateOrDateTimePattern()), 'none'),
+        endDate: classify(z.string().regex(dateOrDateTimePattern()), 'none'),
       }),
     )
     .max(datesPerCall),

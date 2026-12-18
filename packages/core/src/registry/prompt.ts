@@ -149,7 +149,7 @@ const checkArgument = (value: unknown): PromptArgument | undefined => {
   if (
     typeof name !== 'string' ||
     name.length > 32 ||
-    !promptArgumentNamePattern.test(name) ||
+    !promptArgumentNamePattern().test(name) ||
     !isLine(description, maxPromptArgumentDescriptionLength)
   ) {
     return undefined;
@@ -353,7 +353,7 @@ export function checkPrompt(
   if (
     typeof name !== 'string' ||
     name.length > 63 ||
-    !promptNamePattern.test(name)
+    !promptNamePattern().test(name)
   ) {
     throw new RegistryRefusal('prompt_name', { plugin });
   }

@@ -1,8 +1,14 @@
+import { createHash } from 'node:crypto';
+
 import { loadConfig } from '@ecclium/mcp-churchtools-core';
-import type {
-  TenantAssignment,
-  TenantId,
-  TenantResolver,
+import {
+  classify,
+  defineTool,
+  type Plugin,
+  type RedactionLevel,
+  type TenantAssignment,
+  type TenantId,
+  type TenantResolver,
 } from '@ecclium/mcp-churchtools-plugin-api';
 import {
   assertNoCanary,
@@ -26,9 +32,12 @@ import {
 } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { createAuditSink } from '../audit/index.js';
 import { createStdioIdentity } from '../identity/index.js';
+import { createFileKeyProvider } from '../keys/file-provider.js';
+import { KeyMaterial } from '../keys/index.js';
 import { createLogger, type LineWriter } from '../logger/index.js';
 import { createToolPipeline } from '../pipeline/index.js';
 import { defaultPolicy } from '../policy/check.js';
@@ -65,7 +74,10 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((item) => item.close()));
 });
 
-const frozenClock = Object.freeze({ now: Object.freeze(() => 0) });
+// A day after 1970, so that the keys of a day and the day before exist.
+const frozenClock = Object.freeze({
+  now: Object.freeze(() => Date.UTC(2026, 9, 31, 12)),
+});
 
 const whoamiPath = '/api/whoami?only_allow_authenticated=true';
 const json = { headers: { 'content-type': 'application/json' } };
@@ -83,10 +95,60 @@ const parsed = (lines: readonly string[]): readonly Json[] =>
 const kind = (line: Json): unknown =>
   line['v'] === undefined ? line['event'] : 'audit';
 
+// What the person tool saw of its input, to show which ID reached it.
+const seen: unknown[] = [];
+afterEach(() => {
+  seen.length = 0;
+});
+
+// Reads one person by ID and gives the ID back, so that a pseudonym of
+// the level strict can go into a call.
+const personTool = defineTool({
+  name: 'ct_test_person',
+  meta: {
+    capability: 'read',
+    domain: 'wiki',
+    requiredRights: [],
+    tier: 'free',
+    sensitivity: 'personal',
+    unattended: 'never',
+    routineStable: false,
+  },
+  description: {
+    purpose: 'Serves a test.',
+    useWhen: 'A test needs it.',
+    avoidWhen: 'Anything else.',
+    limits: 'None.',
+  },
+  input: z.strictObject({
+    personId: classify(z.number().int().nonnegative(), 'personId'),
+  }),
+  output: z.object({
+    id: classify(z.number().int().nonnegative(), 'personId'),
+  }),
+  execute: ({ input }) => {
+    seen.push(input);
+    return Promise.resolve({ id: input.personId });
+  },
+});
+
+const testPlugin: Plugin = {
+  name: 'test-plugin',
+  version: '1.0.0',
+  register(host) {
+    host.addTool(personTool);
+    return undefined;
+  },
+};
+
 /** One connection of a client, in the 2026 era. */
 interface Connection {
-  /** Calls the profile tool and resolves with the response. */
-  readonly call: (id: number) => Promise<Json>;
+  /** Calls a tool, the profile tool by default, and resolves with the response. */
+  readonly call: (
+    id: number,
+    name?: string,
+    args?: Readonly<Record<string, unknown>>,
+  ) => Promise<Json>;
 }
 
 const connect = async (factory: McpServerFactory): Promise<Connection> => {
@@ -104,15 +166,15 @@ const connect = async (factory: McpServerFactory): Promise<Connection> => {
   await client.start();
   open.push(serveStdio(factory, { legacy: 'serve', transport: wire }));
   return {
-    call: async (id) => {
+    call: async (id, name = 'ct_example_profile', args = {}) => {
       const reply = new Promise<Json>((resolve) => pending.set(id, resolve));
       await client.send({
         jsonrpc: '2.0',
         id,
         method: 'tools/call',
         params: {
-          name: 'ct_example_profile',
-          arguments: {},
+          name,
+          arguments: args,
           _meta: modernMeta,
         },
       } as unknown as JSONRPCMessage);
@@ -137,7 +199,10 @@ interface Tenant {
   readonly connection: Connection;
 }
 
-const setup = async (requestsPerMinute: number) => {
+const setup = async (
+  requestsPerMinute: number,
+  redaction: RedactionLevel = 'standard',
+) => {
   const written: string[] = [];
   const writer: LineWriter = Object.freeze({
     write: (line: string): boolean => {
@@ -147,7 +212,7 @@ const setup = async (requestsPerMinute: number) => {
   });
   const catalog = createToolCatalog({
     core: examplePlugin,
-    plugins: [],
+    plugins: [testPlugin],
     readOnly: true,
     toolsets: new Set(['wiki'] as const),
   });
@@ -161,7 +226,16 @@ const setup = async (requestsPerMinute: number) => {
     clock: frozenClock,
     isKnownTool: catalog.has,
   });
-  const quota = createMemoryQuotaStore();
+  // The counters of the store, open to the test.
+  const counters = new Map<string, number>();
+  const quota = createMemoryQuotaStore(counters);
+  // One provider of keys for both tenants, as one process holds one
+  // folder of keys; a test key from a seed, never written out as hex.
+  const keys = createFileKeyProvider({
+    current: new KeyMaterial(
+      createHash('sha256').update('two-tenants').digest('hex'),
+    ),
+  });
 
   const tenant = async (origin: string, person: number): Promise<Tenant> => {
     const canary = makeCanaries();
@@ -201,6 +275,7 @@ const setup = async (requestsPerMinute: number) => {
       requestsPerMinute,
       clock: frozenClock,
       logging: { writer, minLevel: 'debug' },
+      keys,
     });
     const resolver: TenantResolver = Object.freeze({
       resolve: () =>
@@ -218,7 +293,7 @@ const setup = async (requestsPerMinute: number) => {
       }),
       resolver,
       mode: 'interactive',
-      redaction: 'standard',
+      redaction,
       readOnly: true,
       logger,
       version: '0.0.0',
@@ -237,6 +312,7 @@ const setup = async (requestsPerMinute: number) => {
     a: await tenant(doubleOrigin, 101),
     b: await tenant(otherOrigin, 202),
     written,
+    counters,
   };
 };
 
@@ -251,6 +327,21 @@ const account = (tenant: Tenant): string =>
       email: tenant.canary.email.value,
     },
   });
+
+// The counters of the read budget in the store, summed by tenant. A key
+// of the store is a JSON array that starts with the tenant and holds the
+// name of the counter.
+const readsByTenant = (
+  counters: ReadonlyMap<string, number>,
+): ReadonlyMap<unknown, number> => {
+  const sums = new Map<unknown, number>();
+  for (const [key, value] of counters) {
+    const parts = JSON.parse(key) as unknown[];
+    if (!parts.includes('special_reads')) continue;
+    sums.set(parts[0], (sums.get(parts[0]) ?? 0) + value);
+  }
+  return sums;
+};
 
 /**
  * Lets the double of the tenant answer whoami once, but only when the test
@@ -274,7 +365,7 @@ const hold = (tenant: Tenant): (() => void) => {
 
 describe('two tenants in one process', () => {
   it('keep results, tokens and lines apart while their calls run at the same time', async () => {
-    const { a, b, written } = await setup(300);
+    const { a, b, written, counters } = await setup(300);
     const answers = new Map([
       [a, [hold(a), hold(a)]],
       [b, [hold(b), hold(b)]],
@@ -364,6 +455,68 @@ describe('two tenants in one process', () => {
       written,
       [...a.canary.all, ...b.canary.all],
       'audit and log',
+    );
+
+    // The shared store counted the read budget of each tenant apart: two
+    // calls each, not four under one counter.
+    expect(readsByTenant(counters)).toEqual(
+      new Map([
+        [a.id, 2],
+        [b.id, 2],
+      ]),
+    );
+  });
+
+  it('keep pseudonyms apart in the level strict with one provider of keys', async () => {
+    const { a, b, written, counters } = await setup(300, 'strict');
+    for (const tenant of [a, b]) {
+      tenant.double
+        .intercept({ path: whoamiPath, method: 'GET' })
+        .reply(200, account(tenant), json)
+        .times(2);
+    }
+    const pseudonymOf = async (tenant: Tenant, id: number): Promise<string> => {
+      const reply = await tenant.connection.call(id);
+      const person = at(reply, 'result', 'structuredContent', 'id');
+      if (typeof person !== 'string') throw new Error('no pseudonym');
+      return person;
+    };
+    const ofA = await pseudonymOf(a, 1);
+    const ofB = await pseudonymOf(b, 1);
+    expect(ofA).toMatch(/^p1_/u);
+    expect(ofB).toMatch(/^p1_/u);
+    expect(ofA).not.toBe(ofB);
+
+    // A pseudonym opens only at the tenant that gave it.
+    for (const [tenant, own, foreign] of [
+      [a, ofA, ofB],
+      [b, ofB, ofA],
+    ] as const) {
+      const refused = await tenant.connection.call(2, 'ct_test_person', {
+        personId: foreign,
+      });
+      expect(at(refused, 'result', 'isError')).toBe(true);
+      const opened = await tenant.connection.call(3, 'ct_test_person', {
+        personId: own,
+      });
+      expect(at(opened, 'result', 'structuredContent')).toEqual({ id: own });
+    }
+    expect(seen).toEqual([{ personId: a.person }, { personId: b.person }]);
+
+    // Neither tenant's pseudonym, ID or values in any line of the other.
+    assertNoCanary(
+      written,
+      [...a.canary.all, ...b.canary.all],
+      'audit and log',
+    );
+    expect(written.join('\n')).not.toContain('p1_');
+    // Each tenant counted its profile call and the call of the person tool
+    // that ran; the refused pseudonym ends before the budget counts.
+    expect(readsByTenant(counters)).toEqual(
+      new Map([
+        [a.id, 2],
+        [b.id, 2],
+      ]),
     );
   });
 

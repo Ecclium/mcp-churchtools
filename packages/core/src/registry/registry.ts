@@ -270,7 +270,7 @@ const checkTool = (
   // whatever it declares: no tool shapes what the model reads after a
   // write (ADR 0029). Its own schema is not checked, the core's is.
   const output: unknown =
-    meta.capability === 'write' ? writeResultSchema : fields.output;
+    meta.capability === 'write' ? writeResultSchema() : fields.output;
   const shape = checkOutputSchema(output);
   if (shape === undefined) throw new RegistryRefusal('tool_output', where);
   if (rank[meta.sensitivity] < rank[shape.minimumSensitivity]) {

@@ -227,7 +227,9 @@ describe('createToolCatalog', () => {
     const entry = catalog.get('ct_example_note_write');
     // The example declares an output of its own; the catalog keeps the
     // result the core builds after a commit (ADR 0029).
-    expect(entry?.output).toBe(writeResultSchema);
+    expect(z.toJSONSchema(entry?.output as z.ZodType)).toEqual(
+      z.toJSONSchema(writeResultSchema()),
+    );
     expect(Object.keys(entry?.shape.root.fields ?? {})).toEqual([
       'state',
       'target',
@@ -237,7 +239,9 @@ describe('createToolCatalog', () => {
       'confirm',
     ]);
     // A read tool keeps its own output.
-    expect(catalog.get('ct_example_echo')?.output).not.toBe(writeResultSchema);
+    expect(
+      z.toJSONSchema(catalog.get('ct_example_echo')?.output as z.ZodType),
+    ).not.toEqual(z.toJSONSchema(writeResultSchema()));
   });
 
   it('keeps where the IDs of the input stand', () => {

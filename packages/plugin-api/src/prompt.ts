@@ -14,15 +14,37 @@ import type { ToolName } from './tool.js';
  * The form of the name of a prompt: a lower-case letter, then lower-case
  * letters, digits and underscores, 63 characters at most. A client shows
  * it, Claude Code as a command such as `/mcp__ecclium__dienstplan_wochenende`.
+ *
+ * A new object on each call: the core and every tool share this module,
+ * and a shared pattern could be recompiled in place (ADR 0022).
+ *
+ * @returns The pattern.
+ * @example
+ * ```ts
+ * z.string().regex(promptNamePattern());
+ * ```
  */
-export const promptNamePattern: RegExp = /^[a-z][a-z0-9_]{0,62}$/;
+export function promptNamePattern(): RegExp {
+  return /^[a-z][a-z0-9_]{0,62}$/;
+}
 
 /**
  * The form of the name of an argument, which also stands in the template
  * as its placeholder `{name}`: a lower-case letter, then lower-case
  * letters, digits and underscores, 32 characters at most.
+ *
+ * A new object on each call: the core and every tool share this module,
+ * and a shared pattern could be recompiled in place (ADR 0022).
+ *
+ * @returns The pattern.
+ * @example
+ * ```ts
+ * z.string().regex(promptArgumentNamePattern());
+ * ```
  */
-export const promptArgumentNamePattern: RegExp = /^[a-z][a-z0-9_]{0,31}$/;
+export function promptArgumentNamePattern(): RegExp {
+  return /^[a-z][a-z0-9_]{0,31}$/;
+}
 
 /** The longest title of a prompt, in UTF-16 code units. */
 export const maxPromptTitleLength = 100;

@@ -98,7 +98,7 @@ const wikiCategoryTarget = z.strictObject({
 const wikiPageTarget = z.strictObject({
   kind: z.literal('wiki_page'),
   categoryId: id,
-  guid: z.string().max(36).regex(wikiPageGuidPattern),
+  guid: z.string().max(36).regex(wikiPageGuidPattern()),
   name,
 });
 const calendarTarget = z.strictObject({

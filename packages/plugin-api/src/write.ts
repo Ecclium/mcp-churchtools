@@ -409,35 +409,55 @@ export interface WriteResult {
 /**
  * The schema of {@link WriteResult}, the output of every write tool. The
  * registry of the core uses its own copy, whatever a tool declares.
+ *
+ * A new schema on each call: the core and every tool share this module,
+ * and a shared schema could be widened after it is made (ADR 0022).
+ *
+ * @returns The schema.
+ * @example
+ * ```ts
+ * writeResultSchema().safeParse(result);
+ * ```
  */
-export const writeResultSchema: ZodType<WriteResult, WriteResult> = z.object({
-  state: classify(z.enum(['verified', 'skipped', 'planned', 'queued']), 'none'),
-  target: z.object({
-    kind: classify(z.enum(writeTargetKinds), 'none'),
-    key: classify(z.string().min(1).max(200), 'none'),
-  }),
-  version: classify(z.int().min(0), 'none').optional(),
-  undoId: classify(
-    z
-      .string()
-      .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
-    'none',
-  ).optional(),
-  queueId: classify(
-    z
-      .string()
-      .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
-    'none',
-  ).optional(),
-  confirm: z
-    .object({
-      token: classify(z.string().min(1).max(1024), 'none'),
-      summary: classify(z.string().min(1).max(2000), 'untrusted'),
-      diff: z.array(classify(z.string().max(65_536), 'untrusted')).max(10_000),
-      title: classify(z.string().max(12_000), 'untrusted').optional(),
-    })
-    .optional(),
-});
+export function writeResultSchema(): ZodType<WriteResult, WriteResult> {
+  return z.object({
+    state: classify(
+      z.enum(['verified', 'skipped', 'planned', 'queued']),
+      'none',
+    ),
+    target: z.object({
+      kind: classify(z.enum(writeTargetKinds), 'none'),
+      key: classify(z.string().min(1).max(200), 'none'),
+    }),
+    version: classify(z.int().min(0), 'none').optional(),
+    undoId: classify(
+      z
+        .string()
+        .regex(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        ),
+      'none',
+    ).optional(),
+    queueId: classify(
+      z
+        .string()
+        .regex(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        ),
+      'none',
+    ).optional(),
+    confirm: z
+      .object({
+        token: classify(z.string().min(1).max(1024), 'none'),
+        summary: classify(z.string().min(1).max(2000), 'untrusted'),
+        diff: z
+          .array(classify(z.string().max(65_536), 'untrusted'))
+          .max(10_000),
+        title: classify(z.string().max(12_000), 'untrusted').optional(),
+      })
+      .optional(),
+  });
+}
 
 /** What a write tool receives for one call: a read tool's call and `write`. */
 export interface WriteToolCall<Input> extends ToolCall<Input> {
@@ -495,7 +515,7 @@ export function defineWriteTool<InputSchema extends ObjectSchema>(
     meta: tool.meta,
     description: tool.description,
     input: tool.input,
-    output: writeResultSchema,
+    output: writeResultSchema(),
     execute: tool.execute,
   };
   return kept as unknown as ToolDefinition<z.output<InputSchema>, PlanOutcome>;

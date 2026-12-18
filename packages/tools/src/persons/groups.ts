@@ -56,7 +56,7 @@ const output = z.object({
         groupName: classify(z.string().max(maxNameLength), 'untrusted'),
         groupTypeRoleId: classify(z.number().int().positive(), 'none'),
         groupMemberStatus: classify(
-          z.string().regex(groupMemberStatusPattern),
+          z.string().regex(groupMemberStatusPattern()),
           'none',
         ),
       }),

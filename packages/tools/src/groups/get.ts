@@ -64,11 +64,11 @@ const output = z.object({
       maxMembers: classify(z.number().int().nonnegative(), 'none').nullable(),
       targetGroupId: classify(z.number().int().positive(), 'none').nullable(),
       dateOfFoundation: classify(
-        z.string().regex(calendarDatePattern),
+        z.string().regex(calendarDatePattern()),
         'none',
       ).nullable(),
       endDate: classify(
-        z.string().regex(calendarDatePattern),
+        z.string().regex(calendarDatePattern()),
         'none',
       ).nullable(),
     })

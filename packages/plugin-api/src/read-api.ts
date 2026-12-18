@@ -217,9 +217,19 @@ export interface WikiPage extends WikiPageEntry {
  * The form of the GUID of a wiki page, as the OpenAPI document of
  * ChurchTools gives it, for {@link isWikiPageGuid} and for the input
  * schemas of tools.
+ *
+ * A new object on each call: the core and every tool share this module,
+ * and a shared pattern could be recompiled in place (ADR 0022).
+ *
+ * @returns The pattern.
+ * @example
+ * ```ts
+ * z.string().regex(wikiPageGuidPattern());
+ * ```
  */
-export const wikiPageGuidPattern: RegExp =
-  /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
+export function wikiPageGuidPattern(): RegExp {
+  return /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
+}
 
 /**
  * Whether a value has the form of the GUID of a wiki page, as the OpenAPI
@@ -236,7 +246,7 @@ export const wikiPageGuidPattern: RegExp =
  * ```
  */
 export function isWikiPageGuid(value: unknown): value is string {
-  return typeof value === 'string' && wikiPageGuidPattern.test(value);
+  return typeof value === 'string' && wikiPageGuidPattern().test(value);
 }
 
 /**
@@ -279,16 +289,37 @@ export const maxGroupNoteLength = 10_000;
  * The form of the status of a membership, such as `active`: a word
  * ChurchTools sets, not text people write, so it needs no data envelope.
  * Any other form is no answer the core knows.
+ *
+ * A new object on each call: the core and every tool share this module,
+ * and a shared pattern could be recompiled in place (ADR 0022).
+ *
+ * @returns The pattern.
+ * @example
+ * ```ts
+ * z.string().regex(groupMemberStatusPattern());
+ * ```
  */
-export const groupMemberStatusPattern: RegExp = /^[a-z_]{1,32}$/;
+export function groupMemberStatusPattern(): RegExp {
+  return /^[a-z_]{1,32}$/;
+}
 
 /**
  * The form of a date without time, as ChurchTools writes the start of a
  * membership (`docs/research/churchtools-api.md`, F32). The founding and
  * the end of a group take only this form until a probe shows theirs.
+ *
+ * A new object on each call: the core and every tool share this module,
+ * and a shared pattern could be recompiled in place (ADR 0022).
+ *
+ * @returns The pattern.
+ * @example
+ * ```ts
+ * z.string().regex(calendarDatePattern());
+ * ```
  */
-export const calendarDatePattern: RegExp =
-  /^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$/;
+export function calendarDatePattern(): RegExp {
+  return /^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$/;
+}
 
 /**
  * One person, read by ID: only ID, names and whether the person is
@@ -392,9 +423,19 @@ export interface GroupMemberList {
  * an event and the start of an item of an agenda: with «T», seconds,
  * without fractions and with `Z` (`docs/research/churchtools-api.md`, F37).
  * Any other form is no answer the core knows.
+ *
+ * A new object on each call: the core and every tool share this module,
+ * and a shared pattern could be recompiled in place (ADR 0022).
+ *
+ * @returns The pattern.
+ * @example
+ * ```ts
+ * z.string().regex(dateTimePattern());
+ * ```
  */
-export const dateTimePattern: RegExp =
-  /^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$/;
+export function dateTimePattern(): RegExp {
+  return /^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$/;
+}
 
 /**
  * The most days a list of events, appointments or bookings covers, both
@@ -434,8 +475,19 @@ export const maxAgendaNoteLength = 1_000;
  * The form of the type of an item of an agenda: a word ChurchTools sets,
  * not text people write, so it needs no data envelope. Any other form is no
  * answer the core knows.
+ *
+ * A new object on each call: the core and every tool share this module,
+ * and a shared pattern could be recompiled in place (ADR 0022).
+ *
+ * @returns The pattern.
+ * @example
+ * ```ts
+ * z.string().regex(agendaItemTypePattern());
+ * ```
  */
-export const agendaItemTypePattern: RegExp = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+export function agendaItemTypePattern(): RegExp {
+  return /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+}
 
 /**
  * The most services and the most groups of services the core reads.
@@ -467,7 +519,7 @@ export const maxAssignmentsPage = 20;
 // Whether a value is a day of the calendar that exists, in the form of
 // calendarDatePattern, so that 2026-02-30 is refused like a wrong form.
 const dayOf = (value: unknown): number | undefined => {
-  if (typeof value !== 'string' || !calendarDatePattern.test(value)) {
+  if (typeof value !== 'string' || !calendarDatePattern().test(value)) {
     return undefined;
   }
   const time = Date.parse(`${value}T00:00:00Z`);
@@ -722,9 +774,19 @@ export const maxAppointmentDates = 500;
  * {@link calendarDatePattern}. The probe saw only the first form (F37);
  * whether an entry for whole days comes with a day alone is not shown, so
  * the core takes both and passes the value on as it came.
+ *
+ * A new object on each call: the core and every tool share this module,
+ * and a shared pattern could be recompiled in place (ADR 0022).
+ *
+ * @returns The pattern.
+ * @example
+ * ```ts
+ * z.string().regex(dateOrDateTimePattern());
+ * ```
  */
-export const dateOrDateTimePattern: RegExp =
-  /^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])(?:T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z)?$/;
+export function dateOrDateTimePattern(): RegExp {
+  return /^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])(?:T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z)?$/;
+}
 
 /**
  * Whether a value names the calendars or resources of a list of
