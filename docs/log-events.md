@@ -46,6 +46,7 @@ Je Ereignis die Stufe und die Felder, die ein Aufruf höchstens setzt. Die Felde
 | --- | --- | --- | --- |
 | `audit_withheld` | `warn` | `code` | Die Zeile eines Aufrufs kam nicht ganz in die Audit-Datei. Ecclium hält das Ergebnis zurück, der Aufruf endet mit `policy_denied`. |
 | `pseudonym_keys_unavailable` | `warn` | keine | In `strict` fehlte der Schlüssel für die Pseudonyme eines Aufrufs. Der Aufruf endet mit einem Fehler. |
+| `quota_file_full` | `warn` | keine | Ein Zähler passte nicht mehr in seine Datei im Ordner `quota` des Zustandsordners: Die Datei hätte 64 KiB überschritten, mehr als 1'000 Akteure an einem Tag gezählt, mehr als 64 Zähler der Schreibvorgänge eines Akteurs oder mehr Zähler einer eigenen Datei, als sie hält. Der Aufruf, der Lauf oder der Schreibvorgang endet wie bei jedem anderen Fehler des Stores, ein Lesen mit `sensitivity: special` und ein Schreibvorgang, den die Richtlinie begrenzt, laufen also nicht. Am nächsten UTC-Tag beginnt eine neue Datei. Die Zeile nennt weder Akteur noch Schlüssel. |
 | `read_budget_exhausted` | `warn` | keine | Das Lesebudget des Akteurs für diesen UTC-Tag ist aufgebraucht. Der Aufruf endet mit `policy_denied`, ohne ChurchTools zu fragen. |
 | `read_budget_unavailable` | `warn` | keine | Ecclium konnte das Lesebudget nicht zählen. Der Aufruf endet mit `policy_denied`, ohne ChurchTools zu fragen. |
 | `tool_boundary_failed` | `warn` | keine | Für den Datenumschlag liess sich keine Grenze finden, die im Ergebnis nicht vorkommt. Das Ergebnis geht nicht hinaus. |

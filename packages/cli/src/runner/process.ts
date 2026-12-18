@@ -381,6 +381,7 @@ export function openRunnerProcess(
       clock,
       pid: process.pid,
       host: hostName(),
+      logger: modelLogger,
     });
     const locks = createRoutineLocks({
       stateDir,

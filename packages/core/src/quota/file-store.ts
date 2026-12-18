@@ -59,6 +59,7 @@ import {
   isRunQuotaKey,
   lastUseKeepDays,
   type LastUseKey,
+  type Logger,
   type QuotaKey,
   quotaKeys,
   type QuotaStore,
@@ -226,6 +227,13 @@ export interface FileQuotaStoreOptions {
   readonly fs?: QuotaFileSystem;
   /** Waits between two attempts at a lock, only for tests. */
   readonly sleep?: (ms: number) => Promise<void>;
+  /**
+   * Receives `quota_file_full`, without a field, when a count does not fit
+   * its file: past 64 KiB, the actors, the counters of writes of one actor
+   * or the counters of a file of its own (ADR 0063). The count fails all
+   * the same, as every other failure of the store.
+   */
+  readonly logger?: Logger;
 }
 
 /**
@@ -635,6 +643,13 @@ export function createFileQuotaStore(
     );
   }
   const host = safeHost(options.host);
+  // A count that does not fit its file fails closed like any other, with
+  // a line of its own, so that the operator can tell a full file from a
+  // broken one (ADR 0063).
+  const full = (): Error => {
+    options.logger?.warn('quota_file_full');
+    return unavailable();
+  };
   const sleep =
     options.sleep ??
     ((ms: number) =>
@@ -891,7 +906,7 @@ export function createFileQuotaStore(
     checked: Identity,
   ): void => {
     const bytes = encoder.encode(`${JSON.stringify(record)}\n`);
-    if (bytes.length > maxQuotaFileBytes) throw unavailable();
+    if (bytes.length > maxQuotaFileBytes) throw full();
     const temporary = `${folder}/.${stem}.${String(pid)}.${randomBytes(8).toString('hex')}.tmp`;
     let fd: number;
     try {
@@ -1177,7 +1192,7 @@ export function createFileQuotaStore(
       const value = (counters[key] ?? 0) + 1;
       if (!Number.isSafeInteger(value)) throw unavailable();
       counters[key] = value;
-      if (Object.keys(counters).length > kind.maxKeys) throw unavailable();
+      if (Object.keys(counters).length > kind.maxKeys) throw full();
       writeRecord(
         path,
         tenantId,
@@ -1214,10 +1229,10 @@ export function createFileQuotaStore(
       if (!Number.isSafeInteger(value)) throw unavailable();
       entry[key] = value;
       counts[actor] = entry;
-      if (Object.keys(counts).length > maxQuotaActors) throw unavailable();
+      if (Object.keys(counts).length > maxQuotaActors) throw full();
       // A new counter of writes beyond the bound is not written; the
       // policy treats that as a write it could not count (ADR 0032).
-      if (writeKeysOf(entry) > maxWriteKeysPerActor) throw unavailable();
+      if (writeKeysOf(entry) > maxWriteKeysPerActor) throw full();
       writeRecord(path, tenantId, day, '', { counts }, flags, checked);
       return value;
     } finally {

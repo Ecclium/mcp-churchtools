@@ -155,13 +155,15 @@ export interface ComposedPipeline {
 export function composeToolPipeline(options: ComposeOptions): ComposedPipeline {
   const { config, catalog, writer, clock, auditFile } = options;
   const minLevel = config.logLevel;
+  // Bound to the tenant default, so that the lines of the transport and of
+  // the store of quotas name the same tenant as the lines and the audit of
+  // a call.
+  const logger = createDefaultTenantLogger({ writer, clock, minLevel });
   const transport = (options.createTransport ?? createHttpTransport)({
     origin: config.churchtoolsOrigin,
     token: config.churchtoolsToken,
     userAgent,
-    // Bound to the tenant default, so that the lines of the transport
-    // name the same tenant as the lines and the audit of a call.
-    logger: createDefaultTenantLogger({ writer, clock, minLevel }),
+    logger,
     clock,
     // Every transport of the process goes through the proxy of the
     // configuration, when it has one (ADR 0035).
@@ -250,6 +252,7 @@ export function composeToolPipeline(options: ComposeOptions): ComposedPipeline {
             clock,
             pid: process.pid,
             host: hostname(),
+            logger,
           });
     // The one audit sink of the process, which the pipeline writes its
     // lines through and the server over HTTP its lines of failed sign-ins

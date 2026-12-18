@@ -30,6 +30,7 @@ import {
   bearerLastUseKey,
   type Clock,
   type IsoDate,
+  type Logger,
   type QuotaKey,
   runQuotaKey,
   type TenantId,
@@ -1312,6 +1313,44 @@ describe('the file of quotas', () => {
         day,
       ),
     ).resolves.toBe(2);
+  });
+
+  // A full file fails closed like a broken one, but with a line of its
+  // own, so that the operator can tell the two apart (ADR 0063).
+  it('logs a count that does not fit its file, and nothing for a broken file', async () => {
+    const state = freshState();
+    const events: string[] = [];
+    const logger = {
+      warn: (event: string) => events.push(event),
+    } as unknown as Logger;
+    writeFileSync(
+      fileOf(state),
+      JSON.stringify({
+        v: 1,
+        tenant: 'demo-tenant',
+        day,
+        counts: Object.fromEntries(
+          Array.from({ length: maxQuotaActors }, (_, index) => [
+            `user:stdio:a${String(index)}`,
+            { special_reads: 1 },
+          ]),
+        ),
+      }),
+      { mode: 0o600 },
+    );
+    await expect(
+      open(state, { logger }).increment(
+        quotaContext('demo-tenant', 'user', 'stdio:new'),
+        key,
+        day,
+      ),
+    ).rejects.toThrow(failure);
+    expect(events).toEqual(['quota_file_full']);
+    writeFileSync(fileOf(state), '{', { mode: 0o600 });
+    await expect(
+      open(state, { logger }).increment(ctx, key, day),
+    ).rejects.toThrow(failure);
+    expect(events).toEqual(['quota_file_full']);
   });
 
   // The counters of the policy (ADR 0032): at most 64 per actor and day.

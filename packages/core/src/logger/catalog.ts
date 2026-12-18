@@ -384,6 +384,9 @@ export const logEvents = Object.freeze({
   // The store of quotas could not note the last use of a token; the
   // sign-in holds all the same (ADR 0074).
   http_last_use_failed: entry('warn'),
+  // A count did not fit its file of quotas and failed closed, without a
+  // field (ADR 0063).
+  quota_file_full: entry('warn'),
   http_body_not_json: entry('warn'),
   http_body_unreadable: entry('warn'),
   http_body_too_large: entry('warn'),

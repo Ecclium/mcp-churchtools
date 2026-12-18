@@ -359,6 +359,8 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'In einer Minute kamen mehr als 60 abgewiesene Anmeldungen über HTTP, die als Zeile vom Typ `auth` ins Audit gehören. Bis zum Ende des Fensters von 60 Sekunden, das mit der ersten Zeile begann, schreibt der Server keine weitere solche Zeile, damit Fehlversuche von vielen Adressen das Audit nicht ohne Grenze wachsen lassen; die Anfragen erhalten weiter 401. Die Zeile steht einmal je Fenster und nennt weder Adresse noch Token. Die Gründe stehen weiter in `http_auth_refused`.',
     http_last_use_failed:
       'Der Server konnte den Tag der letzten Verwendung eines Bearer-Tokens nicht im Zustandsordner festhalten, etwa weil der Ordner `quota` fehlt, eine Sperre nicht frei wurde, der Store nicht in fünf Sekunden antwortete oder die Datei `<Mandant>.last-use.json` nicht die Form hat, die Ecclium schreibt. Die Anmeldung gilt trotzdem. Bis die Datei wieder gilt oder entfernt ist, schreibt jede Anmeldung mit einem Token diese Zeile. Die Zeile nennt das Token nicht.',
+    quota_file_full:
+      "Ein Zähler passte nicht mehr in seine Datei im Ordner `quota` des Zustandsordners: Die Datei hätte 64 KiB überschritten, mehr als 1'000 Akteure an einem Tag gezählt, mehr als 64 Zähler der Schreibvorgänge eines Akteurs oder mehr Zähler einer eigenen Datei, als sie hält. Der Aufruf, der Lauf oder der Schreibvorgang endet wie bei jedem anderen Fehler des Stores, ein Lesen mit `sensitivity: special` und ein Schreibvorgang, den die Richtlinie begrenzt, laufen also nicht. Am nächsten UTC-Tag beginnt eine neue Datei. Die Zeile nennt weder Akteur noch Schlüssel.",
     http_scope_refused:
       'Eine Anmeldung, die nur lesen darf, rief über HTTP ein Schreib-Tool auf. Die Pipeline hat den Aufruf abgelehnt und im Audit verzeichnet, der Client erhielt danach 403 mit `insufficient_scope`.',
     http_body_not_json:
@@ -607,7 +609,8 @@ const sections: readonly {
       name.startsWith('tool_') ||
       name === 'audit_withheld' ||
       name.startsWith('pseudonym_') ||
-      name.startsWith('read_budget_'),
+      name.startsWith('read_budget_') ||
+      name.startsWith('quota_'),
   },
   {
     title: 'Lauf einer Routine',
