@@ -1385,3 +1385,106 @@ describe('ecclium health in the command line', () => {
     }
   });
 });
+
+describe('faults the one-shot commands do not catch', () => {
+  // A throw in a timer or a rejection nobody awaits would reach Node.js,
+  // which prints message and stack. The long commands have handlers of
+  // their own; every other command gets this one (ADR 0054).
+  const watch = () => {
+    const listeners: ((
+      kind: 'exception' | 'rejection',
+      value: unknown,
+    ) => void)[] = [];
+    const exits: number[] = [];
+    let removed = 0;
+    const faults: NonNullable<RunOptions['faults']> = {
+      onFault: (listener) => {
+        listeners.push(listener);
+        return () => {
+          removed += 1;
+        };
+      },
+      exit: (code) => {
+        exits.push(code);
+      },
+    };
+    return { faults, listeners, exits, removed: () => removed };
+  };
+
+  it('writes one fixed line and ends with 70 while a command runs', async () => {
+    const seen = watch();
+    const canary = makeCanary('token');
+    const taken = new Map<number, number[]>();
+    const writeSync: WriteSyncFn = (fd, buffer, offset, length) => {
+      const bytes = taken.get(fd) ?? [];
+      bytes.push(...buffer.subarray(offset, offset + length));
+      taken.set(fd, bytes);
+      return length;
+    };
+    // The probe holds the command open until the fault has come.
+    let answer: (value: { healthy: true }) => void = () => undefined;
+    let asked: () => void = () => undefined;
+    const probing = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    const pending = run(['health', 'http'], {}, [], {
+      writeSync,
+      faults: seen.faults,
+      health: {
+        probe: () =>
+          new Promise((resolve) => {
+            answer = resolve;
+            asked();
+          }),
+      },
+    });
+    await probing;
+    expect(seen.listeners).toHaveLength(1);
+    seen.listeners[0]?.('exception', new Error(canary.value));
+    expect(seen.exits).toEqual([exitCodes.internal]);
+    const stderr = decoder.decode(new Uint8Array(taken.get(2) ?? []));
+    expect(stderr).toBe(`${internalErrorText}\n`);
+    expect(stderr).not.toContain(canary.value);
+    expect(seen.removed()).toBe(0);
+    answer({ healthy: true });
+    await pending;
+    expect(seen.removed()).toBe(1);
+  });
+
+  it('removes the handler when a command ends at once', () => {
+    const seen = watch();
+    expect(
+      run(['--version'], {}, [], { faults: seen.faults, writeSync: () => 0 }),
+    ).toBe(exitCodes.ok);
+    expect(seen.listeners).toHaveLength(1);
+    expect(seen.removed()).toBe(1);
+  });
+
+  // Without a configuration none of them gets far; the choice of the
+  // handler goes by the parsed command, so an option before it counts.
+  it('leaves the long commands to their own handlers', async () => {
+    for (const args of [
+      ['run-once', '--due'],
+      ['--preview', 'run-once', 'routine-1'],
+      ['runner'],
+      ['serve-http'],
+    ]) {
+      const seen = watch();
+      const code = run(args, {}, [], {
+        faults: seen.faults,
+        writeSync: () => 0,
+      });
+      expect(seen.listeners, args.join(' ')).toEqual([]);
+      expect(await code, args.join(' ')).toBe(exitCodes.invalidConfig);
+    }
+  });
+
+  it('handles a wrong call of a long command like any short one', () => {
+    const seen = watch();
+    expect(
+      run(['run-once'], {}, [], { faults: seen.faults, writeSync: () => 0 }),
+    ).toBe(exitCodes.usage);
+    expect(seen.listeners).toHaveLength(1);
+    expect(seen.removed()).toBe(1);
+  });
+});
