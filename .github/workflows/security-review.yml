@@ -120,9 +120,12 @@ jobs:
     needs: review
     # Also after a review that failed or was skipped, so that an earlier
     # comment never stands for a commit the review has not read. Not after
-    # a cancelled run: a newer push has started its own. Without the
-    # variable it does not run either, like the review.
-    if: ${{ !cancelled() && vars.SECURITY_REVIEW_MODEL != '' }}
+    # a cancelled run: a newer push has started its own. Like the review,
+    # it runs only with the variable and for branches of this repository.
+    if: >-
+      !cancelled() &&
+      vars.SECURITY_REVIEW_MODEL != '' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

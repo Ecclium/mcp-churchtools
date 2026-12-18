@@ -77,7 +77,6 @@ const conditions = [
 // Every expression the workflow may contain. None of them reads text that
 // the author of a pull request writes, such as its title, body or branch.
 const expressions = [
-  "!cancelled() && vars.SECURITY_REVIEW_MODEL != ''",
   'github.event.pull_request.head.sha',
   'github.event.pull_request.number',
   'github.repository',
@@ -294,7 +293,7 @@ export function securityReviewViolations(workflow: string): string[] {
     !/^ {4}runs-on: ubuntu-24\.04$/m.test(comment) ||
     !/^ {4}needs: review$/m.test(comment) ||
     !comment.includes(
-      "\n    if: ${{ !cancelled() && vars.SECURITY_REVIEW_MODEL != '' }}\n",
+      "\n    if: >-\n      !cancelled() &&\n      vars.SECURITY_REVIEW_MODEL != '' &&\n      github.event.pull_request.head.repo.full_name == github.repository\n",
     )
   ) {
     found.push('comment runs under other conditions or settings.');
@@ -466,8 +465,13 @@ describe('security-review.yml', () => {
       (text) => text.replace(/^ {4}needs: review\n/m, ''),
       (text) =>
         text.replace(
-          "if: ${{ !cancelled() && vars.SECURITY_REVIEW_MODEL != '' }}",
-          'if: ${{ !cancelled() }}',
+          "      vars.SECURITY_REVIEW_MODEL != '' &&\n      github.event.pull_request.head.repo.full_name == github.repository\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5",
+          "      vars.SECURITY_REVIEW_MODEL != ''\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5",
+        ),
+      (text) =>
+        text.replace(
+          "    if: >-\n      !cancelled() &&\n      vars.SECURITY_REVIEW_MODEL != '' &&",
+          "    if: >-\n      vars.SECURITY_REVIEW_MODEL != '' &&",
         ),
       (text) =>
         text.replace(
