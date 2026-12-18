@@ -112,10 +112,22 @@ const alphabet =
   '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const base = 62n;
 
-// The characters after the prefix, 43 and 6: anchored, of a fixed length,
-// so that it costs nothing on a long text. token.test.ts checks the number
-// against the two lengths.
-const tailPattern = /^[0-9A-Za-z]{49}$/;
+// Whether every character of a text is one of Base62. Read code by code
+// and not with a RegExp: a match would leave the whole secret in the
+// legacy RegExp.lastMatch of the process (ADR 0074).
+const isBase62 = (text: string): boolean => {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (!(
+      (code >= 0x30 && code <= 0x39) ||
+      (code >= 0x41 && code <= 0x5a) ||
+      (code >= 0x61 && code <= 0x7a)
+    )) {
+      return false;
+    }
+  }
+  return true;
+};
 
 // A whole number in Base62, left-padded with zeros to a fixed length. The
 // callers pass numbers that fit: 62^43 is just above 2^256, and 62^6 above
@@ -188,7 +200,7 @@ export function bearerTokenFormProblem(
     return 'form';
   }
   const tail = text.slice(bearerTokenPrefix.length);
-  if (!tailPattern.test(tail)) return 'form';
+  if (!isBase62(tail)) return 'form';
   const body = tail.slice(0, bearerTokenBodyLength);
   const checksum = tail.slice(bearerTokenBodyLength);
   return checksum === checksumOf(body) ? undefined : 'checksum';
