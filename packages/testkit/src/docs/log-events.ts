@@ -206,6 +206,8 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'Ein Lauf einer Routine konnte eine Eingabe nicht lesen. `code` nennt den Fehler. Der Lauf endet, ohne das Modell zu fragen.',
     run_read_limit:
       'Ein Lauf einer Routine brauchte mehr Aufrufe, als eine Eingabe (200) oder ein Lauf (400) haben darf, oder ein Eintrag einer Quelle bekäme einen Aufruf, nachdem die Eingabe schon `maxItems` Einträge hat. `count` nennt die Aufrufe des Laufs oder die Einträge der Eingabe. Der Lauf endet endgültig, ohne das Modell zu fragen.',
+    run_prompt_too_large:
+      "Die Daten eines Laufs ergäben zusammen mit Prompt, Systemtext und Schema der Antwort eine Anfrage an das Modell über 1'984 KiB, 64 KiB unter der Grenze von 2 MiB des ausgehenden Wegs. Ecclium sendet sie nicht, und der Lauf endet endgültig mit `run_prompt_too_large`, im Audit mit `validation` und beim Runner mit dem Exit-Code 65. Ein späterer Versuch derselben Auslösung läse dieselben Daten. Verkleinern Sie die Eingaben der Routine, etwa mit einem kürzeren Zeitraum oder einem kleineren `maxItems`.",
     run_model_answered:
       'Das Modell eines Laufs hat eine Antwort gegeben, die zum Schema der Blöcke passt. `attempt` nennt die Zahl der Versuche, `durationMs` die Dauer.',
     run_model_failed:

@@ -270,6 +270,9 @@ export const logEvents = Object.freeze({
   // section.
   run_read_failed: entry('warn', 'code'),
   run_read_limit: entry('warn', 'count'),
+  // The data of a run would not fit the request to the model, so it was
+  // never sent (ADR 0033).
+  run_prompt_too_large: entry('warn'),
   run_model_answered: entry('info', 'attempt', 'durationMs'),
   run_model_failed: entry('warn', 'code', 'durationMs'),
   run_answer_refused: entry('warn', 'count'),

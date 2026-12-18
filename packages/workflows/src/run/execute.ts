@@ -34,6 +34,8 @@ import {
   checkRunSection,
   type GuardedModel,
   isTransientRunCode,
+  maxModelRequestBytes,
+  modelRequestBytes,
   type Policy,
   runContactKeys,
   runSystemText,
@@ -127,7 +129,7 @@ export type RunResult =
       readonly step: RunStep;
       /**
        * The code: of a read or the model, or `run_calls_exhausted`,
-       * `run_items_exhausted`, `run_person_unknown`,
+       * `run_items_exhausted`, `run_prompt_too_large`, `run_person_unknown`,
        * `run_page_date_missing` and `run_content_refused` of the engine.
        */
       readonly code: string;
@@ -312,23 +314,31 @@ export async function executeRun(
     Object.values(block.fields).some((field) => field.type === 'date'),
   );
 
+  const request = {
+    system: dated ? `${runSystemText}\n${datesRule(days)}` : runSystemText,
+    parts: [
+      { kind: 'instructions' as const, text: loaded.prompt as string },
+      ...read.inputs.map((input) => ({
+        kind: 'data' as const,
+        name: input.name,
+        value: input.values,
+      })),
+    ],
+    output: outputSpecOf(generate.blocks, run.redaction, days),
+    maxOutputTokens: generate.maxOutputTokens,
+  };
+  // Data beyond what the transport to a model takes end the run here, for
+  // good: the same data would be as large on a later try (ADR 0033).
+  if (modelRequestBytes(request) > maxModelRequestBytes) {
+    log.warn('run_prompt_too_large');
+    return failed('model', 'run_prompt_too_large', true);
+  }
+
   const asked = clock.now();
   let answer;
   try {
     answer = await model.generate(
-      {
-        system: dated ? `${runSystemText}\n${datesRule(days)}` : runSystemText,
-        parts: [
-          { kind: 'instructions', text: loaded.prompt as string },
-          ...read.inputs.map((input) => ({
-            kind: 'data' as const,
-            name: input.name,
-            value: input.values,
-          })),
-        ],
-        output: outputSpecOf(generate.blocks, run.redaction, days),
-        maxOutputTokens: generate.maxOutputTokens,
-      },
+      request,
       AbortSignal.any([signal, AbortSignal.timeout(runLimits.modelMs)]),
     );
   } catch (error) {
