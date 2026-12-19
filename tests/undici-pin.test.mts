@@ -102,7 +102,7 @@ const sources = (folder: string): string[] =>
 
 describe('undici in core', () => {
   it('is the version that ADR 0056 lists', () => {
-    expect(version, advice).toBe('8.12.2');
+    expect(version, advice).toBe('8.14.1');
     expect(listedIn(adr).version, advice).toBe(version);
   });
 
@@ -127,8 +127,8 @@ describe('undici in core', () => {
       'lib/milo/other.js is not pinned',
       'lib/milo/simd.js is not listed',
     ]);
-    expect(listed(adr.replace('undici 8.12.2,**', 'undici 8.12.3,**'))).toEqual(
-      ['version 8.12.3'],
+    expect(listed(adr.replace('undici 8.14.1,**', 'undici 8.14.2,**'))).toEqual(
+      ['version 8.14.2'],
     );
     expect(listed('## Umsetzung\n')).toEqual([
       'version missing',
