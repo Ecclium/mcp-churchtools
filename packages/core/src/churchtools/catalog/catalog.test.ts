@@ -215,7 +215,7 @@ describe('lookupOperation', () => {
       },
     ],
   ] as const)('refuses an allowed operation with %s', (_name, extra) => {
-    expect(lookup(operation(extra as Partial<GeneratedOperation>))).toEqual({
+    expect(lookup(operation(extra))).toEqual({
       ok: false,
       reason: 'kind',
     });

@@ -261,7 +261,7 @@ describe('the verdict on the probe of the network', () => {
     ],
     ['a plain GET through the proxy', { ...good, plainGet: 200 }],
   ] as const)('fails %s', (_name, probe) => {
-    expect(judgeProbe(probe as ProbeResult, allowed, refused)).toHaveLength(1);
+    expect(judgeProbe(probe, allowed, refused)).toHaveLength(1);
   });
 });
 
