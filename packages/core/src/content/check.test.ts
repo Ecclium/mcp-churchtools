@@ -213,9 +213,11 @@ describe('checkMarkdown', () => {
   });
 
   it('refuses a text whose written form the lexer reads differently', () => {
-    // Italic with _ after a sign of punctuation, written with *, comes back
-    // as plain asterisks around bold: refused rather than changed.
-    expect(reasons('`_: **A** a_')).toEqual(['unparsable']);
+    // Italic around a sign of punctuation, written with that sign escaped,
+    // comes back as plain asterisks: refused rather than changed.
+    expect(reasons('A*~*')).toEqual(['unparsable']);
+    // marked 18.4 reads this text the same way in both forms; 18.3 did not.
+    expect(written('`_: **A** a_')).toBe('\\`*: **A** a*\n');
     expect(written('`_: a_')).toBe('\\`*: a*\n');
   });
 
