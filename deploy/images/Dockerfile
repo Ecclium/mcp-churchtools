@@ -13,7 +13,7 @@
 
 # The build stage installs the tarballs with npm, as an operator would,
 # without running any script of a package.
-FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS build
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS build
 WORKDIR /out/app
 COPY package.json package-lock.json ecclium-image-date *.tgz ./
 # The files belong to root and only root may write them; the process runs
