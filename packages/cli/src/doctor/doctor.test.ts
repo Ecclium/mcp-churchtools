@@ -388,7 +388,7 @@ const setup = (options: SetupOptions = {}) => {
       direct: (given: DirectProbeOptions) => {
         calls.push({ kind: 'direct', ...given });
         return Promise.resolve(
-          answers.direct ?? { connected: false, reason: 'no_connection' },
+          answers.direct ?? { connected: false, reason: 'dns' },
         );
       },
     };
@@ -526,7 +526,7 @@ describe('ecclium doctor', () => {
       '  Ein Ziel ausserhalb der Liste (‹ecclium-doctor.invalid›) weist der Proxy mit 403 ab, wie es sein soll.',
     );
     expect(stdout).toContain(
-      '  Direkt, ohne den Proxy, kommt keine Verbindung zu ChurchTools zustande, wie es sein soll.',
+      '  Direkt, ohne den Proxy, löst der Name von ChurchTools nicht auf, und keine Verbindung kommt zustande. Ob eine Verbindung zu einer IP-Adresse durchkäme, zeigt das nicht.',
     );
     expect(stdout).toContain(
       `  ‹default›: genutzt von ‹${draftRoutine}›, ‹${wikiRoutine}›.`,

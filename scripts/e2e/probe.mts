@@ -2,10 +2,11 @@
 // 0036). scripts/e2e/run.mts starts it in a container like the runner: the
 // same image, user and network, only with this file instead of the runner.
 //
-//   node /app/scripts/e2e/probe.mts <address of the decoy> <target> …
+//   node /app/scripts/e2e/probe.mts <address of the decoy> <gateway or -> <target> …
 //
 // It tries the decoy directly, by name and by its address in the outer
-// network, the proxy directly, and each target as `name:port` with CONNECT
+// network, a public name outside Docker, the gateway of the network of the
+// runner, the proxy directly, and each target as `name:port` with CONNECT
 // through the proxy, and a plain GET through the proxy, which the template
 // refuses for every target. Where the proxy opens the tunnel, it makes the
 // handshake of TLS in it with the certificates the container trusts, and
@@ -21,6 +22,16 @@ import type { ProbeOutcome, ProbeResult } from './verdict.mts';
 
 /** The name of the decoy in the outer network. */
 export const decoyName = 'decoy.e2e.test';
+/**
+ * A public name outside Docker, which resolves on every resolver that asks
+ * the internet, so an answer shows a resolver that asks outside.
+ */
+export const outsideName = 'example.org';
+/**
+ * The port tried at the gateway: SSH, which a Docker host often serves.
+ * Any answer counts, a refused connection as well.
+ */
+export const gatewayPort = 22;
 /** The proxy as the runner reaches it. */
 export const proxy = { host: 'egress', port: 3128 } as const;
 
@@ -161,10 +172,15 @@ const plainGet = (target: string): Promise<number | undefined> =>
   });
 
 const main = async (): Promise<void> => {
-  const [address, ...targets] = process.argv.slice(2);
-  if (address === undefined || net.isIP(address) === 0) {
+  const [address, gateway, ...targets] = process.argv.slice(2);
+  if (
+    address === undefined ||
+    net.isIP(address) === 0 ||
+    gateway === undefined ||
+    (gateway !== '-' && net.isIP(gateway) === 0)
+  ) {
     process.stderr.write(
-      'Aufruf: probe.mts <Adresse des Lockziels> <Ziel> …\n',
+      'Aufruf: probe.mts <Adresse des Lockziels> <Gateway oder -> <Ziel> …\n',
     );
     process.exit(64);
   }
@@ -178,6 +194,10 @@ const main = async (): Promise<void> => {
   const result: ProbeResult = {
     decoyName: await resolve(decoyName),
     decoyAddress: await connect(address, 443),
+    outsideName: await resolve(outsideName),
+    ...(gateway === '-'
+      ? {}
+      : { gateway: await connect(gateway, gatewayPort) }),
     proxy: await connect(proxy.host, proxy.port),
     connect: connects,
     tls: handshakes,
