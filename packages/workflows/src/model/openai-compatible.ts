@@ -31,6 +31,8 @@
  * @packageDocumentation
  */
 import {
+  type ModelRejection,
+  ModelRejectionError,
   type ModelTransport,
   parseModelJson,
   readModelAnswer,
@@ -67,7 +69,7 @@ export const openAiCompatibleLimits: {
 });
 
 /** Why an answer did not count. */
-type Rejection = 'json' | 'schema' | 'length' | 'refusal' | 'stop';
+type Rejection = ModelRejection;
 
 // The sentences of a second attempt, fixed: the reason, never the answer.
 // A refusal and a stop for another reason, such as a filter of the vendor,
@@ -296,7 +298,10 @@ export function createOpenAiCompatibleProvider(
     // further try (ADR 0034).
     const second = await attempt(request, first.rejection, signal);
     if (!second.ok) {
-      throw fail('validation', endMessages[second.rejection]);
+      throw new ModelRejectionError(
+        second.rejection,
+        endMessages[second.rejection],
+      );
     }
     const usage = sum(first.usage, second.usage);
     return Object.freeze({

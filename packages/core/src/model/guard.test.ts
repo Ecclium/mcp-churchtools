@@ -11,6 +11,7 @@ import { sealRedacted } from '../redaction/redacted.js';
 import {
   type GuardedModelRequest,
   guardModelProvider,
+  ModelRejectionError,
   maxModelRequestBytes,
   modelRequestBytes,
 } from './guard.js';
@@ -453,6 +454,32 @@ describe('a call through the guard', () => {
       expect(error.message).toBe('The call of the model failed.');
     },
   );
+
+  // The log of a run names why the answers did not count (ADR 0033); a
+  // plain error with the code validation names none.
+  it('keeps the reason of a rejection, but not its text', async () => {
+    const rejected = recording(() => {
+      throw new ModelRejectionError('schema', 'Vendor says: max@example.org');
+    });
+    const error = await failure(
+      guardModelProvider(rejected.provider).generate(request(), signal()),
+    );
+    expect(error).toBeInstanceOf(ModelRejectionError);
+    expect(error).toMatchObject({
+      code: 'validation',
+      rejection: 'schema',
+      message: 'The call of the model failed.',
+    });
+
+    const plain = recording(() => {
+      throw new EccliumError('validation', 'Vendor text');
+    });
+    const other = await failure(
+      guardModelProvider(plain.provider).generate(request(), signal()),
+    );
+    expect(other).not.toBeInstanceOf(ModelRejectionError);
+    expect(other).not.toHaveProperty('rejection');
+  });
 
   it('turns any other failure into upstream', async () => {
     const { provider } = recording(() => {

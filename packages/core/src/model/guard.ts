@@ -24,6 +24,7 @@ import { Buffer } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import { isProxy } from 'node:util/types';
 
+import { type ModelRejection } from '../logger/fields.js';
 import {
   EccliumError,
   type ErrorCode,
@@ -189,6 +190,38 @@ export function modelRequestBytes(
 // 64 random bits that one of the texts already holds is no accident, so a
 // second collision ends the call.
 const boundaryDraws = 2;
+
+/**
+ * The end of a call of a model whose answers did not count, with the
+ * reason of the last one, so that the log of a run tells an answer outside
+ * the schema from a vendor that ignores the schema or refuses (ADR 0033).
+ * The adapter of the core throws it, and the guard keeps the reason; a
+ * provider of a plugin throws a plain {@link EccliumError}, whose line
+ * names only the code.
+ *
+ * @example
+ * ```ts
+ * throw new ModelRejectionError('json', 'The answer does not fit.');
+ * ```
+ */
+export class ModelRejectionError extends EccliumError {
+  /** Why the last answer did not count. */
+  declare readonly rejection: ModelRejection;
+
+  /**
+   * Creates the error with the code `validation`.
+   *
+   * @param rejection - Why the last answer did not count.
+   * @param message - One line in English for the model.
+   */
+  constructor(rejection: ModelRejection, message: string) {
+    super('validation', message);
+    Object.defineProperty(this, 'rejection', {
+      value: rejection,
+      enumerable: true,
+    });
+  }
+}
 
 const refuse = (message: string): EccliumError =>
   new EccliumError('internal', message);
@@ -511,13 +544,18 @@ export function guardModelProvider(
         signal,
       );
     } catch (error) {
-      // The code stays where it means something for a call of a model;
-      // the text of the provider never leaves.
+      // The code stays where it means something for a call of a model,
+      // and the reason of a rejection with it; the text of the provider
+      // never leaves.
+      const failed = 'The call of the model failed.';
+      if (error instanceof ModelRejectionError) {
+        throw new ModelRejectionError(error.rejection, failed);
+      }
       throw new EccliumError(
         isEccliumError(error) && providerCodes.includes(error.code)
           ? error.code
           : 'upstream',
-        'The call of the model failed.',
+        failed,
       );
     }
     return checkResult(result, output);

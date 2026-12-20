@@ -2,7 +2,7 @@
 // (ADR 0004, ADR 0038):
 //
 //   pnpm run image:build                    (after pnpm run product:pack)
-//   pnpm run image:build -- --context-only  (only dist/image/, no Docker)
+//   pnpm run image:build --context-only  (only dist/image/, no Docker)
 //
 // 1. Prepares the context in dist/image/: both tarballs of dist/pack/, a
 //    package.json and a package-lock.json (scripts/image/context.mts), a

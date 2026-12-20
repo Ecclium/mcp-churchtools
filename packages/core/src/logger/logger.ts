@@ -31,6 +31,7 @@ import {
   isSha256,
   isTenantId,
   isToolName,
+  isModelRejection,
   isTransportPurpose,
   isUuid,
   toTimestamp,
@@ -122,6 +123,8 @@ const fields: readonly Field[] = Object.freeze(
     // request that runs no tool and has no tenant (ADR 0065).
     { name: 'prompt', bound: false, check: isPromptName },
     { name: 'code', bound: false, check: isErrorCode },
+    // Why the last answer of a model did not count (ADR 0033).
+    { name: 'rejection', bound: false, check: isModelRejection },
     // Why a sign-in over HTTP was refused, from the fixed list (ADR 0074).
     { name: 'reason', bound: false, check: isSignInRefusal },
     { name: 'mode', bound: true, check: isMode },

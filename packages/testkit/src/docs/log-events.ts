@@ -14,6 +14,7 @@ import {
   logEvents,
   logFieldNames,
   logLevels,
+  modelRejections,
   signInRefusals,
 } from '@ecclium/mcp-churchtools-core';
 
@@ -58,6 +59,10 @@ export const logFieldMeanings: Readonly<
     setBy: 'Aufruf',
     meaning:
       'Stabiler Fehlercode, etwa `upstream` oder `policy_denied`, nie eine Meldung.',
+  },
+  rejection: {
+    setBy: 'Aufruf',
+    meaning: `Warum die letzte Antwort eines Modells nicht zählte, einer aus fester Liste: ${modelRejections.map((rejection) => `\`${rejection}\``).join(', ')}. Nie ein Teil der Antwort.`,
   },
   reason: {
     setBy: 'Aufruf',
@@ -211,7 +216,7 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
     run_model_answered:
       'Das Modell eines Laufs hat eine Antwort gegeben, die zum Schema der Blöcke passt. `attempt` nennt die Zahl der Versuche, `durationMs` die Dauer.',
     run_model_failed:
-      'Der Aufruf des Modells eines Laufs scheiterte. `code` nennt den Fehler, `validation` eine Antwort, die nicht zum Schema passt, `durationMs` die Dauer.',
+      'Der Aufruf des Modells eines Laufs scheiterte. `code` nennt den Fehler, `validation` zwei Antworten, die nicht zählten. Beim eingebauten Anbieter nennt `rejection` dann den Grund der letzten: kein einzelnes JSON-Objekt (`json`), ausserhalb des Schemas (`schema`), abgeschnitten (`length`), eine Ablehnung (`refusal`) oder ein Abbruch aus einem anderen Grund, etwa einem Filter des Anbieters (`stop`). Endet jeder Lauf mit `json`, hält sich der Anbieter vermutlich nicht an das Schema ([Anbieter](providers.md)). `durationMs` nennt die Dauer.',
     run_answer_refused:
       'Die Antwort des Modells eines Laufs nannte eine Person, die nicht in seinen Daten stand, oder ein Text oder ein Name verletzte die ContentPolicy. `count` nennt die Zahl der Felder. Der Lauf schreibt nichts.',
     run_names_hidden:

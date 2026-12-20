@@ -1,4 +1,8 @@
-import { guardModelProvider, loadConfig } from '@ecclium/mcp-churchtools-core';
+import {
+  guardModelProvider,
+  loadConfig,
+  ModelRejectionError,
+} from '@ecclium/mcp-churchtools-core';
 import { sealRedacted } from '@ecclium/mcp-churchtools-core/redaction/testing';
 import {
   isEccliumError,
@@ -182,6 +186,7 @@ describe('createOpenAiCompatibleProvider with structured output', () => {
     expect(error).toMatchObject({
       code: 'validation',
       message: 'The answer of the model does not fit its schema.',
+      rejection: 'length',
     });
     expect(double.calls()).toHaveLength(2);
   });
@@ -325,7 +330,7 @@ describe('the failures of an endpoint', () => {
     ],
   ])(
     'asks once more after %s with the same request, and ends after a second one',
-    async (_case, refused, message) => {
+    async (kind, refused, message) => {
       for (const native of [true, false]) {
         const { double, provider, answer } = setUp(native);
         answer(refused);
@@ -341,7 +346,11 @@ describe('the failures of an endpoint', () => {
         again.answer(refused);
         again.answer(refused);
         const error = await failure(again.provider.generate(request, signal()));
-        expect(error).toMatchObject({ code: 'validation', message });
+        expect(error).toMatchObject({
+          code: 'validation',
+          message,
+          rejection: kind === 'a refusal' ? 'refusal' : 'stop',
+        });
         expect(again.double.calls()).toHaveLength(2);
       }
     },
@@ -419,6 +428,40 @@ describe('the failures of an endpoint', () => {
       message: 'The endpoint of the model did not answer.',
     });
   });
+
+  // A vendor that accepts json_schema but ignores it answers in prose; the
+  // reason has to reach the log through the guard of core (ADR 0033).
+  it.each([
+    ['prose', 'Here is the summary you asked for.', 'json'],
+    ['JSON off the schema', '{"text":1}', 'schema'],
+  ])(
+    'keeps the reason behind the guard after two answers in %s',
+    async (_case, content, rejection) => {
+      const { provider, answer } = setUp(true);
+      answer(chatCompletion({ content }));
+      answer(chatCompletion({ content }));
+      const model = guardModelProvider(provider);
+      const error = await failure(
+        model.generate(
+          {
+            ...request,
+            parts: [
+              { kind: 'instructions', text: 'Summarise.' },
+              {
+                kind: 'data',
+                name: 'events',
+                value: sealRedacted({ count: 2 }),
+              },
+            ],
+          },
+          signal(),
+        ),
+      );
+      expect(error).toBeInstanceOf(ModelRejectionError);
+      expect(error).toMatchObject({ code: 'validation', rejection });
+      expect(JSON.stringify(error)).not.toContain(content);
+    },
+  );
 
   it('works behind the guard of core with redacted data', async () => {
     const { double, provider, answer } = setUp(true);

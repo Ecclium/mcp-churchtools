@@ -27,5 +27,6 @@ export {
   guardModelProvider,
   maxModelRequestBytes,
   type ModelGuardOptions,
+  ModelRejectionError,
   modelRequestBytes,
 } from './guard.js';

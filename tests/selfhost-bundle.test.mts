@@ -490,20 +490,24 @@ describe('the ports and networks of the bundle', () => {
   });
 
   // An internal network still gives the Docker host an address on the
-  // bridge, where the runner would reach every service of the host; mode
-  // `isolated` leaves it out (ADR 0035).
-  it('give the network of the runner no address of the Docker host', () => {
-    const runnerInt = fieldsOf(fieldOf(networks, 'runner-int').lines, 4);
-    expect(fieldOf(runnerInt, 'driver_opts').lines.join('\n')).toMatch(
-      /^ {6}com\.docker\.network\.bridge\.gateway_mode_ipv4: isolated$/m,
-    );
-  });
+  // bridge, where the runner, the server or Caddy would reach every
+  // service of the host; mode `isolated` leaves it out (ADR 0035).
+  it.each(['runner-int', 'proxy'])(
+    'give the network %s no address of the Docker host',
+    (name) => {
+      const network = fieldsOf(fieldOf(networks, name).lines, 4);
+      expect(fieldOf(network, 'driver_opts').lines.join('\n')).toMatch(
+        /^ {6}com\.docker\.network\.bridge\.gateway_mode_ipv4: isolated$/m,
+      );
+    },
+  );
 
   it('trust only the fixed address of Caddy, which the range of the other containers leaves out', () => {
     const proxy = fieldsOf(fieldOf(networks, 'proxy').lines, 4);
     const ipam = fieldOf(proxy, 'ipam').lines.join('\n');
     const subnet = /^ {8}- subnet: (\S+)$/m.exec(ipam)?.[1] ?? '';
     const pool = /^ {10}ip_range: (\S+)$/m.exec(ipam)?.[1] ?? '';
+    const gateway = /^ {10}gateway: (\S+)$/m.exec(ipam)?.[1] ?? '';
     const caddy = fieldsOf(
       fieldOf(
         fieldsOf(fieldOf(serviceOf('caddy'), 'networks').lines, 6),
@@ -524,11 +528,15 @@ describe('the ports and networks of the bundle', () => {
     expect(net.last).toBeLessThanOrEqual(documentation.last);
     expect(others.first).toBeGreaterThanOrEqual(net.first);
     expect(others.last).toBeLessThanOrEqual(net.last);
-    // Not the address of the net, not the gateway Docker takes, not the
+    // Not the address of the net, not the gateway, not the
     // broadcast, and outside the range of the other containers.
     expect(at).toBeGreaterThan(net.first + 1);
     expect(at).toBeLessThan(net.last);
     expect(at < others.first || at > others.last).toBe(true);
+    // A fixed gateway, the first address, so that Docker does not take
+    // one out of the range of the server.
+    expect(ipv4(gateway)).toBe(net.first + 1);
+    expect(at).not.toBe(ipv4(gateway));
   });
 
   it('check the health of egress on the port of Squid that the runner uses', () => {

@@ -15,8 +15,8 @@
  * write; after a line of the audit that did not reach the file, which
  * halts every write of the process, with 75 at the end of that pass, so
  * that a restart lifts the halt (decided on 10.11.2026); with 70 after a
- * fault nothing caught. It does not start, with 78, when no routine
- * starts. Changes to routines, the policy and the providers take effect
+ * fault nothing caught. It does not start, with 78, when routines are
+ * there and none starts; with an empty folder it waits without work. Changes to routines, the policy and the providers take effect
  * with a restart; tokens and the keys of the models are read anew.
  *
  * @packageDocumentation
@@ -138,8 +138,10 @@ export async function runDaemon(
   if (stopped !== undefined) return stopped;
   const { routines, refused } = started;
   for (const item of refused) output.stderr(refusedText(item));
-  // A daemon without work would be a silent fault of the configuration.
-  if (routines.length === 0) {
+  // Routines that all fail to start are a fault of the configuration; an
+  // empty folder is a fresh installation, and a daemon that ended there
+  // would restart without end under `restart: unless-stopped` (ADR 0078).
+  if (routines.length === 0 && refused.length > 0) {
     output.stderr(runnerProcessTexts.no_routine);
     return exitCodes.invalidConfig;
   }
@@ -179,7 +181,12 @@ export async function runDaemon(
   }
   try {
     output.stderr(
-      daemonStartText({ routines: routines.length, refused: refused.length }),
+      routines.length === 0
+        ? runnerProcessTexts.no_routine_yet
+        : daemonStartText({
+            routines: routines.length,
+            refused: refused.length,
+          }),
     );
     runner.sweep();
     // The metrics file at the start as well, not only after the first

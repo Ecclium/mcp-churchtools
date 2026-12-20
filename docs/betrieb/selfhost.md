@@ -31,7 +31,7 @@ Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Herstel
 | `init`       | Image des Servers, Profil `setup`      | `frontend`                 | keiner                                 |
 | `fix-perms`  | Image des Runners, Profil `setup`      | keines                     | keiner                                 |
 
-- `proxy` und `runner-int` sind interne Netze ohne Weg hinaus. `runner-int` hat zudem die Gateway-Art `isolated`: Docker gibt dem Host darin keine Adresse, so erreicht der Runner auch keinen Dienst des Docker-Hosts. Caddy erreicht den Server nur über `proxy`, mit der festen Adresse `192.0.2.2`, und nur ihr glaubt der Server die Kopfzeile `X-Forwarded-For` ([Rate-Limit und Reverse-Proxy](http.md#rate-limit-und-reverse-proxy)).
+- `proxy` und `runner-int` sind interne Netze ohne Weg hinaus. Beide haben zudem die Gateway-Art `isolated`: Docker gibt dem Host darin keine Adresse, so erreichen Runner, Server und Caddy auch keinen Dienst des Docker-Hosts. Das Gateway von `proxy` steht fest auf `192.0.2.1`, ausserhalb der Adressen des Servers. Caddy erreicht den Server nur über `proxy`, mit der festen Adresse `192.0.2.2`, und nur ihr glaubt der Server die Kopfzeile `X-Forwarded-For` ([Rate-Limit und Reverse-Proxy](http.md#rate-limit-und-reverse-proxy)).
 - Der Runner erreicht ChurchTools und das Modell nur über Squid ([Grenze im Netz mit Squid](egress.md)). Der Server geht über `frontend` direkt hinaus; ihn begrenzt die Positivliste im Code.
 - Jeder Container läuft mit nur lesbarem Dateisystem, `/tmp` im Speicher, ohne Capabilities, ohne neue Rechte und mit Grenzen für Prozesse und Speicher ([Container starten](container.md#container-starten)). Sein Log hält Docker in höchstens drei Dateien zu 10 MB, damit Anfragen ohne Anmeldung die Platte nicht füllen, auf der auch Audit und Zähler liegen. `fix-perms` läuft als root, aber ohne Netz und nur mit den Capabilities `CHOWN` und `FOWNER`.
 - Die Metriken des Servers antworten nur im Netz `frontend` unter `http://server:9464/metrics`, nie über Caddy und nie auf dem Rechner. Die des Runners liegen als Datei `/data/metrics/runner.prom` im Volume `runner-state` ([Runner](runner.md)).
@@ -63,7 +63,7 @@ Bauen Sie auf dem Rechner mit dem Repository Produkt, Tarballs und den Kontext d
 pnpm install --frozen-lockfile
 pnpm run build
 pnpm run product:pack
-pnpm run image:build -- --context-only
+pnpm run image:build --context-only
 ```
 
 `dist/image/` enthält danach die beiden Tarballs, `package.json`, `package-lock.json`, eine Kopie des Dockerfiles, die Datei `ecclium-image-date` mit dem Tag des Kontexts und `SHA256SUMS`. Der letzte Befehl nennt die Prüfsumme von `SHA256SUMS` selbst. Notieren Sie sie.
@@ -201,7 +201,7 @@ docker compose --profile tls up --detach
 docker compose ps
 ```
 
-Squid startet zuerst, der Runner erst, wenn Squid gesund ist. Nach kurzer Zeit zeigt `docker compose ps` Server, Runner und Squid als `healthy`; Caddy hat keinen Healthcheck und zeigt nur `running`. Ein Runner, der nicht gesund wird, nennt den Grund in `docker compose logs runner`; endet er mit 69, erreicht er ChurchTools nicht durch Squid, meist weil ein Ziel in der Liste fehlt, etwa nach einer Änderung von `runner.env` ohne neue Liste (Schritt 6).
+Squid startet zuerst, der Runner erst, wenn Squid gesund ist. Nach kurzer Zeit zeigt `docker compose ps` Server, Runner und Squid als `healthy`; Caddy hat keinen Healthcheck und zeigt nur `running`. Ohne Routine in `config/routines/` meldet der Runner in `docker compose logs runner`, dass er ohne Arbeit wartet, und bleibt gesund. Legen Sie Routinen an wie in Schritt 4 und starten Sie ihn danach mit `docker compose restart runner` neu. Ein Runner, der nicht gesund wird, nennt den Grund in `docker compose logs runner`; endet er mit 69, erreicht er ChurchTools nicht durch Squid, meist weil ein Ziel in der Liste fehlt, etwa nach einer Änderung von `runner.env` ohne neue Liste (Schritt 6).
 
 Dann prüfen Sie Server und Runner mit `doctor` ([Prüfen mit `ecclium doctor`](doctor.md)):
 
@@ -299,7 +299,7 @@ Kann Ihr Rechner Dateien nicht dem Benutzer 65532 übergeben, etwa ein Ordner au
 3. Vor `fix-perms` endet `config check` mit 78. Danach gehören die Ordner wie oben beschrieben, ein zweiter Lauf ändert nichts, und `token create`, beide `config check` und `init egress` gehen.
 4. Server, Runner und Squid werden gesund, Caddy läuft. Nur der Server und Caddy veröffentlichen einen Port, beide nur an `127.0.0.1`.
 5. Über Caddy antworten `/healthz` und die Metadaten vom Server, `/readyz`, `/metrics`, `/` und jeder andere Pfad mit 404 von Caddy. Ohne Token und mit falschem Token antwortet der Server mit 401, mit dem Token mit seinen Tools.
-6. Die Metriken antworten nur im Netz `frontend`. Aus dem Netz `edge` von Caddy ist der Server nicht erreichbar, am Rechner nur auf seinem Port.
+6. Die Metriken antworten nur im Netz `frontend`. Aus dem Netz `edge` von Caddy ist der Server nicht erreichbar, am Rechner nur auf seinem Port. Aus dem Netz `proxy` antwortet am Gateway auf Port 22 nichts, auch keine abgewiesene Verbindung.
 7. Fehlversuche mit gefälschtem `X-Forwarded-For` zählen für die Adresse des Clients und enden mit 429, ein anderer Client bekommt weiter 401.
 8. Ein Lauf von Hand liest das Wiki, fragt das Modell und legt einen Entwurf ab, beides nur durch Squid.
 9. Das Audit des Servers übersteht `docker compose up --force-recreate`, und `audit verify` prüft danach eine Zeile mehr.

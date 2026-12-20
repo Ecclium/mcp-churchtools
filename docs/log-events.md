@@ -21,6 +21,7 @@ In dieser Reihenfolge, jedes nur, wenn es einen Wert hat. Die Felder des Kerns b
 | `tool` | Kern | Name des Tools des Aufrufs. |
 | `prompt` | Aufruf | Name eines Prompts aus dem Katalog, nie der Wert eines Arguments. |
 | `code` | Aufruf | Stabiler Fehlercode, etwa `upstream` oder `policy_denied`, nie eine Meldung. |
+| `rejection` | Aufruf | Warum die letzte Antwort eines Modells nicht zählte, einer aus fester Liste: `json`, `schema`, `length`, `refusal`, `stop`. Nie ein Teil der Antwort. |
 | `reason` | Aufruf | Grund einer abgewiesenen Anmeldung über HTTP, einer aus fester Liste: `missing`, `scheme`, `form`, `checksum`, `unknown`, `expired`, `not_yet_valid`, `algorithm`, `type`, `key`, `signature`, `issuer`, `audience`, `subject`, `scope`, `jwt_expired`, `keys`, `tokens_file`, `failed`. Nie ein Wert der Anfrage. |
 | `mode` | Kern | Wie der Aufruf lief: interaktiv, unbeaufsichtigt oder durch den Betreiber. |
 | `redaction` | Kern | Stufe der Maskierung des Aufrufs. |
@@ -61,7 +62,7 @@ Je Ereignis die Stufe und die Felder, die ein Aufruf höchstens setzt. Die Felde
 | --- | --- | --- | --- |
 | `run_answer_refused` | `warn` | `count` | Die Antwort des Modells eines Laufs nannte eine Person, die nicht in seinen Daten stand, oder ein Text oder ein Name verletzte die ContentPolicy. `count` nennt die Zahl der Felder. Der Lauf schreibt nichts. |
 | `run_model_answered` | `info` | `attempt`, `durationMs` | Das Modell eines Laufs hat eine Antwort gegeben, die zum Schema der Blöcke passt. `attempt` nennt die Zahl der Versuche, `durationMs` die Dauer. |
-| `run_model_failed` | `warn` | `code`, `durationMs` | Der Aufruf des Modells eines Laufs scheiterte. `code` nennt den Fehler, `validation` eine Antwort, die nicht zum Schema passt, `durationMs` die Dauer. |
+| `run_model_failed` | `warn` | `code`, `rejection`, `durationMs` | Der Aufruf des Modells eines Laufs scheiterte. `code` nennt den Fehler, `validation` zwei Antworten, die nicht zählten. Beim eingebauten Anbieter nennt `rejection` dann den Grund der letzten: kein einzelnes JSON-Objekt (`json`), ausserhalb des Schemas (`schema`), abgeschnitten (`length`), eine Ablehnung (`refusal`) oder ein Abbruch aus einem anderen Grund, etwa einem Filter des Anbieters (`stop`). Endet jeder Lauf mit `json`, hält sich der Anbieter vermutlich nicht an das Schema ([Anbieter](providers.md)). `durationMs` nennt die Dauer. |
 | `run_names_hidden` | `warn` | `count` | Die ContentPolicy wies Namen von Personen ab, die ein Lauf aus ChurchTools las, etwa einen Namen mit einem Punkt, der wie eine Webadresse aussieht. Der Bericht zeigt dafür «(Name nicht darstellbar)». `count` nennt die Zahl dieser Namen. Der Lauf geht weiter. |
 | `run_page_ambiguous` | `warn` | keine | Zwei Seiten der Kategorie tragen den Titel, auf den ein Lauf schreiben soll. Der Lauf schreibt nichts. Nennen Sie in der Richtlinie die Seite mit ihrer GUID statt der Kategorie. |
 | `run_page_missing` | `warn` | keine | Die Seite, auf die ein Lauf schreiben soll, steht nicht in ihrer Kategorie, das Konto des Laufs sieht sie nicht, oder die Kategorie hat mehr als 1000 Seiten, mehr als ein Lauf durchsucht. Ein Lauf legt keine Seite an, er schreibt nichts, und Ecclium versucht diese Auslösung nicht noch einmal. Legen Sie die Seite an, oder nennen Sie sie in der Richtlinie mit ihrer GUID. |

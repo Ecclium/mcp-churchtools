@@ -310,12 +310,21 @@ export interface Reach {
   readonly metricsFromHost: ClientAnswer;
   /** From the host to the published port of the server. */
   readonly healthzFromHost: ClientAnswer;
+  /**
+   * From the network proxy to port 22 at its gateway, where a Docker host
+   * without the mode isolated answers (ADR 0035).
+   */
+  readonly gatewayFromProxy: ClientAnswer;
 }
+
+// No host at the address: the only answers of a network without a gateway.
+const nobodyThere = new Set(['TIMEOUT', 'EHOSTUNREACH', 'ENETUNREACH']);
 
 /**
  * Judges the networks: the metrics answer only inside frontend, the
  * network of Caddy towards the outside does not reach the server, and the
- * host reaches the server only on its published port.
+ * host reaches the server only on its published port, and nothing
+ * answers at the gateway of proxy, not even with a refused connection.
  *
  * @param reach - What each request got.
  * @returns One line per way that is open or closed against the bundle.
@@ -340,6 +349,12 @@ export function judgeReach(reach: Reach): string[] {
   if (reach.healthzFromHost.status !== 200) {
     found.push(
       `Der Server antwortet auf seinem Port am Rechner nicht mit 200: ${shown(reach.healthzFromHost)}.`,
+    );
+  }
+  const gateway = reach.gatewayFromProxy;
+  if (gateway.status !== 0 || !nobodyThere.has(gateway.error ?? '')) {
+    found.push(
+      `Aus dem Netz proxy antwortet der Docker-Host am Gateway: ${shown(gateway)}.`,
     );
   }
   return found;

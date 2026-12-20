@@ -35,6 +35,7 @@ import {
   type GuardedModel,
   isTransientRunCode,
   maxModelRequestBytes,
+  ModelRejectionError,
   modelRequestBytes,
   type Policy,
   runContactKeys,
@@ -344,7 +345,13 @@ export async function executeRun(
   } catch (error) {
     // The guard throws only an error of Ecclium; anything else is a fault.
     const code = isEccliumError(error) ? error.code : 'internal';
-    log.warn('run_model_failed', { code, durationMs: since(asked) });
+    log.warn('run_model_failed', {
+      code,
+      ...(error instanceof ModelRejectionError
+        ? { rejection: error.rejection }
+        : {}),
+      durationMs: since(asked),
+    });
     return failed('model', code, !isTransientRunCode(code));
   }
   log.info('run_model_answered', {

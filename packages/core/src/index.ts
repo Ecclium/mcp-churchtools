@@ -179,6 +179,8 @@ export {
   logFieldNames,
   type LogLevel,
   logLevels,
+  type ModelRejection,
+  modelRejections,
 } from './logger/index.js';
 export {
   type QuotaFolderCode,
@@ -359,6 +361,7 @@ export {
   modelAnswerLimits,
   type ModelAnswerResult,
   type ModelGuardOptions,
+  ModelRejectionError,
   modelRequestBytes,
   parseModelJson,
   readModelAnswer,
