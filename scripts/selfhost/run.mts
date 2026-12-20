@@ -43,7 +43,9 @@
 //    and tools/list lists tools.
 // 6. The networks: the metrics answer in frontend, never on the host; from
 //    edge, the network of Caddy towards the outside, the server cannot be
-//    reached; on the host the server answers on its published port.
+//    reached; on the host the server answers on its published port; from
+//    proxy nothing answers on port 22 at the gateway, where a Docker host
+//    would.
 // 7. Forged X-Forwarded-For: refused sign-ins from the host, each with
 //    another forged address, end with 429; a client in edge still gets 401.
 // 8. The runner: the daemon becomes healthy; a run by hand with runner-cli
@@ -912,9 +914,20 @@ const proveProxy = (): Promise<boolean> =>
     },
   );
 
+// The gateway Compose gives the network, the one of the example when
+// Docker names none.
+const gatewayOf = (network: string): string =>
+  docker([
+    'network',
+    'inspect',
+    '-f',
+    '{{range .IPAM.Config}}{{.Gateway}}{{end}}',
+    `${project}_${network}`,
+  ]).stdout.trim() || '192.0.2.1';
+
 const proveReach = (): Promise<boolean> =>
   proof(
-    'Netze: Metriken nur in frontend, aus edge kein Weg zum Server, auf dem Rechner nur sein Port',
+    'Netze: Metriken nur in frontend, aus edge kein Weg zum Server, auf dem Rechner nur sein Port, aus proxy kein Docker-Host am Gateway',
     async (failures) => {
       failures.push(
         ...judgeReach({
@@ -931,6 +944,9 @@ const proveReach = (): Promise<boolean> =>
           healthzFromHost: await ask({
             url: `http://127.0.0.1:${String(httpPort)}/healthz`,
             host: `127.0.0.1:${String(httpPort)}`,
+          }),
+          gatewayFromProxy: inNetwork('proxy', {
+            url: `http://${gatewayOf('proxy')}:22/`,
           }),
         }),
       );

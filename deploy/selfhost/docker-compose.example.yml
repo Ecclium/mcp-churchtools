@@ -277,16 +277,21 @@ services:
 networks:
   # Server und cli: der Weg zu ChurchTools und zum Anmeldedienst.
   frontend: {}
-  # Nur Server und Caddy, ohne Weg hinaus. Ein Bereich aus der
-  # Dokumentation (RFC 5737), der in keinem gerouteten Netz vorkommt und
-  # so mit keinem Netz Ihres Rechners zusammenstösst. Caddy hat die feste
-  # Adresse 192.0.2.2, der Server eine aus ip_range.
+  # Nur Server und Caddy, ohne Weg hinaus und ohne Adresse des Hosts auf
+  # der Bridge, wie runner-int. Ein Bereich aus der Dokumentation
+  # (RFC 5737), der in keinem gerouteten Netz vorkommt und so mit keinem
+  # Netz Ihres Rechners zusammenstösst. Caddy hat die feste Adresse
+  # 192.0.2.2, der Server eine aus ip_range; das Gateway steht fest
+  # ausserhalb davon, sonst nimmt Docker die erste Adresse aus ip_range.
   proxy:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
     ipam:
       config:
         - subnet: 192.0.2.0/29
           ip_range: 192.0.2.4/30
+          gateway: 192.0.2.1
   # Nur Caddy: Anfragen von aussen und die Zertifikate von Let's Encrypt.
   edge: {}
   # Runner, runner-cli und egress, ohne Weg hinaus. Ohne Adresse des Hosts

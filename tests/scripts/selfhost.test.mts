@@ -340,10 +340,19 @@ describe('judgeReach', () => {
     fromEdge: { 'http://server:8765/healthz': none },
     metricsFromHost: { status: 0, error: 'ECONNREFUSED', tools: -1 },
     healthzFromHost: ok,
+    gatewayFromProxy: { status: 0, error: 'TIMEOUT', tools: -1 },
   };
 
   it('accepts the networks of the bundle', () => {
     expect(judgeReach(good)).toEqual([]);
+    for (const error of ['EHOSTUNREACH', 'ENETUNREACH']) {
+      expect(
+        judgeReach({
+          ...good,
+          gatewayFromProxy: { status: 0, error, tools: -1 },
+        }),
+      ).toEqual([]);
+    }
   });
 
   it.each([
@@ -366,6 +375,28 @@ describe('judgeReach', () => {
       'no server on its port',
       { ...good, healthzFromHost: none },
       'Der Server antwortet auf seinem Port',
+    ],
+    // A refused connection or one that SSH answers is the Docker host
+    // there, as in the network proxy without the mode isolated.
+    [
+      'the Docker host refusing at the gateway of proxy',
+      {
+        ...good,
+        gatewayFromProxy: { status: 0, error: 'ECONNREFUSED', tools: -1 },
+      },
+      'Aus dem Netz proxy antwortet der Docker-Host am Gateway',
+    ],
+    [
+      'SSH at the gateway of proxy',
+      {
+        ...good,
+        gatewayFromProxy: {
+          status: 0,
+          error: 'HPE_INVALID_CONSTANT',
+          tools: -1,
+        },
+      },
+      'Aus dem Netz proxy antwortet der Docker-Host am Gateway',
     ],
   ])('reports %s', (_case, reach, message) => {
     expect(judgeReach(reach).join(' ')).toContain(message);
