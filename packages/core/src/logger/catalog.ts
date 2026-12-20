@@ -29,6 +29,7 @@ export type LogLevel = (typeof logLevels)[number];
 export type LogCallField =
   | 'prompt'
   | 'code'
+  | 'rejection'
   | 'reason'
   | 'durationMs'
   | 'count'
@@ -274,7 +275,7 @@ export const logEvents = Object.freeze({
   // never sent (ADR 0033).
   run_prompt_too_large: entry('warn'),
   run_model_answered: entry('info', 'attempt', 'durationMs'),
-  run_model_failed: entry('warn', 'code', 'durationMs'),
+  run_model_failed: entry('warn', 'code', 'rejection', 'durationMs'),
   run_answer_refused: entry('warn', 'count'),
   run_names_hidden: entry('warn', 'count'),
   run_section_refused: entry('warn'),

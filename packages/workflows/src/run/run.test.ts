@@ -6,9 +6,10 @@ import type {
 } from '@ecclium/mcp-churchtools-core';
 import {
   guardModelProvider,
+  ModelRejectionError,
   runSystemText,
 } from '@ecclium/mcp-churchtools-core';
-import type { Logger } from '@ecclium/mcp-churchtools-plugin-api';
+import { EccliumError, type Logger } from '@ecclium/mcp-churchtools-plugin-api';
 import {
   createMockModelProvider,
   redactedOutcome,
@@ -1218,6 +1219,70 @@ describe('a run that ends at the section', () => {
     expect(asked).toBe(0);
     expect(warned).toContain('run_prompt_too_large');
   });
+
+  // Without the reason, an answer outside the schema of the routine looked
+  // the same as a vendor that ignores the schema (ADR 0033).
+  it.each([
+    [new ModelRejectionError('schema', 'Off.'), { rejection: 'schema' }],
+    [new EccliumError('validation', 'Off.'), {}],
+  ])(
+    'logs why the answers of the model did not count, where the adapter knows it (%s)',
+    async (thrown, extra) => {
+      const prepared = prepareRun(loadedOf(routineValue()), context());
+      if (!prepared.ok) throw new Error(prepared.code);
+      const read: RunRead = () => {
+        const outcome = redactedOutcome({ events: [] });
+        if (!outcome.ok) throw new Error('no data');
+        return Promise.resolve({
+          ok: true,
+          data: outcome.data,
+          entries: 0,
+          more: false,
+          persons: {},
+        });
+      };
+      const mock = createMockModelProvider({
+        kind: 'obedient',
+        respond: () => ({ liste: [] }),
+      }).provider;
+      const model = guardModelProvider({
+        ...mock,
+        generate: () => Promise.reject(thrown),
+      });
+      const warned: [string, unknown][] = [];
+      const result = await executeRun(
+        prepared.run,
+        {
+          at: Date.UTC(2026, 10, 9, 5),
+          period: { isoWeek: '2026-W46', date: '2026-11-09', month: '2026-11' },
+        },
+        {
+          read,
+          model,
+          policy: policyOf(),
+          log: {
+            debug: () => undefined,
+            info: () => undefined,
+            warn: (event, fields) => {
+              warned.push([event, fields]);
+            },
+            error: () => undefined,
+          },
+          clock: { now: () => Date.UTC(2026, 10, 9, 5) },
+        },
+        new AbortController().signal,
+      );
+      expect(result).toEqual({
+        kind: 'failed',
+        step: 'model',
+        code: 'validation',
+        final: true,
+      });
+      expect(warned).toEqual([
+        ['run_model_failed', { code: 'validation', ...extra, durationMs: 0 }],
+      ]);
+    },
+  );
 
   it('renders a fixed text for a name the content policy refuses and logs how many', async () => {
     const prepared = prepareRun(loadedOf(routineValue()), context());

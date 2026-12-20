@@ -59,6 +59,24 @@ export const transportPurposes = Object.freeze([
 /** A purpose of the outbound path that a line names. */
 export type TransportPurpose = (typeof transportPurposes)[number];
 
+/**
+ * Why the last answer of a model did not count, frozen: not one JSON
+ * object, outside the schema, cut off, a refusal, or a stop for another
+ * reason. A line names it after the model of a run failed, so that an
+ * answer outside the schema shows apart from a vendor that ignores the
+ * schema or refuses (ADR 0033).
+ */
+export const modelRejections = Object.freeze([
+  'json',
+  'schema',
+  'length',
+  'refusal',
+  'stop',
+] as const);
+
+/** Why the last answer of a model did not count. */
+export type ModelRejection = (typeof modelRejections)[number];
+
 // Regular expressions without flags: g or y would keep a lastIndex shared by
 // every caller, i would let capitals through, and i together with u would
 // let lookalikes such as U+017F through. The length is checked before a
@@ -214,6 +232,16 @@ export const isHttpMethod = (value: unknown): value is HttpMethod =>
  */
 export const isTransportPurpose = (value: unknown): value is TransportPurpose =>
   (transportPurposes as readonly unknown[]).includes(value);
+
+/**
+ * Tells whether a value is a reason an answer of a model did not count,
+ * compared exactly.
+ *
+ * @param value - Any value.
+ * @returns Whether it fits.
+ */
+export const isModelRejection = (value: unknown): value is ModelRejection =>
+  (modelRejections as readonly unknown[]).includes(value);
 
 /**
  * Tells whether a value is a real boolean, never a string such as `'false'`.

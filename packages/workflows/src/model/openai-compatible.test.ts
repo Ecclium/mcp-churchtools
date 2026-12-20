@@ -182,6 +182,7 @@ describe('createOpenAiCompatibleProvider with structured output', () => {
     expect(error).toMatchObject({
       code: 'validation',
       message: 'The answer of the model does not fit its schema.',
+      rejection: 'length',
     });
     expect(double.calls()).toHaveLength(2);
   });
@@ -325,7 +326,7 @@ describe('the failures of an endpoint', () => {
     ],
   ])(
     'asks once more after %s with the same request, and ends after a second one',
-    async (_case, refused, message) => {
+    async (kind, refused, message) => {
       for (const native of [true, false]) {
         const { double, provider, answer } = setUp(native);
         answer(refused);
@@ -341,7 +342,11 @@ describe('the failures of an endpoint', () => {
         again.answer(refused);
         again.answer(refused);
         const error = await failure(again.provider.generate(request, signal()));
-        expect(error).toMatchObject({ code: 'validation', message });
+        expect(error).toMatchObject({
+          code: 'validation',
+          message,
+          rejection: kind === 'a refusal' ? 'refusal' : 'stop',
+        });
         expect(again.double.calls()).toHaveLength(2);
       }
     },
