@@ -8,10 +8,18 @@ import { LongFilesFirst } from './tests/support/long-files-first.mts';
 // earlier build.
 const sourceCondition = '@ecclium/source';
 
+// Without the condition module, which Node.js does not know: Vitest then
+// loads a dependency as Node.js does at run time. Under module the API of
+// OpenTelemetry, which the MCP SDK loads, leads to an ES build whose imports
+// have no file extension and which Node.js cannot load (ADR 0053).
+const serverConditions = defaultServerConditions.filter(
+  (condition) => condition !== 'module',
+);
+
 export default defineConfig({
   ssr: {
     resolve: {
-      conditions: [sourceCondition, ...defaultServerConditions],
+      conditions: [sourceCondition, ...serverConditions],
     },
   },
   test: {
