@@ -261,6 +261,7 @@ export function renderProvidersReference(): string {
     '- Mit `structuredOutput: false` bittet er im Systemtext um genau ein JSON-Objekt nach dem Schema.',
     '- Ist die Antwort kein JSON, passt nicht zum Schema oder ist abgeschnitten, versucht er es in beiden Fällen genau einmal mehr, mit einem festen Satz zum Grund und nie mit dem Text der ersten Antwort. Nach einer Weigerung des Modells oder einem anderen Grund, warum es aufhörte, sendet er dieselbe Anfrage noch einmal. Zählt auch die zweite Antwort nicht, endet der Aufruf. Kein Text des Anbieters erscheint in einer Meldung oder im Log.',
     '- Ob ein Anbieter `json_schema` und `max_tokens` so annimmt, zeigt erst ein Lauf mit ihm. Lehnt er die Anfrage mit 400, 404 oder 422 ab, meldet Ecclium einen Fehler der Konfiguration.',
+    '- Ein Anbieter kann `json_schema` auch annehmen und trotzdem nicht befolgen, und das kann sich bei ihm ohne Ankündigung ändern. Dann antwortet das Modell mit Fliesstext statt JSON, weil Ecclium mit `structuredOutput: true` nicht im Text um JSON bittet. Jeder Lauf endet mit dem Code `validation`, und die Logzeile `run_model_failed` nennt `rejection: json` ([Logzeilen](log-events.md)). Setzen Sie für diesen Anbieter `structuredOutput: false` und starten Sie den Runner neu. Ist Ihnen unklar, ob Ihr Anbieter das Schema befolgt, beginnen Sie mit `false`; `ecclium init` schlägt das auch vor.',
   ];
   return `${lines.join('\n')}\n`;
 }

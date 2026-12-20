@@ -94,7 +94,7 @@ providers:
     model: example-maker/example-model-1
     hostingCountry: CH
     endpoint: https://model.example.org/v1/chat/completions
-    structuredOutput: true
+    structuredOutput: false
     apiKeyFile: /pfad/zum/runner/secrets/model_api_key
 ```
 
