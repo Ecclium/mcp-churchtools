@@ -26,7 +26,8 @@
 // 5. The runner against the stand-ins of the e2e job: a preview that
 //    writes nothing, a run by hand that writes once, the preview with the
 //    secrets of a platform, relaxed and strict, and the daemon, which
-//    becomes healthy and ends with 143 on docker stop.
+//    becomes healthy and ends with 143 on docker stop, also with an empty
+//    folder of routines, where it waits without work.
 // 6. The peaks of memory and processes of the server and the daemon,
 //    their healthchecks included, stay below the limits of the runner
 //    container contract.
@@ -901,6 +902,39 @@ const proveRunner = async (work: string): Promise<void> => {
       const code = stop(name, 30);
       if (code !== 143) {
         failures.push(`docker stop beendete den Daemon mit ${String(code)}.`);
+      }
+    },
+  );
+  // A fresh bundle starts the daemon before any routine exists; ending
+  // with 78 there would restart it without end (ADR 0078).
+  await proof(
+    'Runner: der Daemon ohne Routine wird gesund und wartet',
+    async (failures) => {
+      const empty = volume('runner-routines-empty');
+      const emptyData = volume('runner-data-empty');
+      handOver([empty, emptyData]);
+      const name = start(`${prefix}-runner-idle`, [
+        ...runner.map((arg) =>
+          arg === `${data}:/data` ? `${emptyData}:/data` : arg,
+        ),
+        '-v',
+        `${empty}:/config/routines:ro`,
+        imageNames.runner,
+      ]);
+      if (!(await waitForHealth(name, 'healthy', 90))) {
+        failures.push(
+          `Der Daemon ohne Routine wurde nicht gesund: ${logsOf(name).stderr.trim().split('\n').slice(-3).join(' | ')}`,
+        );
+        return;
+      }
+      if (!logsOf(name).stderr.includes('wartet ohne Arbeit')) {
+        failures.push('Der Daemon ohne Routine meldete nicht, dass er wartet.');
+      }
+      const code = stop(name, 30);
+      if (code !== 143) {
+        failures.push(
+          `docker stop beendete den Daemon ohne Routine mit ${String(code)}.`,
+        );
       }
     },
   );

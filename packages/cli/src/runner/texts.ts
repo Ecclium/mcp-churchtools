@@ -315,6 +315,8 @@ export const runnerProcessTexts = Object.freeze({
     'Die Metrikdatei aus ‹ECCLIUM_RUNNER_METRICS_FILE› liess sich nicht schreiben. Die Läufe selbst sind davon nicht betroffen. Prüfen Sie, dass ihr Ordner Ihrem Benutzer gehört, nur für Sie zugänglich ist und Platz hat.',
   no_routine:
     'Der Runner startet nicht: Keine Routine im Ordner aus ‹ECCLIUM_ROUTINES_DIR› startet. Die Zeilen darüber nennen den Grund für jede.',
+  no_routine_yet:
+    'Der Runner wartet ohne Arbeit: Im Ordner aus ‹ECCLIUM_ROUTINES_DIR› liegt keine Routine. Legen Sie eine an und starten Sie den Runner danach neu.',
   halted:
     'Der Runner endet mit 75: Eine Zeile des Audits erreichte die Audit-Datei nicht, und seither schreibt der Prozess nichts mehr. Ein Neustart hebt die Sperre. Prüfen Sie die Audit-Datei im Zustandsordner, etwa den freien Platz.',
 });

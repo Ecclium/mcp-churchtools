@@ -2407,6 +2407,26 @@ describe('ecclium runner', () => {
     expect(t.runLines()).toEqual([]);
   });
 
+  // A fresh bundle has no routine yet; a daemon that ended with 78 would
+  // restart without end under `restart: unless-stopped` (ADR 0078).
+  it('waits without work and keeps its metrics file when the folder holds no routine', async () => {
+    const t = setup({ routines: {} });
+    const metricsFile = join(t.base, 'metrics', 'runner.prom');
+    t.environment['ECCLIUM_RUNNER_METRICS_FILE'] = metricsFile;
+    t.driver.onWait((count) => {
+      if (count === 2) t.driver.send('SIGTERM');
+    });
+    const { code, stderr } = await t.daemon();
+    expect(code).toBe(exitCodes.terminated);
+    expect(stderr).toContain(runnerProcessTexts.no_routine_yet);
+    expect(stderr).not.toContain(runnerProcessTexts.no_routine);
+    expect(t.driver.waits).toEqual([15 * 60_000, 15 * 60_000]);
+    expect(t.runLines()).toEqual([]);
+    // The healthcheck of the image judges the daemon by this file.
+    expect(readWithMode(metricsFile).mode).toBe(0o600);
+    t.assertNothingLeaked();
+  });
+
   it('starts through the command line with ecclium runner and ends after a signal', async () => {
     const t = setup();
     t.driver.onWait(() => {
