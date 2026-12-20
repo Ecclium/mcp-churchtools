@@ -1,4 +1,8 @@
-import { guardModelProvider, loadConfig } from '@ecclium/mcp-churchtools-core';
+import {
+  guardModelProvider,
+  loadConfig,
+  ModelRejectionError,
+} from '@ecclium/mcp-churchtools-core';
 import { sealRedacted } from '@ecclium/mcp-churchtools-core/redaction/testing';
 import {
   isEccliumError,
@@ -424,6 +428,40 @@ describe('the failures of an endpoint', () => {
       message: 'The endpoint of the model did not answer.',
     });
   });
+
+  // A vendor that accepts json_schema but ignores it answers in prose; the
+  // reason has to reach the log through the guard of core (ADR 0033).
+  it.each([
+    ['prose', 'Here is the summary you asked for.', 'json'],
+    ['JSON off the schema', '{"text":1}', 'schema'],
+  ])(
+    'keeps the reason behind the guard after two answers in %s',
+    async (_case, content, rejection) => {
+      const { provider, answer } = setUp(true);
+      answer(chatCompletion({ content }));
+      answer(chatCompletion({ content }));
+      const model = guardModelProvider(provider);
+      const error = await failure(
+        model.generate(
+          {
+            ...request,
+            parts: [
+              { kind: 'instructions', text: 'Summarise.' },
+              {
+                kind: 'data',
+                name: 'events',
+                value: sealRedacted({ count: 2 }),
+              },
+            ],
+          },
+          signal(),
+        ),
+      );
+      expect(error).toBeInstanceOf(ModelRejectionError);
+      expect(error).toMatchObject({ code: 'validation', rejection });
+      expect(JSON.stringify(error)).not.toContain(content);
+    },
+  );
 
   it('works behind the guard of core with redacted data', async () => {
     const { double, provider, answer } = setUp(true);

@@ -1223,11 +1223,15 @@ describe('a run that ends at the section', () => {
   // Without the reason, an answer outside the schema of the routine looked
   // the same as a vendor that ignores the schema (ADR 0033).
   it.each([
-    [new ModelRejectionError('schema', 'Off.'), { rejection: 'schema' }],
-    [new EccliumError('validation', 'Off.'), {}],
+    [
+      'a rejection',
+      new ModelRejectionError('schema', 'Off.'),
+      { rejection: 'schema' },
+    ],
+    ['a plain error', new EccliumError('validation', 'Off.'), {}],
   ])(
     'logs why the answers of the model did not count, where the adapter knows it (%s)',
-    async (thrown, extra) => {
+    async (_case, thrown, extra) => {
       const prepared = prepareRun(loadedOf(routineValue()), context());
       if (!prepared.ok) throw new Error(prepared.code);
       const read: RunRead = () => {
