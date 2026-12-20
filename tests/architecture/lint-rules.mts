@@ -44,6 +44,7 @@ export const concernIds = [
   'ingress',
   'listen',
   'oauth-keys',
+  'opentelemetry',
 ] as const;
 
 type Concern = (typeof concernIds)[number];
@@ -140,6 +141,8 @@ function messages(boundaries: Boundaries): Record<Concern, string> {
     ingress: `[arch:ingress] Only the place ingress of the server imports hono and the Hono adapter of the MCP SDK. It takes the requests over HTTP, with its checks of sign-in, host, origin and body before the handler of the SDK (${adr('ingress')}).`,
     listen: `[arch:listen] Besides the outbound path, which may import every network module, only the place ingress of the server listens on a port, with createServer from node:http and no other name of that module, so that no other code takes connections past its checks (${adr('ingress')}).`,
     'oauth-keys': `[arch:oauth-keys] No code uses createRemoteJWKSet or customFetch of jose or imports a subpath of jose: jose verifies only with a local set of keys, which the outbound path fetches after it checks the host allow-list, so that jose never opens a connection itself (${adr('oauth')}).`,
+    opentelemetry:
+      '[arch:opentelemetry] No code imports OpenTelemetry or names the option openTelemetry of the MCP SDK, which records spans and metrics with tool names, resource URIs and session ids through a global API that any code in the process can fill (ADR 0053).',
     diagnostics:
       '[arch:diagnostics] No code in the packages imports node:diagnostics_channel. undici publishes the headers of every request there, the token among them, and the answers as well, so a subscriber would read them past the Secret (ADR 0056).',
   };
@@ -179,8 +182,11 @@ const networkModules = [
  * Methods and properties of the MCP SDK that register tools, prompts,
  * resources or handlers, remove or announce them, or swap the handler of a
  * registered resource. The rule matches them by name, so the plugin API must
- * not use these names for its own methods. Checked against version 2.4.0 of
- * the SDK (ADR 0053).
+ * not use these names for its own methods. Checked against version 2.5.0 of
+ * the SDK (ADR 0053). Since 2.5.0 an instance also takes middleware for a
+ * method with use(), and an extension gets an instance and use() in its
+ * setup. The name use is too common for a rule that matches names, so the
+ * mount keeps its instances to itself and the review checks that.
  *
  * The objects that registerTool, registerPrompt and registerResource return
  * can also swap or switch off a handler: update({ callback }), remove(),
@@ -201,6 +207,19 @@ const registration =
  * (ADR 0024, ADR 0059).
  */
 const extensionPaths = '^@modelcontextprotocol/server/ext(/|$)';
+
+/**
+ * The classes of the SDK whose options take extensions since version 2.5.0.
+ * The rule sees them only under these names, not under another name of an
+ * import (ADR 0024).
+ */
+const serverClasses = 'McpServer|Server';
+
+/**
+ * The packages of OpenTelemetry. The MCP SDK loads its API since version
+ * 2.5.0 and records only with the option openTelemetry (ADR 0053).
+ */
+const openTelemetryPaths = '^@opentelemetry/';
 
 /**
  * The framework of the server over HTTP and the adapter of the SDK for it.
@@ -228,11 +247,11 @@ const josePaths = '^jose/';
 /**
  * Names of the MCP SDK that compile a JSON schema with the bundled Ajv, or
  * hand out Ajv itself. Ajv resolves $id and $ref with the bundled fast-uri,
- * which has known advisories in version 2.4.0. fromJsonSchema compiles with
- * a validator of its own module, so the throwing validator that the mount
- * gives every instance does not cover it. Like registration, the rule
- * matches them by name. Checked against version 2.4.0 of the SDK
- * (ADR 0059).
+ * which had known advisories up to version 3.1.8 and is checked anew with
+ * every version of the SDK. fromJsonSchema compiles with a validator of its
+ * own module, so the throwing validator that the mount gives every instance
+ * does not cover it. Like registration, the rule matches them by name.
+ * Checked against version 2.5.0 of the SDK (ADR 0059).
  */
 const jsonSchemaNames =
   'fromJsonSchema|elicitInput|DefaultJsonSchemaValidator|AjvJsonSchemaValidator';
@@ -411,6 +430,7 @@ function restrictions(
         ],
         patterns: [
           { regex: josePaths, message: message['oauth-keys'] },
+          { regex: openTelemetryPaths, message: message.opentelemetry },
           ...(forbid('mcp-sdk')
             ? [
                 {
@@ -527,6 +547,11 @@ function restrictions(
             `MemberExpression[property.type='TemplateLiteral'][property.quasis.0.value.cooked=/^(${registration})$/]`,
             `ObjectPattern > Property[key.name=/^(${registration})$/]`,
             `ObjectPattern > Property[key.value=/^(${registration})$/]`,
+            // Extensions in the options of an instance: their setup gets
+            // the instance and registers on it. The name extensions is too
+            // common for a rule that matches it everywhere.
+            `NewExpression[callee.name=/^(${serverClasses})$/] Property[key.name='extensions']`,
+            `NewExpression[callee.name=/^(${serverClasses})$/] Property[key.value='extensions']`,
             ...['ImportExpression', 'TSImportType'].map(
               (node) =>
                 `${node}[source.value=/${extensionPaths.replaceAll('/', String.raw`\x2F`)}/]`,
@@ -574,6 +599,20 @@ function restrictions(
             `${node}[source.value=/${josePaths.replaceAll('/', String.raw`\x2F`)}/]`,
         ),
       ].map((selector) => ({ selector, message: message['oauth-keys'] })),
+      // Any mention of the option, not only in the options of a
+      // constructor, and any import of OpenTelemetry, in every place (ADR
+      // 0053).
+      ...[
+        "Property[key.name='openTelemetry']",
+        "Property[key.value='openTelemetry']",
+        "MemberExpression[property.name='openTelemetry']",
+        "MemberExpression[property.value='openTelemetry']",
+        "MemberExpression[property.type='TemplateLiteral'][property.quasis.0.value.cooked='openTelemetry']",
+        ...['ImportExpression', 'TSImportType'].map(
+          (node) =>
+            `${node}[source.value=/${openTelemetryPaths.replaceAll('/', String.raw`\x2F`)}/]`,
+        ),
+      ].map((selector) => ({ selector, message: message.opentelemetry })),
       ...(forbid('mcp-json-schema')
         ? [
             // Any mention of a name, not only a call: an import or export,
