@@ -185,8 +185,9 @@ const networkModules = [
  * not use these names for its own methods. Checked against version 2.5.0 of
  * the SDK (ADR 0053). Since 2.5.0 an instance also takes middleware for a
  * method with use(), and an extension gets an instance and use() in its
- * setup. The name use is too common for a rule that matches names, so the
- * mount keeps its instances to itself and the review checks that.
+ * setup, and acceptResultType() changes how results are read. These names
+ * are too common for a rule that matches names, so the mount keeps its
+ * instances to itself and the review checks that.
  *
  * The objects that registerTool, registerPrompt and registerResource return
  * can also swap or switch off a handler: update({ callback }), remove(),
@@ -209,11 +210,11 @@ const registration =
 const extensionPaths = '^@modelcontextprotocol/server/ext(/|$)';
 
 /**
- * The classes of the SDK whose options take extensions since version 2.5.0.
- * The rule sees them only under these names, not under another name of an
- * import (ADR 0024).
+ * The class of the SDK whose options take extensions since version 2.5.0.
+ * The rule sees it only under this name, and only with the options written
+ * in the call, not in a variable or spread in (ADR 0024).
  */
-const serverClasses = 'McpServer|Server';
+const serverClass = 'McpServer';
 
 /**
  * The packages of OpenTelemetry. The MCP SDK loads its API since version
@@ -550,8 +551,8 @@ function restrictions(
             // Extensions in the options of an instance: their setup gets
             // the instance and registers on it. The name extensions is too
             // common for a rule that matches it everywhere.
-            `NewExpression[callee.name=/^(${serverClasses})$/] Property[key.name='extensions']`,
-            `NewExpression[callee.name=/^(${serverClasses})$/] Property[key.value='extensions']`,
+            `NewExpression[callee.name='${serverClass}'] > ObjectExpression > Property[key.name='extensions']`,
+            `NewExpression[callee.name='${serverClass}'] > ObjectExpression > Property[key.value='extensions']`,
             ...['ImportExpression', 'TSImportType'].map(
               (node) =>
                 `${node}[source.value=/${extensionPaths.replaceAll('/', String.raw`\x2F`)}/]`,
@@ -605,6 +606,8 @@ function restrictions(
       ...[
         "Property[key.name='openTelemetry']",
         "Property[key.value='openTelemetry']",
+        "Property[key.type='TemplateLiteral'][key.quasis.0.value.cooked='openTelemetry']",
+        "CallExpression[arguments.1.value='openTelemetry']",
         "MemberExpression[property.name='openTelemetry']",
         "MemberExpression[property.value='openTelemetry']",
         "MemberExpression[property.type='TemplateLiteral'][property.quasis.0.value.cooked='openTelemetry']",
