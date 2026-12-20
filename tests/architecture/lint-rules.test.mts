@@ -514,6 +514,51 @@ const probes: readonly {
     concerns: ['oauth-keys'],
   },
 
+  {
+    code: "import { trace } from '@opentelemetry/api';",
+    concerns: ['opentelemetry'],
+  },
+  {
+    code: "await import('@opentelemetry/api');",
+    concerns: ['opentelemetry'],
+  },
+  {
+    code: "type Api = typeof import('@opentelemetry/api');",
+    concerns: ['opentelemetry'],
+  },
+  {
+    code: 'export const serve = (): unknown =>\n  new McpServer(info, { openTelemetry: true });',
+    concerns: ['opentelemetry'],
+  },
+  {
+    code: "export const serve = (): unknown =>\n  new McpServer(info, { 'openTelemetry': true });",
+    concerns: ['opentelemetry'],
+  },
+  {
+    code: 'export function trace(options: Options): void {\n  options.openTelemetry = true;\n}',
+    concerns: ['opentelemetry'],
+  },
+  {
+    code: "export function trace(options: Options): void {\n  options['openTelemetry'] = true;\n}",
+    concerns: ['opentelemetry'],
+  },
+  {
+    code: 'export const serve = (): unknown =>\n  new McpServer(info, { [`openTelemetry`]: true });',
+    concerns: ['opentelemetry'],
+  },
+  {
+    code: "export function trace(options: Options): void {\n  Reflect.set(options, 'openTelemetry', true);\n}",
+    concerns: ['opentelemetry'],
+  },
+  {
+    code: 'export const serve = (): unknown =>\n  new McpServer(info, { extensions: [skills] });',
+    concerns: ['mcp-register'],
+  },
+  {
+    code: "export const serve = (): unknown =>\n  new McpServer(info, { 'extensions': [skills] });",
+    concerns: ['mcp-register'],
+  },
+
   { code: 'let count = 0;', concerns: ['module-state'] },
   { code: 'export let count = 0;', concerns: ['module-state'] },
   { code: 'var count = 0;', concerns: ['module-state'] },
@@ -698,6 +743,9 @@ const allowed: readonly string[] = [
   "export const name = 'fromJsonSchema';",
   'export const ask = { elicit: (): void => undefined };',
   "import { createLocalJWKSet, jwtVerify } from 'jose';\nexport const check = { createLocalJWKSet, jwtVerify };",
+  'export const lexer = { extensions: null };',
+  "export const telemetry = 'openTelemetry';",
+  'export const serve = (): unknown =>\n  new McpServer(info, { capabilities: { extensions: {} } });',
   "export const name = 'createRemoteJWKSet';",
 ];
 
