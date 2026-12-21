@@ -369,11 +369,22 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
   const removeTemp = (): void => {
     rmSync(temp, { recursive: true, force: true });
   };
+  // The closing lines of the audit of both reads, for audit verify, once
+  // after the dialog and before the text of a stop (ADR 0080).
+  let held: (() => void) | undefined;
+  const holdClosing = (show: () => void): void => {
+    held = show;
+  };
+  const showClosing = (): void => {
+    held?.();
+    held = undefined;
+  };
   // process.exit skips every finally: the handler cleans up itself.
   const removers = runnerSignals.map(({ signal, code }) =>
     host.onSignal(signal, () => {
       input.setRawMode?.(false);
       removeTemp();
+      showClosing();
       output.stderr(stopTexts.cancelled);
       host.exit(code);
     }),
@@ -388,12 +399,15 @@ export async function runInit(options: InitOptions): Promise<ExitCode> {
       stateDir,
       temp,
       prompter,
+      holdClosing,
     });
   } catch (error) {
     if (!(error instanceof Stop)) throw error;
+    showClosing();
     for (const text of error.texts) output.stderr(text);
     return error.code;
   } finally {
+    showClosing();
     prompter.close();
     for (const remove of removers) remove();
     removeTemp();
@@ -409,6 +423,7 @@ async function ask(
     readonly stateDir: string;
     readonly temp: string;
     readonly prompter: Prompter;
+    readonly holdClosing: (show: () => void) => void;
   },
 ): Promise<ExitCode> {
   const { output, prompter, temp, publicName, httpPort } = options;
@@ -571,12 +586,16 @@ async function ask(
     questionTexts.serverToken,
     serverTokenFile,
   );
-  // One audit file for both reads, so that its lines on stderr come once,
-  // after the last question about an account.
+  // One audit file for both reads, so that its closing lines come once,
+  // at the end of the dialog.
   const accounts = await withReading(
     firstServer.config,
     options.stateDir,
-    { output, writeSync: options.writeSync },
+    {
+      output,
+      writeSync: options.writeSync,
+      holdClosing: options.holdClosing,
+    },
     async (reading) => {
       const server = await readRights(
         questionTexts.serverToken,

@@ -10,7 +10,7 @@
 // DAC_READ_SEARCH root cannot enter a folder of another user with 700, so
 // every folder is opened first, then its entries change hands, and then it
 // closes, from the bottom up. A second run finds everything handed over
-// and leaves it so.
+// and leaves it so; it counts only what it changes, so that it says so.
 //
 // - Volumes: the folder itself with 700, its content is Ecclium's.
 // - secrets/server and secrets/runner: folders 700, files 400. The folder
@@ -63,44 +63,51 @@ const acceptable = (path, stats) => {
   return true;
 };
 
-const handOver = (path, mode) => {
+// Whether an entry, as it was before this run, differs from what it gets.
+const differs = (stats, mode) =>
+  stats.uid !== user || stats.gid !== user || (stats.mode & 0o7777) !== mode;
+
+// Hands an entry over; gives whether that changed it. The stats are those
+// before this run opened it.
+const handOver = (path, mode, stats) => {
   chownSync(path, user, user);
   chmodSync(path, mode);
+  return differs(stats, mode);
 };
 
 // A folder and everything below it, files with fileMode, folders with
 // folderMode. Opened for root first, closed after its entries.
-const handOverTree = (folder, fileMode, folderMode) => {
+const handOverTree = (folder, fileMode, folderMode, folderStats) => {
   chmodSync(folder, 0o755);
   for (const name of readdirSync(folder).sort()) {
     const path = join(folder, name);
     const stats = lstatSync(path);
     if (!acceptable(path, stats)) continue;
     if (stats.isDirectory()) {
-      handOverTree(path, fileMode, folderMode);
-    } else {
-      handOver(path, fileMode);
+      handOverTree(path, fileMode, folderMode, stats);
+    } else if (handOver(path, fileMode, stats)) {
       counted.files += 1;
     }
   }
-  handOver(folder, folderMode);
-  counted.folders += 1;
+  if (handOver(folder, folderMode, folderStats)) counted.folders += 1;
 };
 
+// The stats of a folder that may be handed over, or undefined after a
+// refusal.
 const folderAt = (path, missing) => {
   let stats;
   try {
     stats = lstatSync(path);
   } catch {
     refused.push(missing);
-    return false;
+    return undefined;
   }
-  if (!acceptable(path, stats)) return false;
+  if (!acceptable(path, stats)) return undefined;
   if (!stats.isDirectory()) {
     refused.push(`${shown(path)} ist kein Ordner.`);
-    return false;
+    return undefined;
   }
-  return true;
+  return stats;
 };
 
 if (process.getuid?.() !== 0) {
@@ -113,12 +120,9 @@ if (process.getuid?.() !== 0) {
 try {
   for (const volume of volumes) {
     const path = join(mounts, volume);
-    if (!folderAt(path, `Das Volume ${volume} ist nicht eingebunden.`)) {
-      continue;
-    }
-    chmodSync(path, 0o700);
-    chownSync(path, user, user);
-    counted.volumes += 1;
+    const stats = folderAt(path, `Das Volume ${volume} ist nicht eingebunden.`);
+    if (stats === undefined) continue;
+    if (handOver(path, 0o700, stats)) counted.volumes += 1;
   }
 
   const secrets = join(mounts, 'secrets');
@@ -127,15 +131,18 @@ try {
     chmodSync(secrets, 0o711);
     for (const name of secretFolders) {
       const path = join(secrets, name);
-      if (folderAt(path, `Der Ordner secrets/${name} fehlt.`)) {
-        handOverTree(path, 0o400, 0o700);
-      }
+      const stats = folderAt(path, `Der Ordner secrets/${name} fehlt.`);
+      if (stats !== undefined) handOverTree(path, 0o400, 0o700, stats);
     }
     chmodSync(secrets, 0o700);
   }
 
   const config = join(mounts, 'config');
-  if (folderAt(config, 'Der Ordner config fehlt neben docker-compose.yml.')) {
+  const configStats = folderAt(
+    config,
+    'Der Ordner config fehlt neben docker-compose.yml.',
+  );
+  if (configStats !== undefined) {
     chmodSync(config, 0o755);
     for (const name of readdirSync(config).sort()) {
       const path = join(config, name);
@@ -146,14 +153,12 @@ try {
         if (stats.isDirectory()) chmodSync(path, stats.mode & 0o755);
         else refused.push('config/stop ist kein Ordner.');
       } else if (stats.isDirectory()) {
-        handOverTree(path, 0o644, 0o755);
-      } else {
-        handOver(path, 0o644);
+        handOverTree(path, 0o644, 0o755, stats);
+      } else if (handOver(path, 0o644, stats)) {
         counted.files += 1;
       }
     }
-    handOver(config, 0o755);
-    counted.folders += 1;
+    if (handOver(config, 0o755, configStats)) counted.folders += 1;
   }
 } catch (error) {
   const code =
@@ -168,6 +173,9 @@ try {
 
 for (const line of refused) say(line);
 say(
-  `fix-perms: ${String(counted.files)} Dateien und ${String(counted.folders)} Ordner übergeben, dazu ${String(counted.volumes)} Volumes.`,
+  refused.length === 0 &&
+    counted.files + counted.folders + counted.volumes === 0
+    ? 'fix-perms: Alles war schon übergeben, nichts geändert.'
+    : `fix-perms: ${String(counted.files)} Dateien und ${String(counted.folders)} Ordner übergeben, dazu ${String(counted.volumes)} Volumes.`,
 );
 process.exit(refused.length === 0 ? 0 : 78);

@@ -12,6 +12,7 @@ import {
   judgeContext,
   judgeDoctor,
   judgeForgedFlood,
+  judgeHandOverRepeat,
   judgePorts,
   judgeProxyAnswers,
   judgeReach,
@@ -404,6 +405,22 @@ describe('judgeReach', () => {
 });
 
 describe('the audit', () => {
+  it('takes a second run of fix-perms only when it says it changed nothing', () => {
+    expect(
+      judgeHandOverRepeat(
+        'fix-perms: Alles war schon übergeben, nichts geändert.\n',
+      ),
+    ).toEqual([]);
+    // As fix-perms counted before: what it touched, not what it changed.
+    expect(
+      judgeHandOverRepeat(
+        'fix-perms: 9 Dateien und 4 Ordner übergeben, dazu 4 Volumes.\n',
+      ),
+    ).toEqual([
+      'Ein zweiter Lauf von fix-perms meldete nicht, dass er nichts änderte: fix-perms: 9 Dateien und 4 Ordner übergeben, dazu 4 Volumes.',
+    ]);
+  });
+
   it('reads the lines from audit verify', () => {
     expect(auditLinesOf('  Ganze Zeilen geprüft: 10\n')).toBe(10);
     expect(auditLinesOf("  Ganze Zeilen geprüft: 1'234\n")).toBe(1234);

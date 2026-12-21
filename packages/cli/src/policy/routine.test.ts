@@ -29,6 +29,7 @@ import {
 } from '@ecclium/mcp-churchtools-workflows';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { auditAnchorText } from '../messages/index.js';
 import type { Output } from '../output/index.js';
 import { createRunnerCatalog } from '../runner/start.js';
 import { initPolicy } from './init.js';
@@ -421,7 +422,7 @@ describe('ecclium policy init --routine', () => {
       setup();
     const result = await run();
     expect(result.code).toBe(0);
-    expect(result.stderr).toEqual([]);
+    expect(result.stderr).toEqual([auditAnchorText]);
     expect(result.stdout.slice(-6)).toEqual(entryLines(2));
     expect(comments(result.stdout)).toHaveLength(4);
     // Every read with the account of the alias, none with the server's.
@@ -510,6 +511,7 @@ describe('ecclium policy init --routine', () => {
     expect(result.code).toBe(69);
     expect(result.stderr).toEqual([
       accountNamesFailedText('auth', 'categories'),
+      auditAnchorText,
     ]);
     expect(result.stdout).toEqual([]);
     expect(authorizations()).not.toContain(`Login ${serverCanary.value}`);
@@ -818,7 +820,7 @@ describe('ecclium policy init --routine', () => {
       const result = await run({ cut: true });
       expect(result.code).toBe(74);
       expect(result.stdout).toHaveLength(1);
-      expect(result.stderr).toEqual([outputCutText]);
+      expect(result.stderr).toEqual([auditAnchorText, outputCutText]);
     });
 
     it('with 78 for an invalid configuration', async () => {

@@ -500,7 +500,10 @@ describe('the catalog of messages', () => {
     expect(message.what).toBe(
       '‹ECCLIUM_READ_ONLY› steht auf ‹false›, Ecclium darf in ChurchTools schreiben.',
     );
-    expect(message.why).toContain('‹wiki› und ‹calendars›');
+    // Each toolset only when it is on, as the server may have one alone.
+    expect(message.why).toContain('Ist das Toolset ‹wiki› eingeschaltet');
+    expect(message.why).toContain('mit ‹calendars› Tools');
+    expect(message.why).not.toContain('Routine');
     expect(message.why).toContain('erst nach einer Bestätigung');
     expect(message.why).toContain('Audit-Datei');
     // Both folders the switch can lie in (ADR 0029).
@@ -510,6 +513,23 @@ describe('the catalog of messages', () => {
     expect(message.action).toContain('ohne Neustart');
     expect(message.action).toContain('‹ECCLIUM_READ_ONLY› auf ‹true›');
     expect(warningText('writes_enabled')).toBe(textOf(message));
+  });
+
+  // The runner has no toolsets: its text speaks of its routines
+  // (ADR 0029, ADR 0033).
+  it('warns that the runner may write with its routines', () => {
+    const message = warningMessage('runner_writes_enabled');
+    expect(message.what).toBe(
+      '‹ECCLIUM_READ_ONLY› steht auf ‹false›, der Runner darf in ChurchTools schreiben.',
+    );
+    expect(message.why).toContain('die ins Wiki schreibt');
+    expect(message.why).toContain('ohne Rückfrage');
+    expect(message.why).not.toContain('Toolset');
+    expect(message.action).toContain(
+      '‹writes-off› im Ordner der Kill-Switches',
+    );
+    expect(message.action).toContain('startet der Runner nicht');
+    expect(warningText('runner_writes_enabled')).toBe(textOf(message));
   });
 
   // Without snapshots no write can be taken back, which every start that
@@ -790,6 +810,7 @@ describe('the catalog of messages', () => {
     expect(Object.keys(await import('./index.js')).sort()).toEqual(
       [
         ...exported,
+        'auditAnchorText',
         'auditFileMessage',
         'auditFileText',
         'dayKeyFolderMessage',

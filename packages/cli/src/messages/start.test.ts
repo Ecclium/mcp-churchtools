@@ -358,6 +358,7 @@ describe('the texts of the start over stdio', () => {
   // one from any three strings would open them to free text.
   it('exports no function that makes a text from free text', async () => {
     expect(Object.keys(await import('./start.js')).sort()).toEqual([
+      'auditAnchorText',
       'auditFileMessage',
       'auditFileText',
       'dayKeyFolderMessage',

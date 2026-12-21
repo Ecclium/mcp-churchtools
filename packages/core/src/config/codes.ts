@@ -162,6 +162,8 @@ export const configWarningCodes = Object.freeze([
   'events_toolset_enabled',
   'api_toolset_enabled',
   'writes_enabled',
+  // The runner writes without a person who confirms (ADR 0029, ADR 0033).
+  'runner_writes_enabled',
   'snapshots_off',
   'echo_over_http',
   'trust_store_extended',

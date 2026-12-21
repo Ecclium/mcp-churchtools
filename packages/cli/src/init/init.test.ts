@@ -23,6 +23,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { exitCodes } from '../exit-codes.js';
+import { auditAnchorText } from '../messages/index.js';
 import { run } from '../main.js';
 import type { RunnerHost } from '../runner/host.js';
 import { bundleFilePaths } from './files.js';
@@ -297,6 +298,14 @@ describe('ecclium init', () => {
     );
     expect(result.code).toBe(exitCodes.ok);
     expect(result.stdout).toEqual([]);
+    // The copies of the audit lines stay in the audit file; its closing
+    // lines come after the last text of the dialog.
+    expect(result.stderr.at(-1)).toBe(auditAnchorText);
+    expect(
+      result.logs.map(
+        (line) => (JSON.parse(line) as Record<string, unknown>)['event'],
+      ),
+    ).toEqual(['audit_file_closed', 'audit_chain_anchor']);
     expect(written()).toEqual(bundleFilePaths);
     expect(reads).toEqual(['server', 'runner']);
 

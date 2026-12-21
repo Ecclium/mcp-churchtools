@@ -43,7 +43,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { exitCodes } from '../exit-codes.js';
 import { run } from '../main.js';
-import { warningText } from '../messages/index.js';
+import { auditAnchorText, warningText } from '../messages/index.js';
 import { createStdioCatalog } from '../stdio/catalog.js';
 import { runDoctor } from './doctor.js';
 import type { DoctorTarget } from './options.js';
@@ -334,6 +334,10 @@ const setup = (options: SetupOptions = {}) => {
 };
 
 // The findings, without their indent.
+// The events of the log lines, in order.
+const eventsOf = (logs: readonly string[]): readonly unknown[] =>
+  logs.map((line) => (JSON.parse(line) as Record<string, unknown>)['event']);
+
 const findings = (lines: readonly string[]): readonly string[] =>
   lines
     .map((line) => line.trimStart())
@@ -408,7 +412,7 @@ describe('ecclium doctor for a server', () => {
       extra: { ECCLIUM_HTTP_TOKENS_FILE: undefined },
     });
     const { code, stdout, stderr } = await doctor();
-    expect(stderr).toEqual([]);
+    expect(stderr).toEqual([auditAnchorText]);
     expect(code).toBe(exitCodes.ok);
     expect(stdout[0]).toBe(
       'Prüfung durch ‹ecclium doctor›: der Server über stdio, mit der Konfiguration, mit der ‹ecclium stdio› startet. Den Server über HTTP prüft ‹ecclium doctor --http›, den Runner ‹ecclium doctor --runner›.',
@@ -425,6 +429,16 @@ describe('ecclium doctor for a server', () => {
     expect(stdout).toContain(
       'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     );
+  });
+
+  it('keeps the copies of the audit lines out of the terminal and shows the anchor at the end', async () => {
+    const { doctor } = setup();
+    const { code, stderr, logs } = await doctor();
+    expect(code).toBe(exitCodes.ok);
+    // The reading of ct_whoami leaves its copies in the audit file only;
+    // the closing lines of the file follow the line that names them.
+    expect(eventsOf(logs)).toEqual(['audit_file_closed', 'audit_chain_anchor']);
+    expect(stderr).toEqual([auditAnchorText]);
   });
 
   it('ends with the clock, the age of the image and the result', async () => {
@@ -825,6 +839,8 @@ describe('ecclium doctor for a server', () => {
     expect(stdout).toContain(
       'Anmeldedienst: Metadaten und Schlüssel sind lesbar. Der Anmeldedienst aus ‹ECCLIUM_OAUTH_ISSUER› nennt einen Schlüssel, mit dem der Server ein JWT prüfen kann.',
     );
+    // A sign-in service that answers adds no line to the log.
+    expect(eventsOf(logs)).toEqual(['audit_file_closed', 'audit_chain_anchor']);
     expect([...stdout, ...logs].join('\n')).not.toMatch(
       /example\.net|gemeinde/u,
     );

@@ -142,6 +142,7 @@ import {
   queueEntryOf,
   queueApprovalCheckOf,
   questionSentence,
+  shownDiffOf,
   writeSentences,
   ContentRefusal,
   createWriteGuard,
@@ -4231,7 +4232,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         break;
     }
     const committed = result.result;
-    const diff = diffLines(result.change.from, result.change.to);
+    const diff = shownDiffOf(result.change.from, result.change.to);
     // A new page names itself only once it is written.
     addTarget(refs, committed.target);
     // The decision is kept from here on, whatever the write does.

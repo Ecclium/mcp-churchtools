@@ -4181,7 +4181,10 @@ describe('loadConfig for the runner', () => {
     });
     expect(result.report.problems).toEqual([]);
     expect(result.ok && result.config.readOnly).toBe(false);
-    expect(result.report.warnings).toEqual(['writes_enabled', 'egress_off']);
+    expect(result.report.warnings).toEqual([
+      'runner_writes_enabled',
+      'egress_off',
+    ]);
   });
 });
 
@@ -4837,6 +4840,19 @@ describe('loadConfig and its problems', () => {
       asRunner({ own: memoryFiles('xxREDACTEDxx\n').fs }),
     token_from_environment: () =>
       load({ ECCLIUM_CHURCHTOOLS_URL: address, [tokenVariableName]: token() }),
+    runner_writes_enabled: () =>
+      asRunner({
+        policy: `${runnerPolicy()}interactive: { inquiriesTo: Sekretariat }\n`,
+        // With a proxy, so that the start warns of nothing else.
+        extra: {
+          ECCLIUM_EGRESS: undefined,
+          ECCLIUM_EGRESS_PROXY: 'http://egress:3128',
+          ECCLIUM_READ_ONLY: 'false',
+          ECCLIUM_KEYS_DIR: keysDirPath,
+          ECCLIUM_MARKER_KEY_FILE: markerKeyPath,
+        },
+        files: { [markerKeyPath]: keyFile('m') },
+      }),
     writes_enabled: () =>
       withKeysDir(keysDirPath, memoryFolder().fs, 'stdio', {
         ECCLIUM_READ_ONLY: 'false',

@@ -383,6 +383,14 @@ export function auditFileText(code: AuditFileCode): MessageText {
 }
 
 /**
+ * The line before the closing lines of the audit file of a command that
+ * reads for a person, such as `ecclium init` or `ecclium doctor`: they are
+ * JSON, and only `ecclium audit verify` needs them (ADR 0028).
+ */
+export const auditAnchorText =
+  'Anker der Audit-Datei, für ‹ecclium audit verify --log›:';
+
+/**
  * The message for a folder `quota` that cannot be used. It names no path.
  *
  * @param code - Why the folder cannot be used.

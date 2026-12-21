@@ -28,6 +28,7 @@ export {
   type ConfirmationForm,
   type ConfirmationText,
   confirmationField,
+  shownDiffOf,
 } from './confirmation-text.js';
 export type { ConfirmationState } from './request-state.js';
 export { ContentRefusal } from './content-gate.js';
