@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -18,11 +19,12 @@ import { jobsOf, runCommand, runValues } from '../support/workflows.mts';
 // The draft of the release in release.yml (ADR 0040). A maintainer starts it
 // by hand. Its jobs images-amd64 and images-arm64 build, pack, prove and
 // scan the product exactly as the jobs image-smoke-* of ci.yml do, plus one
-// step that records the checksums of the two tarballs. Only when both pass,
-// the job attest checks where the run comes from and what the checksums
-// name, and signs them. These tests read the workflow as text and run the
-// two scripts that carry the checksums from one job to the other with bash,
-// as the runner does. Rights and secrets are checked for every workflow in
+// step that records the checksums of the two tarballs and their SBOMs. Only
+// when both pass, the job attest checks where the run comes from, what the
+// checksums name and that each tarball has its SBOM, and signs them. These
+// tests read the workflow as text and run the two scripts that carry the
+// checksums and SBOMs from one job to the other with bash, as the runner
+// does. Rights and secrets are checked for every workflow in
 // permissions.test.mts, the pinned actions in toolchain.test.mts.
 
 const read = (name: string): string =>
@@ -34,6 +36,7 @@ const release = read('release.yml');
 const ci = read('ci.yml');
 
 const sumsStep = 'Record the checksums of the tarballs';
+const checkStep = 'Check the ref, the checksums and the SBOMs';
 const architectures = ['amd64', 'arm64'] as const;
 
 const jobOf = (workflow: string, name: string): string =>
@@ -61,14 +64,30 @@ const asTwin = (job: string, architecture: string): string =>
       .replace(/^ {4}outputs:\n(?: {6}.*\n)*/m, ''),
   ).replaceAll(`images-${architecture}`, `image-smoke-${architecture}`);
 
-/** The only steps of attest: the check, then the action, exactly so. */
-const attestAction = [
-  '      - name: Attest the tarballs',
-  '        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2',
-  '        with:',
-  '          subject-checksums: ${{ runner.temp }}/tarballs.sha256',
-  '',
-].join('\n');
+/** A step of attest that signs, exactly so. */
+const attestAction = (what: string, inputs: readonly string[]): string =>
+  [
+    `      - name: Attest ${what}`,
+    '        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2',
+    '        with:',
+    ...inputs.map(
+      (input) => `          ${input.replace(': ', ': ${{ runner.temp }}/')}`,
+    ),
+    '',
+  ].join('\n');
+
+/** All that attest does after its check. */
+const attestActions = [
+  attestAction('the tarballs', ['subject-checksums: tarballs.sha256']),
+  attestAction('the SBOM of the product', [
+    'subject-checksums: mcp-churchtools.sha256',
+    'sbom-path: mcp-churchtools.cdx.json',
+  ]),
+  attestAction('the SBOM of the plugin API', [
+    'subject-checksums: mcp-churchtools-plugin-api.sha256',
+    'sbom-path: mcp-churchtools-plugin-api.cdx.json',
+  ]),
+].join('');
 
 /**
  * Whatever would let the draft run on another trigger, sign without both
@@ -113,7 +132,7 @@ export function releaseViolations(workflow: string, twin: string): string[] {
     const outputs = /^ {4}outputs:\n((?: {6}.*\n)*)/m.exec(job)?.[1];
     const expected =
       architecture === 'amd64'
-        ? '      tarballs: ${{ steps.sums.outputs.tarballs }}\n'
+        ? '      tarballs: ${{ steps.sums.outputs.tarballs }}\n      sboms: ${{ steps.sums.outputs.sboms }}\n'
         : undefined;
     if (outputs !== expected) found.push(`${name} has other outputs.`);
   }
@@ -125,14 +144,13 @@ export function releaseViolations(workflow: string, twin: string): string[] {
   if (!/^ {4}needs: \[images-amd64, images-arm64\]$/m.test(attest)) {
     found.push('attest does not wait for both image jobs.');
   }
-  const [, check = '', action = '', ...more] = partsOf(attest);
+  const [, check = '', ...actions] = partsOf(attest);
   if (
-    nameOf(check) !== 'Check the ref and the checksums' ||
+    nameOf(check) !== checkStep ||
     /^ {8}uses:/m.test(check) ||
-    tidy(action) !== attestAction ||
-    more.length > 0
+    tidy(actions.join('')) !== attestActions
   ) {
-    found.push('attest runs more than its check and the action.');
+    found.push('attest runs more or less than its check and the action.');
   }
   if (runValues(check, 'attest').some((command) => command.includes('${{'))) {
     found.push('An expression is written into the script of attest.');
@@ -141,7 +159,7 @@ export function releaseViolations(workflow: string, twin: string): string[] {
 }
 
 describe('the draft of the release', () => {
-  it('starts by hand only, proves the images as ci.yml does, then signs the checksums and publishes nothing', () => {
+  it('starts by hand only, proves the images as ci.yml does, then signs the checksums and SBOMs and publishes nothing', () => {
     expect(releaseViolations(release, ci)).toEqual([]);
   });
 
@@ -181,8 +199,8 @@ describe('the draft of the release', () => {
     [
       'a push of an image',
       release.replace(
-        'subject-checksums:',
-        'push-to-registry: true\n          subject-checksums:',
+        'subject-checksums: ${{ runner.temp }}/tarballs',
+        'push-to-registry: true\n          subject-checksums: ${{ runner.temp }}/tarballs',
       ),
     ],
     [
@@ -253,6 +271,20 @@ describe('the draft of the release', () => {
       ),
     ],
     [
+      'a missing SBOM',
+      release.replace(
+        / {6}- name: Attest the SBOM of the plugin API\n[^]*$/,
+        '',
+      ),
+    ],
+    [
+      'the SBOM of the other tarball',
+      release.replace(
+        'sbom-path: ${{ runner.temp }}/mcp-churchtools-plugin-api.',
+        'sbom-path: ${{ runner.temp }}/mcp-churchtools.',
+      ),
+    ],
+    [
       'the checksums written into the script',
       release.replace(
         check,
@@ -297,10 +329,7 @@ describe('the checksums from images-amd64 to attest', () => {
   ).filter((command) => command.includes('sha256sum'));
   writeFileSync(record, recordScript ?? 'exit 99\n');
   const check = join(base, 'check.sh');
-  writeFileSync(
-    check,
-    runCommand('release.yml', 'Check the ref and the checksums'),
-  );
+  writeFileSync(check, runCommand('release.yml', checkStep));
 
   /** Runs a script as the runner does, with bash -eo pipefail. */
   const run = (
@@ -325,12 +354,28 @@ describe('the checksums from images-amd64 to attest', () => {
   const product = 'ecclium-mcp-churchtools-0.0.0.tgz';
   const pluginApi = 'ecclium-mcp-churchtools-plugin-api-0.0.0.tgz';
 
+  const sbomOf = (sum: string, bomFormat = 'CycloneDX'): string =>
+    JSON.stringify({
+      bomFormat,
+      metadata: { component: { hashes: [{ alg: 'SHA-256', content: sum }] } },
+    });
+  const sboms = [sbomOf(sha256('product')), sbomOf(sha256('plugin api'))];
+  // The glob of the shell sorts the plugin API after the product or before
+  // it, depending on the locale of the runner.
+  const eitherOrder = [sboms.join('\n'), [...sboms].reverse().join('\n')];
+
   /** Packs two tarballs as product:pack names them and records them. */
   const recorded = (): { output: string; summary: string } => {
     const workspace = freshDirectory();
     mkdirSync(join(workspace, 'dist/pack/stage'), { recursive: true });
     writeFileSync(join(workspace, 'dist/pack', product), 'product');
     writeFileSync(join(workspace, 'dist/pack', pluginApi), 'plugin api');
+    for (const [index, name] of [product, pluginApi].entries()) {
+      writeFileSync(
+        join(workspace, 'dist/pack', name.replace(/tgz$/, 'cdx.json')),
+        JSON.stringify(JSON.parse(sboms[index] ?? ''), null, 2),
+      );
+    }
     writeFileSync(join(workspace, 'dist/pack/bundle.json'), '{}');
     const output = join(workspace, 'output');
     const summary = join(workspace, 'summary');
@@ -350,41 +395,58 @@ describe('the checksums from images-amd64 to attest', () => {
   ];
   const good = lines.join('\n');
 
-  it('records the SHA-256 of exactly the two tarballs as output and in the summary', () => {
+  it('records the SHA-256 of exactly the two tarballs as output and in the summary, and the SBOMs as output', () => {
     const { output, summary } = recorded();
-    expect(output).toBe(
-      `tarballs<<END_OF_TARBALLS\n${good}\nEND_OF_TARBALLS\n`,
-    );
+    expect(
+      eitherOrder.map(
+        (both) =>
+          `tarballs<<END_OF_TARBALLS\n${good}\nEND_OF_TARBALLS\nsboms<<END_OF_SBOMS\n${both}\nEND_OF_SBOMS\n`,
+      ),
+    ).toContain(output);
     for (const line of lines) expect(summary).toContain(`\n    ${line}\n`);
   });
 
-  /** Runs the check of attest and returns its status and the file. */
+  /** Runs the check of attest and returns its status and the files. */
   const checked = (
     tarballs: string,
     ref = 'refs/heads/main',
-  ): { status: number | null; file: string } => {
+    given = sboms.join('\n'),
+  ): { status: number | null; files: Record<string, string> } => {
     const temp = freshDirectory();
     const done = run(check, temp, {
       REF: ref,
       TARBALLS: tarballs,
+      SBOMS: given,
       RUNNER_TEMP: temp,
     });
-    let file = '';
-    try {
-      file = readFileSync(join(temp, 'tarballs.sha256'), 'utf8');
-    } catch {
-      // The check stopped before it wrote the file.
-    }
-    return { status: done.status, file };
+    const files = Object.fromEntries(
+      readdirSync(temp).map((name) => [
+        name,
+        readFileSync(join(temp, name), 'utf8'),
+      ]),
+    );
+    return { status: done.status, files };
   };
 
   it('passes the recorded checksums from main to the action as they are', () => {
     const value =
-      /^tarballs<<END_OF_TARBALLS\n([\s\S]*)\nEND_OF_TARBALLS\n$/.exec(
+      /^tarballs<<END_OF_TARBALLS\n([\s\S]*)\nEND_OF_TARBALLS\n/.exec(
         recorded().output,
       )?.[1];
     expect(value).toBe(good);
-    expect(checked(value ?? '')).toEqual({ status: 0, file: `${good}\n` });
+    const files = {
+      'tarballs.sha256': `${good}\n`,
+      'mcp-churchtools.sha256': `${lines[0] ?? ''}\n`,
+      'mcp-churchtools.cdx.json': `${sboms[0] ?? ''}\n`,
+      'mcp-churchtools-plugin-api.sha256': `${lines[1] ?? ''}\n`,
+      'mcp-churchtools-plugin-api.cdx.json': `${sboms[1] ?? ''}\n`,
+    };
+    for (const both of eitherOrder) {
+      expect(checked(value ?? '', undefined, both)).toEqual({
+        status: 0,
+        files,
+      });
+    }
     expect(checked([...lines].reverse().join('\n')).status).toBe(0);
   });
 
@@ -427,5 +489,19 @@ describe('the checksums from images-amd64 to attest', () => {
     ['the binary mode of sha256sum', good.replace('  ', ' *'), undefined],
   ])('stops for %s', (_, tarballs, ref) => {
     expect(checked(tarballs, ref).status).toBe(1);
+  });
+
+  it.each([
+    ['no SBOM', ''],
+    ['one SBOM', sboms[0] ?? ''],
+    ['the same SBOM twice', [...sboms, sboms[0]].join('\n')],
+    ['the SBOM of another tarball', `${sboms[0] ?? ''}\n${sbomOf(other)}`],
+    [
+      'another format',
+      `${sboms[0] ?? ''}\n${sbomOf(sha256('plugin api'), 'SPDX')}`,
+    ],
+    ['no JSON', `${sboms.join('\n')}\n{`],
+  ])('stops for %s', (_, given) => {
+    expect(checked(good, undefined, given).status).not.toBe(0);
   });
 });
