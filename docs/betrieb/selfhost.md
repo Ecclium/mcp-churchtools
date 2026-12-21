@@ -99,7 +99,7 @@ mkdir -m 755 egress
 cp /pfad/zum/repository/deploy/selfhost/egress/squid.conf egress/squid.conf
 ```
 
-`docker-compose.yml` ändern Sie nicht. In `.env` steht, was Docker Compose selbst liest: `MCP_HOST`, der Name des Servers, etwa `mcp.example.org`; `HTTP_PORT`, der Port am Rechner; `PUBLIC_ADDRESS`, die Adresse, an der Caddy wartet. Ohne `MCP_HOST` endet jeder Befehl von Docker Compose mit einem Fehler. Bauen Sie dann die Images, wie Schritt 1 beschreibt. `server.env`, `runner.env`, `config/`, `egress/targets.conf` und `secrets/` schreibt Schritt 3.
+`docker-compose.yml` ändern Sie nicht. In `.env` steht, was Docker Compose selbst liest: `MCP_HOST`, der Name des Servers, etwa `mcp.example.org`; `HTTP_PORT`, der Port am Rechner; `PUBLIC_ADDRESS`, die Adresse, an der Caddy wartet; `SERVER_DIGEST` und `RUNNER_DIGEST`, die Digests der veröffentlichten Images. Es gibt noch keine: Lassen Sie beide leer, dann nimmt das Bundle die Images aus Schritt 1. Ohne `MCP_HOST` endet jeder Befehl von Docker Compose mit einem Fehler. Bauen Sie dann die Images, wie Schritt 1 beschreibt. `server.env`, `runner.env`, `config/`, `egress/targets.conf` und `secrets/` schreibt Schritt 3.
 
 ## 3. Einrichten mit `ecclium init`
 

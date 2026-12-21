@@ -79,9 +79,12 @@ x-runner-environment: &runner-environment
 services:
   server:
     <<: *hardened
-    image: ecclium-mcp-churchtools-server:local
-    # Bis es ein veröffentlichtes Image gibt, baut Compose es aus dem
-    # Kontext in image/ (docs/betrieb/selfhost.md, «Images bauen»).
+    image: ${SERVER_DIGEST:+ghcr.io/ecclium/mcp-churchtools-server@}${SERVER_DIGEST:-ecclium-mcp-churchtools-server:local}
+    # Ohne SERVER_DIGEST in .env das Image, das Compose aus dem
+    # Kontext in image/ baut (docs/betrieb/selfhost.md, «Images bauen»).
+    # Mit Digest das veröffentlichte, das schon auf dem Rechner liegen
+    # muss: Compose holt keines, und ein Tag statt des Digests startet
+    # nicht (ADR 0082). Ebenso der Runner mit RUNNER_DIGEST.
     build:
       context: ./image
       target: server
@@ -118,7 +121,7 @@ services:
 
   runner:
     <<: *hardened
-    image: ecclium-mcp-churchtools-runner:local
+    image: ${RUNNER_DIGEST:+ghcr.io/ecclium/mcp-churchtools-runner@}${RUNNER_DIGEST:-ecclium-mcp-churchtools-runner:local}
     build:
       context: ./image
       target: runner
@@ -197,7 +200,7 @@ services:
 
   cli:
     <<: *hardened
-    image: ecclium-mcp-churchtools-server:local
+    image: ${SERVER_DIGEST:+ghcr.io/ecclium/mcp-churchtools-server@}${SERVER_DIGEST:-ecclium-mcp-churchtools-server:local}
     pull_policy: never
     profiles: [cli]
     init: true
@@ -215,7 +218,7 @@ services:
 
   runner-cli:
     <<: *hardened
-    image: ecclium-mcp-churchtools-runner:local
+    image: ${RUNNER_DIGEST:+ghcr.io/ecclium/mcp-churchtools-runner@}${RUNNER_DIGEST:-ecclium-mcp-churchtools-runner:local}
     pull_policy: never
     profiles: [cli]
     init: true
@@ -232,7 +235,7 @@ services:
 
   init:
     <<: *hardened
-    image: ecclium-mcp-churchtools-server:local
+    image: ${SERVER_DIGEST:+ghcr.io/ecclium/mcp-churchtools-server@}${SERVER_DIGEST:-ecclium-mcp-churchtools-server:local}
     pull_policy: never
     profiles: [setup]
     init: true
@@ -256,7 +259,7 @@ services:
 
   fix-perms:
     <<: *hardened
-    image: ecclium-mcp-churchtools-runner:local
+    image: ${RUNNER_DIGEST:+ghcr.io/ecclium/mcp-churchtools-runner@}${RUNNER_DIGEST:-ecclium-mcp-churchtools-runner:local}
     pull_policy: never
     profiles: [setup]
     user: '0:0'
