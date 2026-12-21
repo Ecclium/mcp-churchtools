@@ -52,7 +52,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "dependency-cruiser": "18.9.1",
     "eslint": "10.17.0",
-    "eslint-plugin-jsdoc": "65.8.6",
+    "eslint-plugin-jsdoc": "65.8.7",
     "fast-check": "4.11.1",
     "markdown-it": "15.1.0",
     "prettier": "3.10.3",
