@@ -60,17 +60,38 @@ export interface BundleChunk {
 }
 
 /**
+ * The npm package a module comes from, by the path in the isolated layout
+ * of pnpm: `node_modules/.pnpm/<name>@<version>.../node_modules/<name>/`,
+ * where the folder writes `/` as `+`.
+ *
+ * @param id - The path of the module.
+ * @returns The package as `name@version`, or undefined for a module of the
+ * workspace or of rolldown.
+ */
+export function packageOf(id: string): string | undefined {
+  const [, dir = '', name = ''] =
+    /\/node_modules\/\.pnpm\/([^/]+)\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(
+      id.split(sep).join('/'),
+    ) ?? [];
+  if (name === '') return undefined;
+  const version = dir.slice(name.length + 1).split(/[_(]/)[0] ?? '';
+  return `${name}@${version}`;
+}
+
+/**
  * Writes the bundle of the command line into `outDir`.
  *
  * @param root - The root of the workspace, after `pnpm run build`.
  * @param outDir - The folder for the chunks, `dist/` of the staged package.
- * @returns The chunks and every warning of rolldown as a line.
+ * @returns The chunks, the npm packages whose modules they hold as
+ * `name@version`, and every warning of rolldown as a line.
  */
 export async function bundleCommandLine(
   root: string,
   outDir: string,
 ): Promise<{
   readonly chunks: readonly BundleChunk[];
+  readonly packages: readonly string[];
   readonly warnings: readonly string[];
 }> {
   const warnings: string[] = [];
@@ -109,7 +130,12 @@ export async function bundleCommandLine(
           ]
         : [],
     );
-    return { chunks, warnings };
+    const packages = new Set(
+      output
+        .flatMap((item) => (item.type === 'chunk' ? item.moduleIds : []))
+        .flatMap((id) => packageOf(id) ?? []),
+    );
+    return { chunks, packages: [...packages].sort(), warnings };
   } finally {
     await bundle.close();
   }

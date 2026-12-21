@@ -12,13 +12,17 @@
 // 4. Unpacks both and checks them: the files, the manifests, every import
 //    of the bundle, the first stage of the start over stdio, no path of
 //    this machine, no raw source of the docs index, gitleaks.
-// 5. Installs both into a folder of their own with zod from the workspace
+// 5. Writes an SBOM in CycloneDX beside each tarball, as <tarball without
+//    .tgz>.cdx.json, with the SHA-256 of the tarball and the code that
+//    dependencies bundle (scripts/pack/sbom.mts, ADR 0040).
+// 6. Installs both into a folder of their own with zod from the workspace
 //    and starts the bundle (scripts/pack/smoke.mts).
 //
 // Nothing is published. dist/pack/bundle.json lists the chunks with the
 // module each stands for; it stays outside the packages. The script prints
 // lines in German and ends with 1 on any problem.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   cpSync,
@@ -55,6 +59,12 @@ import {
   productManifest,
   type Sources,
 } from './manifest.mts';
+import {
+  bundledInSdk,
+  bundledInUndici,
+  type Sbom,
+  tarballSbom,
+} from './sbom.mts';
 import { smokeProblems } from './smoke.mts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -107,7 +117,7 @@ mkdirSync(join(productStage, 'dist'), { recursive: true });
 mkdirSync(join(pluginStage, 'dist'), { recursive: true });
 
 // 1. The product.
-const { chunks, warnings } = await bundleCommandLine(
+const { chunks, packages, warnings } = await bundleCommandLine(
   root,
   join(productStage, 'dist'),
 );
@@ -265,7 +275,56 @@ if (
   problems.push('product: dist/docs-index.json gleicht nicht dem Bau.');
 }
 
-// 5. Install and start, only when the package itself is sound.
+// 5. The SBOMs.
+const adr = (name: string): string =>
+  readFileSync(join(root, 'docs', 'adr', name), 'utf8');
+const bundled = new Map([
+  [
+    '@modelcontextprotocol/server',
+    bundledInSdk(adr('0053-mcp-sdk-und-instanzmodell.md')),
+  ],
+  ['undici', bundledInUndici(adr('0056-ausgehender-weg.md'))],
+]);
+const sbomOf: Readonly<
+  Record<PackageKind, { name: string; packages: readonly string[] }>
+> = {
+  product: { name: sources.cli.name ?? '', packages },
+  'plugin-api': { name: pluginApiName, packages: [] },
+};
+for (const kind of ['product', 'plugin-api'] as const) {
+  const output = runPnpm([
+    'sbom',
+    '--sbom-format',
+    'cyclonedx',
+    '--sbom-spec-version',
+    '1.6',
+    '--prod',
+    '--filter',
+    sbomOf[kind].name,
+  ]);
+  const path = tarballs[kind].replace(/\.tgz$/, '.cdx.json');
+  try {
+    const sbom = tarballSbom(JSON.parse(output) as Sbom, {
+      version,
+      sha256: createHash('sha256')
+        .update(readFileSync(tarballs[kind]))
+        .digest('hex'),
+      bundled,
+      packages: sbomOf[kind].packages,
+    });
+    const text = `${JSON.stringify(sbom, null, 2)}\n`;
+    problems.push(
+      ...localPathProblems(kind, new Map([['die SBOM', text]]), forbidden),
+    );
+    writeFileSync(path, text);
+  } catch (error) {
+    problems.push(
+      `${kind}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+// 6. Install and start, only when the package itself is sound.
 if (
   problems.length === 0 &&
   stdioChunk !== undefined &&
@@ -302,6 +361,6 @@ if (problems.length > 0) {
   process.exitCode = 1;
 } else {
   process.stdout.write(
-    `Die Pakete von Ecclium ${version} sind gepackt und geprüft: ${String(modules.size)} Module im Bündel, ${pluginApiName} daneben, in dist/pack/.\n`,
+    `Die Pakete von Ecclium ${version} sind gepackt und geprüft: ${String(modules.size)} Module im Bündel, ${pluginApiName} daneben, je eine SBOM, in dist/pack/.\n`,
   );
 }
