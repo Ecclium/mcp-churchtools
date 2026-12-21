@@ -148,7 +148,7 @@ describe('checkImageAge', () => {
 const built = '2026-12-06' as IsoDate;
 
 describe('imageAgeSection', () => {
-  it('names the age, and up to 90 days no finding', () => {
+  it('names the age, and up to 29 days nothing else', () => {
     expect(imageAgeSection({ kind: 'dated', day: built, days: 0 })).toEqual({
       lines: ['Alter des Images: 0 Tage, Kontext vom 06.12.2026.'],
       findings: 0,
@@ -157,17 +157,23 @@ describe('imageAgeSection', () => {
       lines: ['Alter des Images: 1 Tag, Kontext vom 06.12.2026.'],
       findings: 0,
     });
-    expect(
-      imageAgeSection({
-        kind: 'dated',
-        day: built,
-        days: maxImageAgeDays,
-      }),
-    ).toEqual({
-      lines: ['Alter des Images: 90 Tage, Kontext vom 06.12.2026.'],
+    expect(imageAgeSection({ kind: 'dated', day: built, days: 29 })).toEqual({
+      lines: ['Alter des Images: 29 Tage, Kontext vom 06.12.2026.'],
       findings: 0,
     });
   });
+
+  it.each([30, maxImageAgeDays])(
+    'gives a hint that does not count for an image of %i days',
+    (days) => {
+      expect(imageAgeSection({ kind: 'dated', day: built, days })).toEqual({
+        lines: [
+          `Hinweis: Das Image ist ${String(days)} Tage alt, Kontext vom 06.12.2026. Prüfen Sie, ob es eine neuere Fassung von Ecclium gibt. Ab 91 Tagen ist das Alter ein Befund.`,
+        ],
+        findings: 0,
+      });
+    },
+  );
 
   it('makes an image older than 90 days a finding', () => {
     expect(imageAgeSection({ kind: 'dated', day: built, days: 91 })).toEqual({

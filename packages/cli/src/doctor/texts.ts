@@ -7,7 +7,7 @@
  *
  * Each section gives its lines and how many of them are findings. A line
  * that starts with «Befund» is one; the others say what was found to be
- * as it should, or what was not checked.
+ * as it should, or what was not checked, or give a hint («Hinweis»).
  *
  * @packageDocumentation
  */
@@ -33,7 +33,11 @@ import {
   type TokenJudgement,
   unusedAfterDays,
 } from './http-tokens.js';
-import { type ImageAgeCheck, maxImageAgeDays } from './image.js';
+import {
+  type ImageAgeCheck,
+  imageAgeHintDays,
+  maxImageAgeDays,
+} from './image.js';
 import type { DoctorTarget } from './options.js';
 import type { ServerRightsCheck } from './server-rights.js';
 import type { SignInCheck } from './sign-in.js';
@@ -731,8 +735,16 @@ export function imageAgeSection(check: ImageAgeCheck): Section {
       break;
   }
   const age = `${plural(check.days, 'Tag', 'Tage')}, Kontext vom ${dayText(check.day)}`;
-  if (check.days <= maxImageAgeDays) {
+  if (check.days < imageAgeHintDays) {
     return { lines: [`Alter des Images: ${age}.`], findings: 0 };
+  }
+  if (check.days <= maxImageAgeDays) {
+    return {
+      lines: [
+        `Hinweis: Das Image ist ${String(check.days)} Tage alt, Kontext vom ${dayText(check.day)}. Prüfen Sie, ob es eine neuere Fassung von Ecclium gibt. Ab ${String(maxImageAgeDays + 1)} Tagen ist das Alter ein Befund.`,
+      ],
+      findings: 0,
+    };
   }
   return {
     lines: [

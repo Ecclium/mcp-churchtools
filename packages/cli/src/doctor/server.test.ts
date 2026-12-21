@@ -460,6 +460,17 @@ describe('ecclium doctor for a server', () => {
     ]);
   });
 
+  it('gives a hint for an image of 30 days and still ends with 0', async () => {
+    const { doctor } = setup();
+    const { code, stdout } = await doctor({
+      imageFiles: imageOf('2026-11-06'),
+    });
+    expect(code).toBe(exitCodes.ok);
+    expect(stdout.at(-2)).toBe(
+      'Hinweis: Das Image ist 30 Tage alt, Kontext vom 06.11.2026. Prüfen Sie, ob es eine neuere Fassung von Ecclium gibt. Ab 91 Tagen ist das Alter ein Befund.',
+    );
+  });
+
   it('counts an image older than 90 days as a finding, and checks no age outside the image', async () => {
     const { doctor } = setup();
     const old = await doctor({ imageFiles: imageOf('2026-09-06') });
