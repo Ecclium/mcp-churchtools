@@ -212,6 +212,18 @@ const shownLine = (line: string): string => {
 const lineEnded = (text: string): string =>
   text === '' || text.endsWith('\n') ? text : `${text}\n`;
 
+/**
+ * The diff of a page as a person reads it, with a line break added to
+ * both texts as in the question (F51): `ecclium queue approve` shows the
+ * same lines as `ecclium queue show`.
+ *
+ * @param before - The text before the write.
+ * @param after - The text after it.
+ * @returns The diff of the lines.
+ */
+export const shownDiffOf = (before: string, after: string): LineDiff =>
+  diffLines(lineEnded(before), lineEnded(after));
+
 const lines = (count: number): string =>
   count === 1 ? '1 Zeile' : `${String(count)} Zeilen`;
 
@@ -254,7 +266,7 @@ export function confirmationTextOf(
   // the last line of a page has none before a section is appended and has
   // one after. A person reads lines: with a line break added to both texts
   // the question shows only the new lines, not the last one as changed.
-  const diff = diffLines(lineEnded(preview.before), lineEnded(preview.after));
+  const diff = shownDiffOf(preview.before, preview.after);
   const { added, removed } = countsOf(diff);
   const title = titleOf(preview.title);
   const category = String(preview.categoryId);

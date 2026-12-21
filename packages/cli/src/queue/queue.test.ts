@@ -755,9 +755,13 @@ describe('ecclium queue approve', () => {
       'Freigegeben: Die Seite «Dienstplan» in der Kategorie 12 ändern: 1 Zeile neu, 1 Zeile weg.',
       approvedDiffHeading,
     ]);
-    expect(result.stdout).toEqual(
-      expect.arrayContaining(['-# Plan', '+# Neu']),
-    );
+    // The lines as queue show gives them: ChurchTools stores the text
+    // without a line break at its end, which is no change for a person.
+    expect(result.stdout.slice(2, -2)).toEqual([
+      '@@ -1,1 +1,1 @@',
+      '-# Plan',
+      '+# Neu',
+    ]);
     expect(result.stdout.at(-2)).toBe(
       'Der Eintrag ist freigegeben und sein Inhalt vernichtet. Das Ziel steht jetzt in Version 4.',
     );
