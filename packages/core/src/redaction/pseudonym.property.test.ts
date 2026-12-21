@@ -4,7 +4,7 @@ import type {
   KeyProvider,
   TenantContext,
 } from '@ecclium/mcp-churchtools-plugin-api';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { createFileKeyProvider } from '../keys/file-provider.js';
@@ -78,7 +78,7 @@ const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
 describe('the pseudonyms', () => {
   it('take every ID back, in the form of the schema', async () => {
     await fc.assert(
-      fc.asyncProperty(ids, async (id) => {
+      fc.property(ids, async (id) => {
         const pseudonym = await hide(context(noon), id);
         expect(pseudonym).toMatch(pattern);
         expect(await reveal(context(noon), pseudonym)).toBe(id);
@@ -90,7 +90,7 @@ describe('the pseudonyms', () => {
 
   it('differ for two IDs, two principals and two tenants', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.uniqueArray(ids, { minLength: 2, maxLength: 2 }),
         fc.uniqueArray(actors, { minLength: 2, maxLength: 2 }),
         async ([first = 0, second = 1], [one = 'a', other = 'b']) => {
@@ -110,23 +110,19 @@ describe('the pseudonyms', () => {
 
   it('change with the day and open no more two days later', async () => {
     await fc.assert(
-      fc.asyncProperty(
-        ids,
-        fc.integer({ min: 2, max: 400 }),
-        async (id, days) => {
-          const pseudonym = await hide(context(noon), id);
-          const later = context(noon + days * dayMs);
-          expect(await hide(later, id)).not.toBe(pseudonym);
-          expect(await reveal(later, pseudonym)).toBeUndefined();
-        },
-      ),
+      fc.property(ids, fc.integer({ min: 2, max: 400 }), async (id, days) => {
+        const pseudonym = await hide(context(noon), id);
+        const later = context(noon + days * dayMs);
+        expect(await hide(later, id)).not.toBe(pseudonym);
+        expect(await reveal(later, pseudonym)).toBeUndefined();
+      }),
       run,
     );
   });
 
   it('open to nothing with any one sign changed, added or taken away', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         ids,
         fc.nat(),
         fc.integer({ min: 1, max: alphabet.length - 1 }),

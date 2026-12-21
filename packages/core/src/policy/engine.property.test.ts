@@ -1,5 +1,5 @@
 import type { WriteTargetKind } from '@ecclium/mcp-churchtools-plugin-api';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { checkPolicy, targetKeyOf } from './check.js';
@@ -100,8 +100,8 @@ const request: fc.Arbitrary<PolicyRequest> = fc
   }));
 
 describe('the policy engine with generated policies', () => {
-  it('lets nothing through outside the interactive mode', () => {
-    fc.assert(
+  it('lets nothing through outside the interactive mode', async () => {
+    await fc.assert(
       fc.property(
         policy,
         request,
@@ -113,8 +113,8 @@ describe('the policy engine with generated policies', () => {
     );
   });
 
-  it('never lets an operation that always goes to the queue through', () => {
-    fc.assert(
+  it('never lets an operation that always goes to the queue through', async () => {
+    await fc.assert(
       fc.property(policy, request, (generated, write) => {
         expect(matchPolicy(generated, { ...write, alwaysQueue: true })).toEqual(
           { kind: 'queue', reason: 'queue_only' },
@@ -123,8 +123,8 @@ describe('the policy engine with generated policies', () => {
     );
   });
 
-  it('allows without a limit only when the interactive part has no entry', () => {
-    fc.assert(
+  it('allows without a limit only when the interactive part has no entry', async () => {
+    await fc.assert(
       fc.property(policy, request, (generated, write) => {
         const match = matchPolicy(generated, write);
         if (match.kind === 'allow') {
@@ -135,8 +135,8 @@ describe('the policy engine with generated policies', () => {
     );
   });
 
-  it('matches only an entry that names the tool, with its own counter and limit', () => {
-    fc.assert(
+  it('matches only an entry that names the tool, with its own counter and limit', async () => {
+    await fc.assert(
       fc.property(policy, request, (generated, write) => {
         const match = matchPolicy(generated, write);
         if (match.kind === 'entry') {
@@ -160,8 +160,8 @@ describe('the policy engine with generated policies', () => {
     );
   });
 
-  it('never lets a write through with another name or at the limit', () => {
-    fc.assert(
+  it('never lets a write through with another name or at the limit', async () => {
+    await fc.assert(
       fc.property(
         policy,
         request,
@@ -222,8 +222,8 @@ const unattendedPolicy: fc.Arbitrary<Policy> = fc
   });
 
 describe('the policy engine with generated runs of routines', () => {
-  it('lets a run match only an entry of its own routine, with both its limits', () => {
-    fc.assert(
+  it('lets a run match only an entry of its own routine, with both its limits', async () => {
+    await fc.assert(
       fc.property(
         unattendedPolicy,
         request,
@@ -256,8 +256,8 @@ describe('the policy engine with generated runs of routines', () => {
     );
   });
 
-  it('never lets a write of a run through at the limit of its run or of its day', () => {
-    fc.assert(
+  it('never lets a write of a run through at the limit of its run or of its day', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 5 }),
         fc.integer({ min: 0, max: 5 }),

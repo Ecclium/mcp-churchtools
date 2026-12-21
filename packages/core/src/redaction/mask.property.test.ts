@@ -5,7 +5,7 @@ import {
   searchable,
   variantOf,
 } from '@ecclium/mcp-churchtools-testkit';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -67,8 +67,8 @@ const digitsOf = (text: string): number =>
 const run = { seed, numRuns: 300 };
 
 describe('the mask of an e-mail address', () => {
-  it('lets no part of the address through, in any variant', () => {
-    fc.assert(
+  it('lets no part of the address through, in any variant', async () => {
+    await fc.assert(
       fc.property(
         emails.chain((canary) =>
           fc.tuple(fc.constant(canary), variantsOf(canary.value)),
@@ -89,8 +89,8 @@ describe('the mask of an e-mail address', () => {
     );
   });
 
-  it('keeps the first sign and the domain of a plain address', () => {
-    fc.assert(
+  it('keeps the first sign and the domain of a plain address', async () => {
+    await fc.assert(
       fc.property(emails, (canary) => {
         expect(maskEmail(canary.value)).toBe(
           `${canary.value.charAt(0)}***@example.org`,
@@ -102,8 +102,8 @@ describe('the mask of an e-mail address', () => {
 });
 
 describe('the mask of a phone number', () => {
-  it('shows at most four digits and no part of the number, in any variant', () => {
-    fc.assert(
+  it('shows at most four digits and no part of the number, in any variant', async () => {
+    await fc.assert(
       fc.property(
         phones.chain((canary) =>
           fc.tuple(fc.constant(canary), variantsOf(canary.value)),
@@ -143,8 +143,8 @@ describe('the mask of a date of birth', () => {
       };
     });
 
-  it('gives only the year or the marker, in any variant', () => {
-    fc.assert(
+  it('gives only the year or the marker, in any variant', async () => {
+    await fc.assert(
       fc.property(
         dates.chain((date) =>
           fc.tuple(fc.constant(date), variantsOf(date.text)),
@@ -161,8 +161,8 @@ describe('the mask of a date of birth', () => {
 });
 
 describe('the shortened last name of strict', () => {
-  it('gives one sign and a dot or the marker, in any variant', () => {
-    fc.assert(
+  it('gives one sign and a dot or the marker, in any variant', async () => {
+    await fc.assert(
       fc.property(lastNames.chain(variantsOf), (text) => {
         const masked = maskLastName(text);
         if (masked === maskedValue) return;
@@ -176,8 +176,8 @@ describe('the shortened last name of strict', () => {
 });
 
 describe('the removal of hidden characters', () => {
-  it('turns every variant of printable ASCII back into its value after NFKC', () => {
-    fc.assert(
+  it('turns every variant of printable ASCII back into its value after NFKC', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ unit: 'grapheme-ascii', maxLength: 40 }),
         choices,
@@ -190,8 +190,8 @@ describe('the removal of hidden characters', () => {
     );
   });
 
-  it('leaves no hidden character, notes what it removed and changes a cleaned text no more', () => {
-    fc.assert(
+  it('leaves no hidden character, notes what it removed and changes a cleaned text no more', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ unit: 'grapheme', maxLength: 40 }),
         choices,

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { isTextLine } from '../send.js';
@@ -171,8 +171,8 @@ describe('the visible form of any text', () => {
     }
   };
 
-  it('reads back as the foreign text, line by line, also where a line is cut', () => {
-    fc.assert(
+  it('reads back as the foreign text, line by line, also where a line is cut', async () => {
+    await fc.assert(
       fc.property(prefixes, texts, (prefix, text) => {
         const lines = terminalLines(prefix, text);
         holds(prefix, lines);
@@ -182,8 +182,8 @@ describe('the visible form of any text', () => {
     );
   });
 
-  it('reads back as the text behind what the core made visible, line by line, also where a line is cut', () => {
-    fc.assert(
+  it('reads back as the text behind what the core made visible, line by line, also where a line is cut', async () => {
+    await fc.assert(
       fc.property(prefixes, texts, (prefix, text) => {
         const lines = terminalLines(prefix, coreVisible(text), true);
         holds(prefix, lines);
@@ -193,10 +193,10 @@ describe('the visible form of any text', () => {
     );
   });
 
-  it('cuts at least some of the texts it tries', () => {
-    const cut = fc
-      .sample(texts, { seed: run.seed, numRuns: run.numRuns })
-      .filter((text) => terminalLines('', text).length > 1);
+  it('cuts at least some of the texts it tries', async () => {
+    const cut = (
+      await fc.sample(texts, { seed: run.seed, numRuns: run.numRuns })
+    ).filter((text) => terminalLines('', text).length > 1);
     expect(cut.length).toBeGreaterThan(50);
   });
 });

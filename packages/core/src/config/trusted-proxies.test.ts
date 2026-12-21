@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -135,7 +135,7 @@ describe('the canonical form', () => {
 
   // Generated addresses: the form is the one a URL parser writes, and it
   // reads back to the same bytes, so that one range has one spelling.
-  it('writes what a URL parser writes and reads it back', () => {
+  it('writes what a URL parser writes and reads it back', async () => {
     const notMapped = fc
       .array(fc.integer({ min: 0, max: 255 }), {
         minLength: 16,
@@ -153,7 +153,7 @@ describe('the canonical form', () => {
       minLength: 8,
       maxLength: 8,
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           notMapped,
@@ -359,14 +359,14 @@ describe('whether a range holds an address', () => {
 
   // Against a reference with BigInt: an address lies in a range exactly
   // when its first prefix bits are those of the range.
-  it('agrees with a reference for generated ranges and addresses', () => {
+  it('agrees with a reference for generated ranges and addresses', async () => {
     const toBig = (bytes: readonly number[]): bigint =>
       bytes.reduce((sum, byte) => (sum << 8n) | BigInt(byte), 0n);
     const bytes16 = fc.array(fc.integer({ min: 0, max: 255 }), {
       minLength: 16,
       maxLength: 16,
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         bytes16,
         bytes16,

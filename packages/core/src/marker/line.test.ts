@@ -1,6 +1,6 @@
 import { isIsoDate, type IsoDate } from '@ecclium/mcp-churchtools-plugin-api';
 import { lookalikeOf } from '@ecclium/mcp-churchtools-testkit';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -243,7 +243,7 @@ describe('readMarkingLine', () => {
 
   // Generated texts of the operator (ADR 0070): whatever passes the
   // content policy as plain text reads back as the same marking.
-  it('reads back every line it writes', () => {
+  it('reads back every line it writes', async () => {
     const origin = fc.oneof(
       fc.constant<MarkingOrigin>({ kind: 'interactive', day }),
       fc
@@ -257,7 +257,7 @@ describe('readMarkingLine', () => {
           run,
         })),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         origin,
         fc.string({ minLength: 1, maxLength: 60 }),

@@ -20,7 +20,7 @@ import {
   searchable,
   variantOf,
 } from '@ecclium/mcp-churchtools-testkit';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -535,7 +535,7 @@ describe('the redaction over the shape of every tool', () => {
         const { root } = entry.shape;
         const pseudonyms = await openPseudonyms(keys, context);
         try {
-          fc.assert(
+          await fc.assert(
             fc.property(genOf(root), (generated) => {
               const redacted = redact(
                 generated.value,

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -222,7 +222,7 @@ describe('renderEgressAcl', () => {
   // Whatever the targets, the list either throws or holds only lines of
   // the allowed forms, ends with the mark, and pairs a name and a port of
   // the same target that stand above the pair (ADR 0035).
-  it('throws or gives only lines of the allowed forms for any targets', () => {
+  it('throws or gives only lines of the allowed forms for any targets', async () => {
     const label = fc.stringMatching(/^[a-z0-9](?:[a-z0-9-]{0,8}[a-z0-9])?$/);
     const last = fc.stringMatching(/^[a-z](?:[a-z0-9-]{0,8}[a-z0-9])?$/);
     const goodHost = fc
@@ -242,7 +242,7 @@ describe('renderEgressAcl', () => {
       }),
     });
     let rendered = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(target, { maxLength: 8 }), (targets) => {
         let lines: readonly string[];
         try {

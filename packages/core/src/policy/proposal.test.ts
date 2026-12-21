@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { checkPolicy } from './check.js';
@@ -453,8 +453,8 @@ describe('a proposal', () => {
     ).not.toContain('inquiriesTo');
   });
 
-  it('reads back every name it takes, and comments out every other', () => {
-    fc.assert(
+  it('reads back every name it takes, and comments out every other', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ unit: 'binary', minLength: 0, maxLength: 40 }),
         (name) => {
