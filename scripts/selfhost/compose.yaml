@@ -1,0 +1,13 @@
+# The registry of scripts/selfhost/run.mts for the proof of update.sh
+# (ADR 0082), only on loopback and only for one run. A file of its own, so
+# that Renovate finds the image and its digest.
+services:
+  registry:
+    image: registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
+    read_only: true
+    tmpfs: [/var/lib/registry]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    environment:
+      OTEL_TRACES_EXPORTER: none
+    ports: ['127.0.0.1::5000']
