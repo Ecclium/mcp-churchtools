@@ -925,7 +925,7 @@ describe('ecclium doctor', () => {
     });
     expect(code).toBe(exitCodes.ok);
     expect(stdout.at(-2)).toBe(
-      'Hinweis: Das Image ist 30 Tage alt, Kontext vom 14.10.2026. Prüfen Sie, ob es eine neuere Fassung von Ecclium gibt. Ab 91 Tagen ist das Alter ein Befund.',
+      'Hinweis: Das Image ist 30 Tage alt, Kontext vom 14.10.2026. Prüfen Sie, ob es eine neuere Fassung von Ecclium gibt, beim Self-Hosting mit «./update.sh --check». Ab 91 Tagen ist das Alter ein Befund.',
     );
   });
 

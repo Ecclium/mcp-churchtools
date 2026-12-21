@@ -741,7 +741,7 @@ export function imageAgeSection(check: ImageAgeCheck): Section {
   if (check.days <= maxImageAgeDays) {
     return {
       lines: [
-        `Hinweis: Das Image ist ${String(check.days)} Tage alt, Kontext vom ${dayText(check.day)}. Prüfen Sie, ob es eine neuere Fassung von Ecclium gibt. Ab ${String(maxImageAgeDays + 1)} Tagen ist das Alter ein Befund.`,
+        `Hinweis: Das Image ist ${String(check.days)} Tage alt, Kontext vom ${dayText(check.day)}. Prüfen Sie, ob es eine neuere Fassung von Ecclium gibt, beim Self-Hosting mit «./update.sh --check». Ab ${String(maxImageAgeDays + 1)} Tagen ist das Alter ein Befund.`,
       ],
       findings: 0,
     };
