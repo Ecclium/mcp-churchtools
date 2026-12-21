@@ -20,15 +20,18 @@ import {
   knownSeverities,
   longestException,
   pinnedGrype,
+  purlsOf,
   reportLines,
+  sbomProblems,
   type ScanException,
   scanReportOf,
   scanTargets,
+  seenInImage,
   withoutFixStates,
 } from '../../scripts/image/scan-verdict.mts';
 
-// The verdicts of the scan of the images with Grype (ADR 0038), each with
-// a case that must fail. The reports here are synthetic, in the form
+// The verdicts of the scan of the images and SBOMs with Grype (ADR 0038,
+// ADR 0040), each with a case that must fail. The reports here are synthetic, in the form
 // Grype 0.122.1 writes; the scan itself needs Docker and Grype and runs in
 // the image jobs of CI. No test compares the file of exceptions with the
 // real date, so that none fails on its own once an exception ends.
@@ -283,6 +286,48 @@ describe('what the scan saw', () => {
   });
 });
 
+describe('what the scan saw of an SBOM', () => {
+  const sbom = {
+    components: [
+      {
+        purl: 'pkg:npm/%40modelcontextprotocol/sdk@2.5.0',
+        components: [{ purl: 'pkg:npm/fast-uri@3.1.9' }],
+      },
+      { purl: 'pkg:npm/zod@4.6.7' },
+      { name: 'without-purl' },
+    ],
+  };
+
+  it('lists the components, the nested ones included', () => {
+    expect(purlsOf(sbom)).toEqual([
+      'pkg:npm/@modelcontextprotocol/sdk@2.5.0',
+      'pkg:npm/fast-uri@3.1.9',
+      'pkg:npm/zod@4.6.7',
+    ]);
+    expect(purlsOf({})).toEqual([]);
+    expect(purlsOf(undefined)).toEqual([]);
+  });
+
+  it('fails a scan that skipped a component or left findings out', () => {
+    const clean = scanReportOf(report([]));
+    const ignoring = scanReportOf(report([], { ignoredMatches: [match()] }));
+    if (typeof clean === 'string') throw new Error(clean);
+    if (typeof ignoring === 'string') throw new Error(ignoring);
+    const listed = purlsOf(sbom);
+    expect(sbomProblems(clean, listed, [...listed, 'pkg:npm/x@1'])).toEqual([]);
+    expect(
+      sbomProblems(
+        clean,
+        listed,
+        listed.filter((purl) => !purl.includes('fast-uri')),
+      ),
+    ).toEqual(['Grype sieht pkg:npm/fast-uri@3.1.9 aus der SBOM nicht.']);
+    expect(sbomProblems(ignoring, listed, listed)).toEqual([
+      expect.stringMatching(/1 Befunde selbst ausgeblendet/u),
+    ]);
+  });
+});
+
 describe('the file of exceptions', () => {
   const file = (exceptions: readonly unknown[]): unknown => ({
     schema: exceptionsSchema,
@@ -429,9 +474,7 @@ describe('the verdict on the findings', () => {
     expect(before.unused).toEqual([]);
     const parsed = scanReportOf(report([match()]));
     if (typeof parsed === 'string') throw new Error(parsed);
-    expect(
-      reportLines('image:dev', parsed, { deb: 15, npm: [], node: '' }, before),
-    ).toContain(
+    expect(reportLines('image:dev', parsed, 'Pakete', before)).toContain(
       '  Gilt erst ab 2027-11-01: die Ausnahme für libexample1 1.0-1.',
     );
     const first = judgeFindings([finding()], [later], '2027-11-01');
@@ -478,7 +521,7 @@ describe('the verdict on the findings', () => {
     const lines = reportLines(
       'image:dev',
       parsed,
-      inventory,
+      seenInImage(parsed, inventory),
       judgeFindings(
         parsed.findings,
         [
@@ -588,10 +631,10 @@ describe('the call of Grype', () => {
     expect(environment.GRYPE_ONLY_FIXED).toBe('true');
   });
 
-  it('scans the saved image with the configuration of the repository alone', () => {
+  it('scans its source with the configuration of the repository alone', () => {
     expect(
       grypeArguments({
-        archive: '/work/0.tar',
+        source: 'docker-archive:/work/0.tar',
         config: '/repo/deploy/images/grype.yaml',
         report: '/work/0.json',
         sbom: '/work/0.cdx.json',
