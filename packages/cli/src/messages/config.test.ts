@@ -790,6 +790,7 @@ describe('the catalog of messages', () => {
     expect(Object.keys(await import('./index.js')).sort()).toEqual(
       [
         ...exported,
+        'auditAnchorText',
         'auditFileMessage',
         'auditFileText',
         'dayKeyFolderMessage',

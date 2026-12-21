@@ -26,6 +26,7 @@ import {
 } from '@ecclium/mcp-churchtools-testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { auditAnchorText } from '../messages/index.js';
 import type { Output } from '../output/index.js';
 import { usageLine } from '../output/index.js';
 import { initPolicy, type PolicyInitOptions } from './init.js';
@@ -284,7 +285,7 @@ describe('ecclium policy init', () => {
       ]),
     });
     expect(result.code).toBe(0);
-    expect(result.stderr).toEqual([]);
+    expect(result.stderr).toEqual([auditAnchorText]);
     expect(result.stdout).toEqual([
       '# Vorschlag von «ecclium policy init --interactive» für den interaktiven Teil der Richtlinie.',
       '# Grundlage: die Audit-Dateien vom 2026-10-30 bis 2026-10-30 (UTC).',
@@ -428,7 +429,7 @@ describe('ecclium policy init', () => {
     });
     expect(result.code).toBe(69);
     expect(result.stdout).toEqual([]);
-    expect(result.stderr).toHaveLength(1);
+    expect(result.stderr).toHaveLength(2);
     expect(result.stderr[0]).toBe(namesFailedText('upstream', 'categories'));
   });
 
@@ -496,7 +497,7 @@ describe('ecclium policy init', () => {
       },
     });
     expect(result.code).toBe(0);
-    expect(result.stderr).toEqual([]);
+    expect(result.stderr).toEqual([auditAnchorText]);
     expect(result.stdout).toEqual([
       '# Vorschlag von «ecclium policy init --interactive» für den interaktiven Teil der Richtlinie.',
       '# Grundlage: die Audit-Dateien vom 2026-10-30 bis 2026-10-30 (UTC).',
@@ -581,7 +582,10 @@ describe('ecclium policy init', () => {
     });
     expect(result.code).toBe(69);
     expect(result.stdout).toEqual([]);
-    expect(result.stderr).toEqual([namesFailedText('upstream', 'calendars')]);
+    expect(result.stderr).toEqual([
+      namesFailedText('upstream', 'calendars'),
+      auditAnchorText,
+    ]);
   });
 
   it('ends with 74 when the proposal does not reach stdout', async () => {

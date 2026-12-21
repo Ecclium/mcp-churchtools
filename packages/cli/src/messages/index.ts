@@ -15,6 +15,7 @@ export {
   warningText,
 } from './config.js';
 export {
+  auditAnchorText,
   auditFileMessage,
   auditFileText,
   dayKeyFolderMessage,

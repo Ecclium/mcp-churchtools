@@ -43,7 +43,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { exitCodes } from '../exit-codes.js';
 import { run } from '../main.js';
-import { warningText } from '../messages/index.js';
+import { auditAnchorText, warningText } from '../messages/index.js';
 import { createStdioCatalog } from '../stdio/catalog.js';
 import { runDoctor } from './doctor.js';
 import type { DoctorTarget } from './options.js';
@@ -408,7 +408,7 @@ describe('ecclium doctor for a server', () => {
       extra: { ECCLIUM_HTTP_TOKENS_FILE: undefined },
     });
     const { code, stdout, stderr } = await doctor();
-    expect(stderr).toEqual([]);
+    expect(stderr).toEqual([auditAnchorText]);
     expect(code).toBe(exitCodes.ok);
     expect(stdout[0]).toBe(
       'Prüfung durch ‹ecclium doctor›: der Server über stdio, mit der Konfiguration, mit der ‹ecclium stdio› startet. Den Server über HTTP prüft ‹ecclium doctor --http›, den Runner ‹ecclium doctor --runner›.',
@@ -425,6 +425,19 @@ describe('ecclium doctor for a server', () => {
     expect(stdout).toContain(
       'Ergebnis: kein Befund zum Server. Die Befunde zur Richtlinie zählen nicht für den Exit-Code, weil sie oft gewollt sind.',
     );
+  });
+
+  it('keeps the copies of the audit lines out of the terminal and shows the anchor at the end', async () => {
+    const { doctor } = setup();
+    const { code, stderr, logs } = await doctor();
+    expect(code).toBe(exitCodes.ok);
+    const events = logs.map(
+      (line) => (JSON.parse(line) as Record<string, unknown>)['event'],
+    );
+    // The reading of ct_whoami leaves its copies in the audit file only;
+    // the closing lines of the file follow the line that names them.
+    expect(events).toEqual(['audit_file_closed', 'audit_chain_anchor']);
+    expect(stderr).toEqual([auditAnchorText]);
   });
 
   it('ends with the clock, the age of the image and the result', async () => {

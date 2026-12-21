@@ -28,7 +28,11 @@ import {
 import type { Clock } from '@ecclium/mcp-churchtools-plugin-api';
 
 import { type ExitCode, exitCodes } from '../exit-codes.js';
-import { auditFileText, quotaFolderText } from '../messages/index.js';
+import {
+  auditAnchorText,
+  auditFileText,
+  quotaFolderText,
+} from '../messages/index.js';
 import type { Output } from '../output/index.js';
 import type { WriteSyncFn } from '../send.js';
 
@@ -170,6 +174,20 @@ export type ReadingResult<T> =
 // The highest count a log line takes.
 const maxCount = 1_000_000;
 
+// Whether a log line is a warning or an error, which a person reading the
+// command needs at once.
+const isUrgent = (line: string): boolean => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return false;
+  }
+  if (!isRecord(parsed)) return false;
+  const level = parsed['level'];
+  return level === 'warn' || level === 'error';
+};
+
 /**
  * Runs a reading with an audit file of its own, as the server would: the
  * folder of the counters prepared, the anchor of the chain on the log when
@@ -213,27 +231,59 @@ export const withReading = async <T>(
   }
   const auditFile = opened.writer;
   let closing = (): void => undefined;
+  let showClosing = (): void => undefined;
+  let lost = 0;
   try {
     const prepared = prepareQuotaFolder(stateDir);
     if (!prepared.ok) {
       output.stderr(quotaFolderText(prepared.code));
       return { ok: false, code: exitCodes.invalidConfig };
     }
-    const writer = createStderrWriter(
+    const stderr = createStderrWriter(
       options.writeSync === undefined ? {} : { writeSync: options.writeSync },
     );
-    const processLogger = createLogger({ writer, clock, minLevel: 'info' });
+    // A person reads the command in a terminal, and JSON between its texts
+    // only gets in the way (ADR 0080). The copies of the audit lines stand
+    // whole in the audit file, so of the lines of the reading only
+    // warnings and errors come at once. The closing lines of the file, the
+    // anchor that `audit verify` takes from a log (ADR 0028), come at the
+    // end, behind a line that says what they are.
+    const writer: StderrLineWriter = {
+      write: (line) => (isUrgent(line) ? stderr.write(line) : true),
+      stats: () => stderr.stats(),
+    };
+    const closingLines: string[] = [];
+    const held = {
+      write: (line: string): boolean => {
+        closingLines.push(line);
+        return true;
+      },
+    };
+    const processLogger = createLogger({
+      writer: held,
+      clock,
+      minLevel: 'info',
+    });
     closing = () => {
-      processLogger.info('audit_file_closed', {
-        count: Math.min(auditFile.counts().failed, maxCount),
-      });
+      lost = Math.min(auditFile.counts().failed, maxCount);
+      processLogger.info('audit_file_closed', { count: lost });
     };
     const anchorLogger = createLogger({
-      writer,
+      writer: held,
       clock,
       minLevel: 'info',
       anchors: true,
     });
+    showClosing = () => {
+      const anchored = closingLines.some((line) =>
+        line.includes('"event":"audit_chain_'),
+      );
+      // A file without a line has no anchor; it counts only when lines
+      // were lost.
+      if (!anchored && lost === 0) return;
+      output.stderr(auditAnchorText);
+      for (const line of closingLines) stderr.write(line);
+    };
     auditFile.attach({
       anchor: (anchor) => {
         const { file, seq, hash } = anchor;
@@ -245,5 +295,6 @@ export const withReading = async <T>(
   } finally {
     closing();
     auditFile.close();
+    showClosing();
   }
 };

@@ -32,7 +32,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { exitCodes } from '../exit-codes.js';
 import { run } from '../main.js';
-import { warningText } from '../messages/index.js';
+import { auditAnchorText, warningText } from '../messages/index.js';
 import { internalErrorText } from '../output/index.js';
 import { createRunnerCatalog } from '../runner/start.js';
 import { runDoctor } from './doctor.js';
@@ -470,7 +470,7 @@ describe('ecclium doctor', () => {
     const { doctor, probesOf, requests, auditLines } = setup();
     const { probes, calls } = probesOf();
     const { code, stdout, stderr } = await doctor({ probes });
-    expect(stderr).toEqual([]);
+    expect(stderr).toEqual([auditAnchorText]);
     expect(code).toBe(exitCodes.ok);
     // Each target with TLS, the name outside the list without, and the
     // direct path to ChurchTools, never a token or a path.

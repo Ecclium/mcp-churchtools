@@ -63,12 +63,14 @@ export async function checkSignIn(
   const { oauth, egressProxy } = options.config;
   if (oauth === undefined) return Object.freeze({ kind: 'unset' });
   const clock = { now: options.now };
+  // Only warnings and errors: doctor speaks to a person in a terminal, and
+  // the lines of a sign-in that went well tell its report nothing new.
   const logger = createLogger({
     writer: createStderrWriter(
       options.writeSync === undefined ? {} : { writeSync: options.writeSync },
     ),
     clock,
-    minLevel: 'info',
+    minLevel: 'warn',
   });
   const started = await startOAuth({
     oauth,
