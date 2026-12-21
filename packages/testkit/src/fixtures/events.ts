@@ -200,6 +200,8 @@ export function eventAnswer(event: EventDetailsFixture): HighestLevelAnswer {
 
 /** An assignment to a service, as a test gives it. */
 export interface AssignmentFixture {
+  /** The ID of the place, `id` in the answer. */
+  readonly requestId: number;
   /** The ID of the service. */
   readonly serviceId: number;
   /** Whether the person accepted. */
@@ -229,6 +231,7 @@ const assignmentsEventShape: Readonly<Record<string, Shape>> = drop(
 const keptAssignmentShape: Readonly<Record<string, Shape>> = {
   ...drop(
     assignmentShape,
+    'id',
     'personId',
     'person',
     'serviceId',
@@ -243,7 +246,7 @@ const keptAssignmentShape: Readonly<Record<string, Shape>> = {
 
 /**
  * Builds an answer of `GET /api/events/{eventId}` for the assignments: each
- * assignment with every field, the service, both states, the ID of the
+ * assignment with every field, its ID, the service, both states, the ID of the
  * person and its names in `person.domainAttributes` from the assignments
  * given, every other field a canary, also the person who requested it and
  * every field of the event.
@@ -252,8 +255,8 @@ const keptAssignmentShape: Readonly<Record<string, Shape>> = {
  * @returns The body and the canaries planted in it.
  * @example
  * ```ts
- * const answer = eventAssignmentsAnswer([{ serviceId: 11, isAccepted: true, agreed: true,
- *   personId: 1, firstName: 'Person', lastName: 'A' }]);
+ * const answer = eventAssignmentsAnswer([{ requestId: 51, serviceId: 11, isAccepted: true,
+ *   agreed: true, personId: 1, firstName: 'Person', lastName: 'A' }]);
  * ```
  */
 export function eventAssignmentsAnswer(
@@ -266,6 +269,7 @@ export function eventAssignmentsAnswer(
   >;
   const eventServices = assignments.map((assignment) =>
     over(plant(keptAssignmentShape, 'assignment', made), {
+      id: assignment.requestId,
       serviceId: assignment.serviceId,
       isAccepted: assignment.isAccepted,
       agreed: assignment.agreed,

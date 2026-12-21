@@ -655,6 +655,7 @@ const cases: Readonly<Record<string, Case>> = {
         '/api/events/2',
         eventAssignmentsAnswer([
           {
+            requestId: 51,
             serviceId: 11,
             isAccepted: true,
             agreed: true,

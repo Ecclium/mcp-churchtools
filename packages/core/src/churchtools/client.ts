@@ -1515,6 +1515,7 @@ export function createChurchToolsClient(
         typeof attributes?.lastName === 'string';
       return Object.freeze({
         __proto__: null,
+        requestId: entry.id,
         serviceId: entry.serviceId,
         serviceName: service?.name ?? null,
         isAccepted: entry.isAccepted === true,

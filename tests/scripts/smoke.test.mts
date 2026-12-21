@@ -1337,6 +1337,7 @@ describe.skipIf(process.getuid?.() === 0)(
             description: null,
             eventServices: [
               {
+                id: 51,
                 serviceId: 11,
                 isAccepted: true,
                 agreed: true,
@@ -1355,6 +1356,7 @@ describe.skipIf(process.getuid?.() === 0)(
                 },
               },
               {
+                id: 52,
                 serviceId: 14,
                 isAccepted: false,
                 agreed: false,

@@ -1379,9 +1379,11 @@ export async function runEra(
                 'assigned',
                 'isAccepted',
                 'person',
+                'requestId',
                 'serviceId',
                 'serviceName',
               ]) &&
+              isId(entry['requestId']) &&
               isId(entry['serviceId']) &&
               typeof entry['isAccepted'] === 'boolean' &&
               typeof entry['agreed'] === 'boolean' &&
