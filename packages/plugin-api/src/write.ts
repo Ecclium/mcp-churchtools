@@ -152,15 +152,20 @@ export interface GroupMemberRemoveIntent {
 }
 
 /**
- * Asks a person to take a service of an event. As
+ * Asks a person to fill one place of a service of an event. It only ever
+ * asks and never accepts for the person (ADR 0071). As
  * {@link GroupMemberAddIntent}.
  */
 export interface ServiceRequestIntent {
   readonly kind: 'serviceRequest';
   /** The event. */
   readonly eventId: number;
-  /** The service of the event. */
-  readonly serviceId: number;
+  /**
+   * The place of the event, by the `requestId` that a read of the
+   * assignments gives, not the ID of the service. ChurchTools replaces it
+   * with every request.
+   */
+  readonly requestId: number;
   /** The person asked. */
   readonly personId: number;
 }
@@ -331,8 +336,9 @@ export interface NonceStore {
 /**
  * What a write changes, as the policy, the audit and the result of a write
  * name it: a category or a page of the wiki, a calendar, an appointment, a
- * resource, a booking, a group, a service of an event, or an operation of
- * the escape hatch.
+ * resource, a booking, a group, a service of an event, one place of such
+ * a service, or an operation of the escape hatch. A request of a person
+ * targets the place; an entry of the policy names the service (ADR 0071).
  */
 export type WriteTargetKind =
   | 'wiki_category'
@@ -343,6 +349,7 @@ export type WriteTargetKind =
   | 'booking'
   | 'group'
   | 'service'
+  | 'service_place'
   | 'operation';
 
 /** Every {@link WriteTargetKind}, frozen, for checks at run time. */
@@ -355,6 +362,7 @@ export const writeTargetKinds: readonly WriteTargetKind[] = Object.freeze([
   'booking',
   'group',
   'service',
+  'service_place',
   'operation',
 ]);
 

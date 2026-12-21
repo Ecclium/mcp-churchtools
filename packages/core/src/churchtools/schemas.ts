@@ -321,9 +321,9 @@ export const eventSchema = z.object({
 
 /**
  * The answer of `GET /api/events/{eventId}` for the assignments: only
- * `eventServices`, each with the service, both states, the ID of the person
- * and the names of the assigned person (ADR 0064, F37). The person who
- * requested it, its ID, the comment and every field of the event are not
+ * `eventServices`, each with the ID of the place, the service, both states,
+ * the ID of the person and the names of the assigned person (ADR 0064,
+ * F37). The person who requested it, its ID, the comment and every field of the event are not
  * read. An assignment may name no person: the ID and the names may then be
  * missing or `null`, and the core passes on no person. `name`, a name
  * without a person, is read only to tell a filled place from an open one
@@ -335,6 +335,7 @@ export const eventAssignmentsSchema = z.object({
     eventServices: z
       .array(
         z.object({
+          id,
           serviceId: id,
           isAccepted: z.boolean().nullable().optional(),
           agreed: z.boolean().nullable().optional(),

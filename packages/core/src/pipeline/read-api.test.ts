@@ -111,6 +111,7 @@ const services: ServiceList = { services: [], serviceGroups: [] };
 const assignments: AssignmentList = {
   assignments: [
     {
+      requestId: 51,
       serviceId: 11,
       serviceName: 'Dienst A',
       isAccepted: true,

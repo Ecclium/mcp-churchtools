@@ -96,6 +96,7 @@ describe('matchPolicy', () => {
     for (const [kind, key] of [
       ['group', '9'],
       ['service', '5/7'],
+      ['service_place', '5/51'],
     ] as const) {
       expect(matchPolicy(defaultPolicy, request(kind, key))).toEqual({
         kind: 'queue',
@@ -263,6 +264,9 @@ describe('matchPolicy', () => {
       ['group', '4', 'ct_groups_add_member'],
       ['service', '5/8', 'ct_services_request'],
       ['service', '6/7', 'ct_services_request'],
+      // The ID of a place is no ID of a service, also when the numbers are
+      // the same (ADR 0071).
+      ['service_place', '5/7', 'ct_services_request'],
       ['wiki_category', '3', 'ct_appointments_create'],
       ['resource', '4', 'ct_groups_add_member'],
     ] as const) {

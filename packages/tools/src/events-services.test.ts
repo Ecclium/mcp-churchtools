@@ -214,6 +214,7 @@ const assignment = (
   serviceId: number,
   extra: Partial<AssignmentFixture> = {},
 ): AssignmentFixture => ({
+  requestId: 51,
   serviceId,
   isAccepted: true,
   agreed: true,
@@ -405,11 +406,16 @@ describe('the three layers together', () => {
     assertNoCanary([outcome, lines, drafts], canaries, 'result, log, audit');
   });
 
-  it('let no field of the assignments but service, states and the person reach result, log or audit', async () => {
+  it('let no field of the assignments but place, service, states and the person reach result, log or audit', async () => {
     const { double, lines, drafts, call } = setup();
     const canaries = replyAssignments(double, [
       assignment(11),
-      assignment(11, { isAccepted: false, personId: 3, lastName: 'C' }),
+      assignment(11, {
+        requestId: 52,
+        isAccepted: false,
+        personId: 3,
+        lastName: 'C',
+      }),
     ]);
     const outcome = await call('ct_services_get_assignments', { eventId: 2 });
     expect(outcome.ok && outcome.data).toEqual({
@@ -417,6 +423,7 @@ describe('the three layers together', () => {
       page: 1,
       assignments: [
         {
+          requestId: 51,
           serviceId: 11,
           serviceName: enveloped('Dienst 11'),
           isAccepted: true,
@@ -425,6 +432,7 @@ describe('the three layers together', () => {
           person: { personId: 1, firstName: 'Person', lastName: 'A' },
         },
         {
+          requestId: 52,
           serviceId: 11,
           serviceName: enveloped('Dienst 11'),
           isAccepted: false,
@@ -884,13 +892,14 @@ describe('the layer of the tools', () => {
     assertNoCanary(result, leak.all, 'result of the tool');
   });
 
-  it('copies only service, states and the three fields of the person', async () => {
+  it('copies only place, service, states and the three fields of the person', async () => {
     const read = {
       eventAssignments: () =>
         Promise.resolve({
           more: false,
           assignments: [
             {
+              requestId: 51,
               serviceId: 11,
               serviceName: 'Dienst 11',
               isAccepted: true,
@@ -913,6 +922,7 @@ describe('the layer of the tools', () => {
     });
     expect(result.assignments).toEqual([
       {
+        requestId: 51,
         serviceId: 11,
         serviceName: 'Dienst 11',
         isAccepted: true,
@@ -966,6 +976,7 @@ describe('the layer of the pipeline', () => {
         page: 1,
         assignments: [
           {
+            requestId: 51,
             serviceId: 11,
             serviceName: 'Dienst 11',
             isAccepted: true,
@@ -989,6 +1000,7 @@ describe('the layer of the pipeline', () => {
         page: 1,
         assignments: [
           {
+            requestId: 51,
             serviceId: 11,
             serviceName: enveloped('Dienst 11'),
             isAccepted: true,

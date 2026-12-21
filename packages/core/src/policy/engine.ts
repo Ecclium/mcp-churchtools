@@ -153,8 +153,18 @@ const notInteractive = Object.freeze({
 // GUID of a page as it stands.
 const idsOf = (key: string): readonly string[] => key.split('/');
 
+// The targets of writes that concern persons.
+const personal: readonly WriteTargetKind[] = Object.freeze([
+  'group',
+  'service',
+  'service_place',
+]);
+
 // Whether an entry covers a target of a write: the same object, or for a
-// page its category, for an appointment its calendar.
+// page its category, for an appointment its calendar. No entry covers a
+// place of a service: its ID is not the one of the service an entry names,
+// so such a write waits in the queue until the core reads the service of
+// the place (ADR 0071).
 const covers = (
   entry: InteractiveTarget,
   target: PolicyRequest['target'],
@@ -263,9 +273,7 @@ export function matchPolicy(
   if (targets.length === 0) {
     // Writes to groups and services concern persons and need an entry
     // (ADR 0071).
-    return request.target.kind === 'group' || request.target.kind === 'service'
-      ? queue('queue_only')
-      : allow;
+    return personal.includes(request.target.kind) ? queue('queue_only') : allow;
   }
   return matchEntries(targets, request) ?? queue('no_entry');
 }

@@ -687,6 +687,12 @@ export interface AssignedPerson {
 
 /** An assignment of a person to a service of an event. */
 export interface Assignment {
+  /**
+   * The numeric ID of this place of the event, which a request of a person
+   * names (ADR 0071). ChurchTools gives the place a new ID with every
+   * request, so an ID read earlier may be gone.
+   */
+  readonly requestId: number;
   /** The numeric ID of the service. */
   readonly serviceId: number;
   /**

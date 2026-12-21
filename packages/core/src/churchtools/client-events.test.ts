@@ -593,6 +593,7 @@ describe('the assignments of an event', () => {
     serviceId: number,
     extra: Partial<AssignmentFixture> = {},
   ): AssignmentFixture => ({
+    requestId: 51,
     serviceId,
     isAccepted: true,
     agreed: true,
@@ -628,6 +629,7 @@ describe('the assignments of an event', () => {
       [
         assignment(11),
         assignment(11, {
+          requestId: 52,
           isAccepted: false,
           agreed: false,
           personId: 3,
@@ -642,6 +644,7 @@ describe('the assignments of an event', () => {
     const result = page.assignments;
     expect(result).toEqual([
       {
+        requestId: 51,
         serviceId: 11,
         serviceName: 'Dienst 11',
         isAccepted: true,
@@ -650,6 +653,7 @@ describe('the assignments of an event', () => {
         person: { personId: 1, firstName: 'Person', lastName: 'A' },
       },
       {
+        requestId: 52,
         serviceId: 11,
         serviceName: 'Dienst 11',
         isAccepted: false,
@@ -713,6 +717,7 @@ describe('the assignments of an event', () => {
       .reply(200, servicesAnswer([service(11)]).body, json);
     const [result] = (await client.eventAssignments(ctx(), 2, 1)).assignments;
     expect(result).toEqual({
+      requestId: 51,
       serviceId: 11,
       serviceName: 'Dienst 11',
       isAccepted: true,
@@ -779,6 +784,7 @@ describe('the assignments of an event', () => {
       );
       const [, open] = (await client.eventAssignments(ctx(), 2, 1)).assignments;
       expect(open).toEqual({
+        requestId: 51,
         serviceId: 11,
         serviceName: 'Dienst 11',
         isAccepted: false,
@@ -802,6 +808,8 @@ describe('the assignments of an event', () => {
     ['isAccepted as text', { isAccepted: 'ja' }],
     ['no agreed', { agreed: undefined }],
     ['a service ID 0', { serviceId: 0 }],
+    ['no ID of the place', { requestId: undefined }],
+    ['an ID of the place 0', { requestId: 0 }],
     ['a first name of 256 characters', { firstName: 'x'.repeat(256) }],
     ['a filled place with isAccepted null', { isAccepted: null }],
     [

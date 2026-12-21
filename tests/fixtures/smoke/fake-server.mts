@@ -702,6 +702,7 @@ const callTool = (name: string, args: Record<string, unknown>): unknown => {
       page: 1,
       assignments: [
         {
+          requestId: 51,
           serviceId: 11,
           serviceName: wrap(`${canary}Dienst`),
           isAccepted: true,
@@ -717,6 +718,7 @@ const callTool = (name: string, args: Record<string, unknown>): unknown => {
           },
         },
         {
+          requestId: 52,
           serviceId: 14,
           serviceName: wrap(`${canary}Dienst`),
           isAccepted: false,
