@@ -388,7 +388,7 @@ export function auditFileText(code: AuditFileCode): MessageText {
  * JSON, and only `ecclium audit verify` needs them (ADR 0028).
  */
 export const auditAnchorText =
-  'Anker der Audit-Datei, für «ecclium audit verify --log»:';
+  'Anker der Audit-Datei, für ‹ecclium audit verify --log›:';
 
 /**
  * The message for a folder `quota` that cannot be used. It names no path.

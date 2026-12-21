@@ -334,6 +334,10 @@ const setup = (options: SetupOptions = {}) => {
 };
 
 // The findings, without their indent.
+// The events of the log lines, in order.
+const eventsOf = (logs: readonly string[]): readonly unknown[] =>
+  logs.map((line) => (JSON.parse(line) as Record<string, unknown>)['event']);
+
 const findings = (lines: readonly string[]): readonly string[] =>
   lines
     .map((line) => line.trimStart())
@@ -431,12 +435,9 @@ describe('ecclium doctor for a server', () => {
     const { doctor } = setup();
     const { code, stderr, logs } = await doctor();
     expect(code).toBe(exitCodes.ok);
-    const events = logs.map(
-      (line) => (JSON.parse(line) as Record<string, unknown>)['event'],
-    );
     // The reading of ct_whoami leaves its copies in the audit file only;
     // the closing lines of the file follow the line that names them.
-    expect(events).toEqual(['audit_file_closed', 'audit_chain_anchor']);
+    expect(eventsOf(logs)).toEqual(['audit_file_closed', 'audit_chain_anchor']);
     expect(stderr).toEqual([auditAnchorText]);
   });
 
@@ -838,6 +839,8 @@ describe('ecclium doctor for a server', () => {
     expect(stdout).toContain(
       'Anmeldedienst: Metadaten und Schlüssel sind lesbar. Der Anmeldedienst aus ‹ECCLIUM_OAUTH_ISSUER› nennt einen Schlüssel, mit dem der Server ein JWT prüfen kann.',
     );
+    // A sign-in service that answers adds no line to the log.
+    expect(eventsOf(logs)).toEqual(['audit_file_closed', 'audit_chain_anchor']);
     expect([...stdout, ...logs].join('\n')).not.toMatch(
       /example\.net|gemeinde/u,
     );

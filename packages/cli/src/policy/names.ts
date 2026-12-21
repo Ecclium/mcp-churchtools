@@ -200,6 +200,9 @@ const isUrgent = (line: string): boolean => {
  * @param options.output - Where the texts of a problem go.
  * @param options.writeSync - Replaces `writeSync` of the stderr writer,
  *   for tests.
+ * @param options.holdClosing - Takes what shows the closing lines of the
+ *   audit file, for a command that asks more after the reading and shows
+ *   them at its end; without it they come when the reading ends.
  * @param read - What the reading does with the file and the writer.
  * @returns What it gave, or 78 after a text on stderr when the audit file
  *   or the folder of the counters cannot be used.
@@ -214,6 +217,7 @@ export const withReading = async <T>(
   options: {
     readonly output: Output;
     readonly writeSync?: WriteSyncFn | undefined;
+    readonly holdClosing?: ((show: () => void) => void) | undefined;
   },
   read: (reading: Reading) => Promise<ReadingResult<T>>,
 ): Promise<ReadingResult<T>> => {
@@ -295,6 +299,7 @@ export const withReading = async <T>(
   } finally {
     closing();
     auditFile.close();
-    showClosing();
+    if (options.holdClosing === undefined) showClosing();
+    else options.holdClosing(showClosing);
   }
 };

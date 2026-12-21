@@ -469,9 +469,15 @@ describe('ecclium doctor', () => {
   it('passes a runner whose path, providers, routines and accounts are as they should be', async () => {
     const { doctor, probesOf, requests, auditLines } = setup();
     const { probes, calls } = probesOf();
-    const { code, stdout, stderr } = await doctor({ probes });
+    const { code, stdout, stderr, logs } = await doctor({ probes });
     expect(stderr).toEqual([auditAnchorText]);
     expect(code).toBe(exitCodes.ok);
+    // The copies of the audit lines stay in the audit file (ADR 0080).
+    expect(
+      logs.map(
+        (line) => (JSON.parse(line) as Record<string, unknown>)['event'],
+      ),
+    ).toEqual(['audit_file_closed', 'audit_chain_anchor']);
     // Each target with TLS, the name outside the list without, and the
     // direct path to ChurchTools, never a token or a path.
     expect(calls).toEqual([
