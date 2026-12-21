@@ -1,5 +1,6 @@
 /**
- * The verdicts of the scan of the images with Grype (ADR 0038), pure
+ * The verdicts of the scan of the images and of the SBOMs of the tarballs
+ * with Grype (ADR 0038, ADR 0040), pure
  * functions that `scripts/image/scan.mts` applies to the reports of Grype
  * and to `deploy/images/scan-exceptions.json`. Tested in
  * tests/scripts/image-scan.test.mts, each with a case that must fail.
@@ -529,25 +530,36 @@ export function judgeFindings(
 const unique = (lines: readonly string[]): string[] => [...new Set(lines)];
 
 /**
- * The lines the scan prints for one image, in German.
+ * What the scan of an image saw, in German.
  *
- * @param image - The name of the image.
  * @param report - Its report.
- * @param inventory - What the scan saw.
+ * @param inventory - What the SBOM of the scan lists.
+ * @returns The packages, for the summary of {@link reportLines}.
+ */
+export function seenInImage(report: ScanReport, inventory: Inventory): string {
+  return `${String(inventory.deb)} Pakete aus ${report.distro || 'unbekannt'}, Node.js ${inventory.node || 'nicht gefunden'}, ${String(inventory.npm.length)} Pakete aus npm`;
+}
+
+/**
+ * The lines the scan prints for one image or one SBOM, in German.
+ *
+ * @param name - The name of the image or the SBOM.
+ * @param report - Its report.
+ * @param seen - What the scan saw.
  * @param verdict - The verdict on its findings.
  * @returns The lines, the first a summary.
  */
 export function reportLines(
-  image: string,
+  name: string,
   report: ScanReport,
-  inventory: Inventory,
+  seen: string,
   verdict: Verdict,
 ): string[] {
   const severe = report.findings.filter((finding) =>
     blockingSeverities.includes(finding.severity),
   ).length;
   const lines = [
-    `${image}: ${String(inventory.deb)} Pakete aus ${report.distro || 'unbekannt'}, Node.js ${inventory.node || 'nicht gefunden'}, ${String(inventory.npm.length)} Pakete aus npm. ${String(report.findings.length)} Befunde, davon ${String(severe)} hoch oder kritisch.`,
+    `${name}: ${seen}. ${String(report.findings.length)} Befunde, davon ${String(severe)} hoch oder kritisch.`,
   ];
   lines.push(
     ...unique(
@@ -628,10 +640,13 @@ export function grypeEnvironment(
   );
 }
 
-/** Where the scan of one image reads and writes. */
+/** Where one scan reads and writes. */
 export interface GrypePaths {
-  /** The image, saved by `docker image save`. */
-  readonly archive: string;
+  /**
+   * What Grype scans: an image saved by `docker image save` as
+   * `docker-archive:<path>`, or an SBOM as `sbom:<path>`.
+   */
+  readonly source: string;
   /** `deploy/images/grype.yaml`. */
   readonly config: string;
   /** The report in JSON. */
@@ -641,7 +656,7 @@ export interface GrypePaths {
 }
 
 /**
- * The arguments for Grype to scan one saved image with the configuration
+ * The arguments for Grype to scan one source with the configuration
  * of the repository alone. With `--config`, Grype reads no other file of
  * configuration, neither in the working folder nor in the home folder.
  *
@@ -650,7 +665,7 @@ export interface GrypePaths {
  */
 export function grypeArguments(paths: GrypePaths): string[] {
   return [
-    `docker-archive:${paths.archive}`,
+    paths.source,
     '--config',
     paths.config,
     '--quiet',
@@ -715,10 +730,57 @@ export function imageProblems(
         ? ['Grype sieht keine Pakete.']
         : []
       : inventoryProblems(report.distro, inventory, expected);
-  if (report.ignored > 0) {
-    problems.push(
-      `Grype hat ${String(report.ignored)} Befunde selbst ausgeblendet. Ausnahmen stehen nur in deploy/images/scan-exceptions.json.`,
-    );
-  }
-  return problems;
+  return [...problems, ...ignoredProblems(report)];
+}
+
+const ignoredProblems = (report: ScanReport): string[] =>
+  report.ignored > 0
+    ? [
+        `Grype hat ${String(report.ignored)} Befunde selbst ausgeblendet. Ausnahmen stehen nur in deploy/images/scan-exceptions.json.`,
+      ]
+    : [];
+
+/**
+ * The package URLs of an SBOM in CycloneDX, nested components included.
+ *
+ * @param sbom - The SBOM, parsed.
+ * @returns The decoded URLs, each once and sorted.
+ */
+export function purlsOf(sbom: unknown): string[] {
+  const walk = (components: unknown): string[] =>
+    Array.isArray(components)
+      ? (components as readonly unknown[]).flatMap((component) => {
+          const fields = record(component);
+          const purl = text(fields?.['purl']);
+          return [
+            ...(purl === undefined ? [] : [decodeURIComponent(purl)]),
+            ...walk(fields?.['components']),
+          ];
+        })
+      : [];
+  return unique(walk(record(sbom)?.['components'])).sort();
+}
+
+/**
+ * Why the scan of the SBOM of a tarball does not count, apart from its
+ * findings: Grype must have read every component, also the bundled code
+ * nested under the dependency that carries it.
+ *
+ * @param report - Its report.
+ * @param listed - The package URLs of the SBOM of the tarball.
+ * @param seen - The package URLs of the SBOM Grype wrote.
+ * @returns One sentence per problem; empty if the scan counts.
+ */
+export function sbomProblems(
+  report: ScanReport,
+  listed: readonly string[],
+  seen: readonly string[],
+): string[] {
+  const missing = listed.filter((purl) => !seen.includes(purl));
+  return [
+    ...(missing.length > 0
+      ? [`Grype sieht ${missing.join(', ')} aus der SBOM nicht.`]
+      : []),
+    ...ignoredProblems(report),
+  ];
 }

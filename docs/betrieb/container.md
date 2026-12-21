@@ -39,7 +39,7 @@ pnpm run image:build
 
 ## Scan auf Schwachstellen
 
-`pnpm run image:scan` scannt beide Images mit Grype auf bekannte Schwachstellen ([ADR 0038](../adr/0038-container-images.md)). In CI läuft der Scan nach dem Smoke-Test, auf amd64 und auf arm64.
+`pnpm run image:scan` scannt beide Images und die SBOMs der beiden Tarballs mit Grype auf bekannte Schwachstellen ([ADR 0038](../adr/0038-container-images.md), [ADR 0040](../adr/0040-release.md)). In CI läuft der Scan nach dem Smoke-Test, auf amd64 und auf arm64.
 
 ```sh
 mise install
@@ -48,30 +48,31 @@ pnpm run image:scan
 
 - Grype kommt über mise in der Version, die `mise.toml` festlegt. Eine andere Version lehnt der Scan ab.
 - Der Scan speichert jedes Image mit `docker image save` als Archiv und gibt Grype das Archiv. So braucht Grype keinen Zugang zu Docker selbst.
+- Die SBOMs liegen nach `pnpm run product:pack` neben den Tarballs in `dist/pack/`. Sie nennen, was im Bündel des Produkts steckt, auch den Code, den Abhängigkeiten selbst bündeln.
 - Grype nimmt nur `deploy/images/grype.yaml`, keine Variable `GRYPE_` aus Ihrer Umgebung. Seine Datenbank lädt er aus dem Netz und fragt bei jedem Lauf nach einer neueren. Ist sie älter als fünf Tage, scheitert der Scan.
-- `pnpm run image:scan -- --image <Image>` scannt ein anderes Image nach denselben Regeln für Befunde und Ausnahmen, etwa ein neues Basis-Image vor dem Wechsel. Was Grype in den eigenen Images sehen muss, und der Hinweis auf eine Ausnahme ohne Befund gelten dann nicht.
+- `pnpm run image:scan -- --image <Image>` scannt ein anderes Image nach denselben Regeln für Befunde und Ausnahmen, etwa ein neues Basis-Image vor dem Wechsel. Was Grype in den eigenen Images sehen muss, und der Hinweis auf eine Ausnahme ohne Befund gelten dann nicht. Die SBOMs scannt dieser Aufruf nicht.
 
-Blockierend ist ein hoher oder kritischer Befund, für den Grype einen Fix kennt oder keinen Zustand nennt, solange keine gültige Ausnahme ihn deckt. Hohe und kritische Befunde ohne Fix nennt der Scan unter «Ohne Fix, nicht blockierend», weniger schwere zählt er nur. Er prüft zudem, dass keine Regel von Grype einen Befund ausgeblendet hat, und für die eigenen Images, dass Grype Debian 13, Node.js in der Version der Laufzeit und die Pakete von Ecclium gesehen hat. Ein Scan, der nichts sah, besteht so nie.
+Blockierend ist ein hoher oder kritischer Befund, für den Grype einen Fix kennt oder keinen Zustand nennt, solange keine gültige Ausnahme ihn deckt. Hohe und kritische Befunde ohne Fix nennt der Scan unter «Ohne Fix, nicht blockierend», weniger schwere zählt er nur. Er prüft zudem, dass keine Regel von Grype einen Befund ausgeblendet hat, und für die eigenen Images, dass Grype Debian 13, Node.js in der Version der Laufzeit und die Pakete von Ecclium gesehen hat, in den SBOMs jeden Bestandteil. Ein Scan, der nichts sah, besteht so nie.
 
-| Code | Bedeutung                                                                                                                                                                       |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Jedes Image besteht.                                                                                                                                                            |
-| 1    | Ein Image hat einen blockierenden Befund, auch wegen einer abgelaufenen Ausnahme, oder Grype sah nicht, was er sehen muss, oder Aufruf oder Dockerfile passen nicht.            |
-| 69   | Der Scan konnte nicht laufen: Grype fehlt oder hat eine andere Version, Docker oder die Datenbank ist nicht zu haben, oder Grype schreibt einen Wert, den der Scan nicht kennt. |
-| 78   | Die Datei der Ausnahmen ist ungültig.                                                                                                                                           |
+| Code | Bedeutung                                                                                                                                                                                                 |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Jedes Image und jede SBOM besteht.                                                                                                                                                                        |
+| 1    | Ein Image oder eine SBOM hat einen blockierenden Befund, auch wegen einer abgelaufenen Ausnahme, oder Grype sah nicht, was er sehen muss, oder eine SBOM fehlt, oder Aufruf oder Dockerfile passen nicht. |
+| 69   | Der Scan konnte nicht laufen: Grype fehlt oder hat eine andere Version, Docker oder die Datenbank ist nicht zu haben, oder Grype schreibt einen Wert, den der Scan nicht kennt.                           |
+| 78   | Die Datei der Ausnahmen ist ungültig.                                                                                                                                                                     |
 
 Was der Scan nicht sieht:
 
 - Das OpenSSL, das Node.js mitbringt. Node.js lädt die libssl von Debian nicht, eine Korrektur darin kommt nur mit einer neuen Version von Node.js.
-- Die Abhängigkeiten im Bündel des Produkts. Sie stehen in `pnpm-lock.yaml` und laufen über die Prüfungen der Abhängigkeiten im Repository.
+- Gebündelten Code ohne bekannte Version, heute den Parser Milo in undici.
 
 ### Wenn der Scan scheitert
 
 Ein neuer Befund in der Datenbank von Grype lässt die Jobs der Images in jedem Pull Request scheitern, auch in einem, der die Images nicht berührt. Beheben Sie ihn in einem eigenen Pull Request:
 
-1. Gibt es ein Basis-Image mit dem Fix, nehmen Sie seinen Digest. Meist hat Renovate ihn schon vorgeschlagen.
+1. Gibt es ein Basis-Image mit dem Fix, nehmen Sie seinen Digest. Meist hat Renovate ihn schon vorgeschlagen. Steht der Befund in einer SBOM, braucht es stattdessen eine neue Version der Abhängigkeit, bei gebündeltem Code die des Pakets, das ihn bündelt.
 2. Gibt es noch keines, tragen Sie eine Ausnahme in `deploy/images/scan-exceptions.json` ein, wie unten beschrieben.
-3. Kommt der Fix mit einem neuen Digest, entfernen Sie die Ausnahme. Deckt eine Ausnahme in keinem der eigenen Images einen Befund mehr, nennt der Scan sie mit «Hinweis», ohne zu scheitern.
+3. Kommt der Fix mit einem neuen Digest, entfernen Sie die Ausnahme. Deckt eine Ausnahme in keinem der eigenen Images und keiner SBOM einen Befund mehr, nennt der Scan sie mit «Hinweis», ohne zu scheitern.
 
 Meldet der Scan, Grype habe Befunde selbst ausgeblendet, hat eine Regel in Grype selbst oder in `deploy/images/grype.yaml` gegriffen. Ausnahmen gehören nur in die Datei der Ausnahmen. Was die Matcher von Grype verwerfen, etwa weil Debian ein Paket als nicht betroffen führt, ist kein Befund und erscheint nicht.
 
