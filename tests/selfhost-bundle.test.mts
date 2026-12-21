@@ -1031,7 +1031,7 @@ describe('the configurations the bundle gives', () => {
       execArgv: [],
     });
     expect(result.report.problems).toEqual([]);
-    expect(result.report.warnings).toEqual(['writes_enabled']);
+    expect(result.report.warnings).toEqual(['runner_writes_enabled']);
     expect(result.ok).toBe(true);
   });
 });

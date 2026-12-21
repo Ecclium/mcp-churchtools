@@ -110,6 +110,9 @@ const stateDir = quote('ECCLIUM_STATE_DIR');
 const keysDir = quote('ECCLIUM_KEYS_DIR');
 const killSwitchDir = quote('ECCLIUM_KILL_SWITCH_DIR');
 const readOnly = quote('ECCLIUM_READ_ONLY');
+// How writing stops without a restart, for server and runner alike
+// (ADR 0029).
+const writesOff = `Eine leere Datei ‹writes-off› im Ordner der Kill-Switches, ‹stop› im Zustandsordner oder dem Ordner aus ${killSwitchDir}, hält jedes Schreiben ohne Neustart an.`;
 const snapshotsVariable = quote('ECCLIUM_SNAPSHOTS');
 const confirmationVariable = quote('ECCLIUM_WRITE_CONFIRMATION');
 const keyFile = quote('ECCLIUM_PSEUDONYM_KEY_FILE');
@@ -1952,8 +1955,16 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
   // action names the kill switch, which stops writing without a restart.
   writes_enabled: message(
     `${readOnly} steht auf ‹false›, Ecclium darf in ChurchTools schreiben.`,
-    `Mit den Toolsets ${quote('wiki')} und ${quote('calendars')} bietet der Server Tools an, die Seiten im Wiki anlegen und ändern, Termine anlegen und ändern und Buchungen anfragen, und ‹ecclium undo› und ‹ecclium queue approve› schreiben ebenfalls. Ein Tool schreibt erst nach einer Bestätigung, und jeder Schreibvorgang steht in der Audit-Datei.`,
-    `Eine leere Datei ‹writes-off› im Ordner der Kill-Switches, ‹stop› im Zustandsordner oder dem Ordner aus ${killSwitchDir}, hält jedes Schreiben ohne Neustart an. Soll Ecclium nur lesen, setzen Sie ${readOnly} auf ‹true› oder entfernen Sie die Variable.`,
+    `Ist das Toolset ${quote('wiki')} eingeschaltet, bietet der Server Tools an, die Seiten im Wiki anlegen und ändern, mit ${quote('calendars')} Tools, die Termine anlegen und ändern und Buchungen anfragen. ‹ecclium undo› und ‹ecclium queue approve› schreiben in jedem Fall. Ein Tool schreibt erst nach einer Bestätigung, und jeder Schreibvorgang steht in der Audit-Datei.`,
+    `${writesOff} Soll Ecclium nur lesen, setzen Sie ${readOnly} auf ‹true› oder entfernen Sie die Variable.`,
+  ),
+  // The same switch on the runner: it has no tools, its routines write
+  // without a question to a person, within their entries of the policy
+  // (ADR 0029, ADR 0033).
+  runner_writes_enabled: message(
+    `${readOnly} steht auf ‹false›, der Runner darf in ChurchTools schreiben.`,
+    'Eine Routine, die ins Wiki schreibt, schreibt ohne Rückfrage an einen Menschen, soweit ihr Eintrag in der Richtlinie es erlaubt. Jeder Schreibvorgang steht in der Audit-Datei.',
+    `${writesOff} Soll der Runner nicht ins Wiki schreiben, setzen Sie ${readOnly} auf ‹true› oder entfernen Sie die Variable. Liegt dann eine Routine, die ins Wiki schreibt, im Ordner der Routinen, startet der Runner nicht.`,
   ),
   // On every start that writes, because without snapshots no write can be
   // taken back and the echo confirms none (ADR 0029, ADR 0031).
