@@ -29,6 +29,9 @@ export const imageDateFile = '/app/ecclium-image-date';
 /** The most days an image may be old before it is a finding. */
 export const maxImageAgeDays = 90;
 
+/** From this many days on doctor gives a hint, which never counts (ADR 0082). */
+export const imageAgeHintDays = 30;
+
 /** The file functions of the check, replaced in tests. */
 export interface ImageFileSystem extends ImageMarkerFileSystem {
   readonly readFileSync: (path: string, encoding: 'utf8') => string;

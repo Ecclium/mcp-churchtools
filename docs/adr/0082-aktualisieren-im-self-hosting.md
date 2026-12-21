@@ -1,6 +1,6 @@
 # ADR 0082: Aktualisieren einer Installation im Self-Hosting, ergänzt ADR 0040, ADR 0078 und ADR 0080
 
-- Status: Vorgeschlagen
+- Status: Angenommen am 22.12.2026
 - Datum: 19.12.2026
 - Fällt vor: Phase 8
 
@@ -61,4 +61,5 @@ Gewählt ist die vierte Option, `deploy/selfhost/update.sh`.
 
 ## Umsetzung
 
-Noch nicht umgesetzt. Die Schritte folgen in Phase 8 nach dem Entscheid über dieses ADR.
+- **Hinweis in `ecclium doctor`, seit dem 22.12.2026:** `packages/cli/src/doctor/image.ts` und `texts.ts` geben ab 30 Tagen einen Hinweis, der nicht für den Exit-Code zählt. Solange es `update.sh` nicht gibt, nennt er das Skript nicht, sondern rät, nach einer neueren Fassung zu sehen. Den Aufruf von `update.sh --check` bekommt der Text mit dem Skript.
+- **Offen:** die Images aus `.env` in der Compose-Datei, `update.sh` und die Anleitung. Die Prüfung der Herkunft gegen echte Images braucht den ersten Release.
