@@ -173,7 +173,8 @@ try {
 
 for (const line of refused) say(line);
 say(
-  counted.files + counted.folders + counted.volumes === 0
+  refused.length === 0 &&
+    counted.files + counted.folders + counted.volumes === 0
     ? 'fix-perms: Alles war schon übergeben, nichts geändert.'
     : `fix-perms: ${String(counted.files)} Dateien und ${String(counted.folders)} Ordner übergeben, dazu ${String(counted.volumes)} Volumes.`,
 );
