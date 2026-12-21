@@ -50,7 +50,7 @@ const valid: readonly WriteIntent[] = [
   },
   { kind: 'groupMemberAdd', groupId: 7, personId: 1 },
   { kind: 'groupMemberRemove', groupId: 7, personId: 1 },
-  { kind: 'serviceRequest', eventId: 9, serviceId: 3, personId: 1 },
+  { kind: 'serviceRequest', eventId: 9, requestId: 51, personId: 1 },
   {
     kind: 'apiOperation',
     operationId: 'post-groups-id-members',
@@ -128,6 +128,10 @@ describe('reading an intent', () => {
     ['a text', 'wikiPageCreate'],
     ['an array', [{ kind: 'wikiPageCreate' }]],
     ['an unknown kind', { kind: 'wikiPageDelete', categoryId: 1, guid }],
+    [
+      'a service request that names the service instead of the place',
+      { kind: 'serviceRequest', eventId: 9, serviceId: 3, personId: 1 },
+    ],
     ['no kind', { categoryId: 12, title: 'Plan', text: '# Plan' }],
     [
       'an unknown field',

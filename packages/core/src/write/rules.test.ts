@@ -65,7 +65,7 @@ const intents = {
   serviceRequest: {
     kind: 'serviceRequest',
     eventId: 9,
-    serviceId: 3,
+    requestId: 51,
     personId: 1,
   },
   apiOperation: { kind: 'apiOperation', operationId: 'post-groups-id' },
@@ -106,7 +106,7 @@ const table = [
   ['bookingCreate', 'resource', '2', 'nonce', 'core', false, true],
   ['groupMemberAdd', 'group', '7', 'nonce', 'pro', false, false],
   ['groupMemberRemove', 'group', '7', 'nonce', 'pro', false, false],
-  ['serviceRequest', 'service', '9/3', 'nonce', 'pro', false, false],
+  ['serviceRequest', 'service_place', '9/51', 'nonce', 'pro', false, false],
   ['apiOperation', 'operation', 'post-groups-id', 'nonce', 'pro', true, false],
 ] as const;
 
@@ -263,6 +263,7 @@ describe('the IDs of a target for the audit', () => {
       ],
     ],
     [{ kind: 'group', key: '7' }, []],
+    [{ kind: 'service_place', key: '9/51' }, []],
   ] as const)('names %j', (target, refs) => {
     expect(objectRefsOfTarget(target)).toEqual(refs);
   });

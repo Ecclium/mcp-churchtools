@@ -473,7 +473,7 @@ describe('planning', () => {
     ],
     [
       'a service request',
-      { kind: 'serviceRequest', eventId: 9, serviceId: 3, personId: 1 },
+      { kind: 'serviceRequest', eventId: 9, requestId: 51, personId: 1 },
     ],
     ['an operation by its ID', { kind: 'apiOperation', operationId: 'x' }],
     ['an intent that fits none', { kind: 'pageDelete', guid }],
@@ -611,7 +611,7 @@ describe('planning', () => {
     ],
     [
       'a service request',
-      { kind: 'serviceRequest', eventId: 9, serviceId: 3, personId: 1 },
+      { kind: 'serviceRequest', eventId: 9, requestId: 51, personId: 1 },
       'policy_denied',
       writeSentences.notRun,
     ],
@@ -2233,7 +2233,12 @@ describe('an approval of the operator (ADR 0029)', () => {
     });
     const later = approveWith({
       ...entry,
-      intent: { kind: 'serviceRequest', eventId: 9, serviceId: 3, personId: 1 },
+      intent: {
+        kind: 'serviceRequest',
+        eventId: 9,
+        requestId: 51,
+        personId: 1,
+      },
     });
     expect(await later.result).toMatchObject({
       kind: 'refused',

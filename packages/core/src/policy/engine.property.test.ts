@@ -77,6 +77,7 @@ const kinds: readonly WriteTargetKind[] = [
   'resource',
   'group',
   'service',
+  'service_place',
 ];
 
 const request: fc.Arbitrary<PolicyRequest> = fc
@@ -93,7 +94,10 @@ const request: fc.Arbitrary<PolicyRequest> = fc
     target: {
       kind,
       key:
-        kind === 'wiki_page' || kind === 'appointment' || kind === 'service'
+        kind === 'wiki_page' ||
+        kind === 'appointment' ||
+        kind === 'service' ||
+        kind === 'service_place'
           ? `${String(first)}/${second}`
           : String(first),
     },
@@ -129,7 +133,9 @@ describe('the policy engine with generated policies', () => {
         const match = matchPolicy(generated, write);
         if (match.kind === 'allow') {
           expect(generated.interactive.targets).toEqual([]);
-          expect(['group', 'service']).not.toContain(write.target.kind);
+          expect(['group', 'service', 'service_place']).not.toContain(
+            write.target.kind,
+          );
         }
       }),
     );

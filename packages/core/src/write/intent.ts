@@ -88,7 +88,7 @@ const fieldsOf: Readonly<
   },
   groupMemberAdd: { groupId: 'id', personId: 'id' },
   groupMemberRemove: { groupId: 'id', personId: 'id' },
-  serviceRequest: { eventId: 'id', serviceId: 'id', personId: 'id' },
+  serviceRequest: { eventId: 'id', requestId: 'id', personId: 'id' },
   apiOperation: {
     operationId: 'operationId',
     path: 'optionalPath',

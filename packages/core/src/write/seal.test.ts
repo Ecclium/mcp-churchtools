@@ -165,7 +165,7 @@ describe('a sealed plan', () => {
     ],
     [
       'a service request, which the core does not run yet',
-      { kind: 'serviceRequest', eventId: 9, serviceId: 3, personId: 1 },
+      { kind: 'serviceRequest', eventId: 9, requestId: 51, personId: 1 },
     ],
   ])('is not sealed from %s', (_name, intent) => {
     expect(() => sealPlan(inputOf(intent))).toThrow(TypeError);

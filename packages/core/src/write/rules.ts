@@ -207,7 +207,7 @@ export function rulesOf(intent: WriteIntent): IntentRules {
     case 'serviceRequest':
       return Object.freeze({
         ...pro,
-        target: target('service', intent.eventId, intent.serviceId),
+        target: target('service_place', intent.eventId, intent.requestId),
         alwaysQueue: false,
       });
     case 'apiOperation':
@@ -222,8 +222,8 @@ export function rulesOf(intent: WriteIntent): IntentRules {
 /**
  * The IDs a target names for the audit (ADR 0028): a category, and a page
  * of it by its GUID; a calendar, and an appointment in it; a resource, and
- * a booking of it. Groups, services and operations come with the writes of
- * the Pro module and name none yet.
+ * a booking of it. Groups, places of services and operations come with the
+ * writes of the Pro module and name none yet.
  *
  * @param target - The target of a write.
  * @returns The kinds and IDs, in the order of the key.
