@@ -61,3 +61,16 @@ Gewählt ist die zweite Option.
 - Wie Funktionen des Pro-Moduls ohne Lizenz sichtbar werden, regelt ADR 0042 (geplant): ein Tool `ct_about` statt Platzhalter-Tools.
 - Das [Threat Model](../threat-model.md) führt T8 und T14 nach: Bestätigt wird über eine Rückfrage, die Freigabe-Warteschlange oder per Echo, per Echo nur für rücknehmbare Tools des Kerns ohne `special`, und Schreib-Tools aus Plugins planen nur Vorhaben des Kerns.
 - Eine andere Grenze braucht ein neues ADR. Nach `PROMISE.md` kann sie Tools nur aus dem Pro-Modul in den Kern holen, nie umgekehrt.
+
+## Nachtrag: Eine Dienstanfrage zielt auf den Platz (21.12.2026)
+
+Das Vorhaben «Dienstanfrage an eine Person» nannte bisher das Event, den Dienst und die Person. ChurchTools fragt aber für einen Platz an: `PUT /api/events/{eventId}/servicerequests/{requestId}` verlangt die Kennung eines Eintrags unter `eventServices`, und ein Dienst kann in einem Event mehrere Plätze haben (`docs/research/churchtools-api.md`, «Dienstanfragen ab 3.140»).
+
+- **Vorhaben:** `ServiceRequestIntent` trägt `eventId`, `requestId` und `personId`. Die `serviceId` nennt es nicht mehr, und der Kern weist ein Vorhaben mit ihr ab. `ct_services_get_assignments` gibt die `requestId` je Platz aus ([ADR 0064](0064-leserechte-und-felder-der-lese-tools.md), Umsetzung).
+- **Ziel:** Das Ziel hat die neue Art `service_place` mit dem Schlüssel `eventId/requestId`. Unter der Art `service` hätte die Richtlinie die Kennung eines Platzes mit der eines Dienstes verglichen, und ein Eintrag hätte bei zufällig gleicher Zahl einen fremden Dienst erlaubt.
+- **Richtlinie:** Ein Eintrag nennt weiter das Event und den Dienst, denn die Kennung eines Platzes wechselt mit jeder Anfrage und taugt nicht für eine Datei. `policy.v1` ändert sich nicht. Solange der Kern den Dienst eines Platzes nicht selbst liest, passt kein Eintrag auf einen Platz, und das Vorhaben ginge immer in die Freigabe-Warteschlange. Mit der Ausführung liest der Kern den Dienst des Platzes und fragt die Richtlinie damit. Er nimmt ihn nie aus der Angabe des Tools.
+- **Nur anfragen:** Der Kern sendet immer `isAccepted: false`, entschieden am 19.12.2026. Eine Zusage im Namen einer Person gibt es über Ecclium nicht, und das Vorhaben hat dafür kein Feld.
+- **Nicht rücknehmbar bleibt nicht rücknehmbar:** Zurücknehmen kann laut Dokument nur die eingeteilte Person selbst, innerhalb von zehn Minuten. Eine Absage über `DELETE` verschickt Benachrichtigungen.
+- **Zeitpunkt:** Das Vorhaben steht im Paket `@ecclium/mcp-churchtools-plugin-api`. Vor dem ersten Release ist die Änderung für niemanden ein Bruch, danach wäre sie einer.
+- **Unverändert:** Die Ausführung gegen ChurchTools entsteht erst mit den Tools des Pro-Moduls, nach der schreibenden Probe aus den Konsequenzen. Bis dahin endet das Vorhaben mit `policy_denied`.
+- **Verworfen:** `serviceId` neben `requestId` im Vorhaben. Der Kern müsste beide gegeneinander prüfen, und ein Tool könnte den Dienst falsch angeben. Verworfen auch, dass der Kern zu einem Dienst selbst einen freien Platz sucht: Bestätigt würde dann ein Dienst und nicht der Platz, den die Anfrage trifft.

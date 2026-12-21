@@ -1,6 +1,6 @@
 # REST-API von ChurchTools: Fragen und Befunde
 
-Stand: 25.10.2026, Befunde aus dem lesenden und dem schreibenden Teil des API-Spikes, aus seinem dritten Teil zu Personen, Gruppen und der globalen Suche, aus dem Lauf mit der Stufe «Alle», aus dem Lauf mit den Rechten aus ADR 0060 aus dem vierten Teil zu Events, Diensten, Kalendern, Ressourcen und Songs und aus dem Lauf mit den Rechten aus ADR 0064, ergänzt am 27.10.2026 um die Läufe des Seeds und am 28.10.2026 um den Vertragsabgleich und den Smoke-Lauf an ChurchTools 3.138, und am 01.11.2026 um den fünften Teil zum Schreiben von Terminen und Buchungen und zu einem zweiten Speichern im Web-Editor, und am 05.11.2026 um die Kategorie im Pfad einer Seite (F49) und die Form eines Links auf eine Seite (F50), und am 07.11.2026 um die Form, in der ChurchTools den Text einer Seite speichert (F51), die alten Feldnamen eines Termins (F52) und die Anfragen in der Liste der Buchungen (F53), und am 12.11.2026 um das Datum in der Seitenliste (F54), die Form eines Links auf eine Seite (F55) und eine Liste mehrerer Kalender (F56), und am 14.11.2026 um den Namen eines Events, das mit seinem Termin entsteht
+Stand: 25.10.2026, Befunde aus dem lesenden und dem schreibenden Teil des API-Spikes, aus seinem dritten Teil zu Personen, Gruppen und der globalen Suche, aus dem Lauf mit der Stufe «Alle», aus dem Lauf mit den Rechten aus ADR 0060 aus dem vierten Teil zu Events, Diensten, Kalendern, Ressourcen und Songs und aus dem Lauf mit den Rechten aus ADR 0064, ergänzt am 27.10.2026 um die Läufe des Seeds und am 28.10.2026 um den Vertragsabgleich und den Smoke-Lauf an ChurchTools 3.138, und am 01.11.2026 um den fünften Teil zum Schreiben von Terminen und Buchungen und zu einem zweiten Speichern im Web-Editor, und am 05.11.2026 um die Kategorie im Pfad einer Seite (F49) und die Form eines Links auf eine Seite (F50), und am 07.11.2026 um die Form, in der ChurchTools den Text einer Seite speichert (F51), die alten Feldnamen eines Termins (F52) und die Anfragen in der Liste der Buchungen (F53), und am 12.11.2026 um das Datum in der Seitenliste (F54), die Form eines Links auf eine Seite (F55) und eine Liste mehrerer Kalender (F56), und am 14.11.2026 um den Namen eines Events, das mit seinem Termin entsteht, und am 21.12.2026 um Dienstanfragen ab 3.140, ohne eigene Probe
 
 Dieses Dokument hält fest, was Ecclium über die REST-API von ChurchTools wissen muss, bevor die ersten Tools entstehen, und worauf sich jede Aussage stützt. Eine Aussage gilt erst als belegt, wenn eine Probe sie an einer Instanz bestätigt hat. «Laut Dokumentation» heisst: so beschrieben, im Spike noch nicht geprüft. Was weder Dokumentation noch Spike belegen, steht unter «Offen» in [`docs/STATUS.md`](../STATUS.md).
 
@@ -29,6 +29,7 @@ Dieses Dokument hält fest, was Ecclium über die REST-API von ChurchTools wisse
 - ChurchTools Academy, die Hilfeseiten des Herstellers, mit den Abschnitten zur API, darunter «Abgekündigte und Gelöschte APIs» (Stand 08.10.2026, abgerufen am 09.10.2026).
 - Das Änderungsprotokoll von ChurchTools in der Academy, zu OAuth und zu Meldungen über veraltete Schnittstellen «Web v3.116.0», zu OAuth ausserdem «Web v3.135.0», zu Login-Tokens und zum Schutz schreibender Anfragen «Web v3.135.0» und «Web v3.136.0», zu Erwähnungen «Web v3.137.0».
 - Ein Beitrag eines Mitarbeiters des Herstellers im Forum von ChurchTools zum Rate-Limit.
+- Ein Beitrag eines Mitarbeiters des Herstellers im Forum von ChurchTools zum Anfragen und Besetzen von Diensten über die API, vom 17.12.2026, abgerufen am 21.12.2026.
 
 Das Repository nennt keinen Host einer Instanz, auch nicht den einer Demo-Instanz.
 
@@ -549,6 +550,20 @@ Der Seed aus [ADR 0061](../adr/0061-seed-ohne-werkzeug.md) legte am 27.10.2026 d
 - **Dienstanfragen eines Events (Seed, Dokument):** In den Einträgen von `GET /api/events` fand der Seed keine offene Dienstanfrage, im Einzelabruf `GET /api/events/{id}` desselben Events schon, unter `eventServices`. Das Dokument deklariert `eventServices` für ein Event (F37), die Liste liefert es an 3.138 nicht mit. `PUT /api/events/{id}/servicerequests/{requestId}` mit nur `personId` antwortete mit 400. Das Dokument verlangt dort zusätzlich `isAccepted` oder das veraltete `agreed`: `true` legt eine zugesagte Einteilung an, `false` eine, die noch auf Zusage wartet. Laut Dokument ersetzt das Update die Anfrage durch einen neuen Datensatz, und `inform_person` steuert keine Benachrichtigung mehr. Eine offene Anfrage, also ein Platz, den niemand füllt, erkennt der Seed als Eintrag mit der `serviceId` des Diensts und ohne `personId` (`null` oder fehlend). Im letzten Lauf am 27.10.2026 fand er so für jede seiner vier Einteilungen eine Anfrage und füllte sie ohne Ablehnung.
 - **Zurücksetzen (Seed):** `DELETE /api/events/{id}` mit `sendMail=false` liess den Termin stehen, der Seed löschte ihn danach eigens. Lieder, Buchungen und Seiten des Wikis liessen sich mit dem Seed-Konto löschen.
 - **Name eines Events (Seed, 14.11.2026, an 3.138):** `pruefen` fand die beiden Events des Seeds in `GET /api/events` mit dem Titel ihres Termins als `name`. Ein Event, das mit seinem Termin entsteht, trägt also dessen Titel. Die Liste der Seiten seiner Kategorie, die nicht blättert, nannte in `meta.count` dabei nicht mehr Einträge, als sie brachte.
+
+### Dienstanfragen ab 3.140
+
+Keine Probe hat diese Aussagen geprüft. «Forum» steht für den Beitrag des Herstellers vom 17.12.2026, «Dokument» für das OpenAPI-Dokument der Testinstanz an 3.138. Den Endpunkt gab es schon vorher, der Seed füllte damit Plätze an 3.138 («Dienstanfragen eines Events»). Was eine schreibende Probe klären muss, steht unter «Offen» in [`docs/STATUS.md`](../STATUS.md).
+
+- **Anfragen und eintragen (Forum):** `PUT /api/events/{eventId}/servicerequests/{requestId}` mit `personId` und `isAccepted: false` fragt eine Person für einen Platz an, wie «Vorschlagen» in der Oberfläche. Mit `isAccepted: true` trägt der Aufruf die Person direkt als bestätigt ein.
+- **Kennung des Platzes (Forum):** `requestId` ist die Kennung des einzelnen freien Platzes aus `GET /api/events/{eventId}` unter `eventServices`, nicht die `serviceId`.
+- **Neue Kennung (Forum, Dokument):** Der `PUT` legt einen neuen Datensatz an und macht den bisherigen ungültig. Die Antwort nennt die neue Kennung, die alte gilt nicht mehr.
+- **Absage (Dokument):** `DELETE /api/persons/{personId}/servicerequests/{requestId}` sagt eine Anfrage ab, gibt einen neuen Datensatz ohne Person zurück und verschickt Benachrichtigungen. Ein ungültiger Datensatz endet mit 404, einer ohne Person mit 422.
+- **Abgelehnte Anfragen (Forum):** Sie verschwinden aus der aktiven Liste. `isValid: false` allein zeigt keine Absage, weil auch ersetzte Datensätze ungültig sind.
+- **Zurücknehmen (Dokument):** Das geht nur für die eingeteilte Person selbst und nur innerhalb von zehn Minuten.
+- **Mehrere Plätze (Forum):** Jeder Platz braucht einen eigenen Aufruf, einen Sammelaufruf gibt es nicht.
+- **Benachrichtigungen (Dokument, Forum):** Sie folgen dem Ablauf von ChurchTools, `inform_person` hat keine Wirkung. Eine Direktnachricht an eine Person geht über die REST-API nicht, `POST /api/events/send` verschickt eine Mail.
+- **Rechte (Forum):** Ein Login-Token trägt alle Rechte seines Kontos. Einen Umfang nur für Dienstanfragen gibt es nicht.
 
 ### Weitere Befunde
 
