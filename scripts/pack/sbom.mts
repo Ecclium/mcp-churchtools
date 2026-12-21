@@ -86,7 +86,7 @@ export function bundledInSdk(adr: string): BundledCode {
         ...(group === undefined ? {} : { group }),
         name,
         version,
-        purl: `pkg:npm/${full.replace('@', '%40')}@${version}`,
+        purl: `pkg:npm/${full.replaceAll('@', '%40')}@${version}`,
         licenses: licence(id),
       },
     ];

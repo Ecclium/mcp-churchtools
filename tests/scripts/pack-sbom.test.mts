@@ -79,7 +79,7 @@ describe('the lists of bundled code', () => {
 describe('the SBOM of a tarball', () => {
   const component = (name: string, version: string): Component => {
     const [short = '', group] = name.split('/').reverse();
-    const purl = `pkg:npm/${name.replace('@', '%40')}@${version}`;
+    const purl = `pkg:npm/${name.replaceAll('@', '%40')}@${version}`;
     return {
       type: 'library',
       ...(group === undefined ? {} : { group }),
