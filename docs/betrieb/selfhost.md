@@ -271,7 +271,7 @@ docker compose build
 docker compose --profile tls up --detach
 ```
 
-Ein neues Bauen aus demselben Kontext macht die Images nicht jünger, weil ihre Basis-Images per Digest fest sind. Ist der Kontext älter als 90 Tage, meldet `ecclium doctor` das Alter des Images als Befund; dann braucht es eine neuere Fassung von Ecclium.
+Ein neues Bauen aus demselben Kontext macht die Images nicht jünger, weil ihre Basis-Images per Digest fest sind. Ab 30 Tagen gibt `ecclium doctor` einen Hinweis, der nicht zählt. Ist der Kontext älter als 90 Tage, meldet `ecclium doctor` das Alter des Images als Befund; dann braucht es eine neuere Fassung von Ecclium.
 
 Kommt mit einer neuen Version eine neue `docker-compose.example.yml`, ein neues `Caddyfile.example` oder eine neue Vorlage für Squid, ersetzen Sie Ihre Kopie und vergleichen Ihre Einstellungen mit den neuen Beispielen. Der Runner beendet einen begonnenen Schreibvorgang, bevor er anhält, und hat dafür bis zu fünf Minuten.
 
