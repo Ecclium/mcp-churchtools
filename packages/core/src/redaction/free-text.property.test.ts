@@ -8,7 +8,7 @@ import {
   searchable,
   variantOf,
 } from '@ecclium/mcp-churchtools-testkit';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { freeTextMarkers, maskFreeText } from './free-text.js';
@@ -110,8 +110,8 @@ const sentences = fc
   }));
 
 describe('the check of free text', () => {
-  it('puts its marker in place of every value, in any variant, and keeps nothing of it', () => {
-    fc.assert(
+  it('puts its marker in place of every value, in any variant, and keeps nothing of it', async () => {
+    await fc.assert(
       fc.property(sentences, ({ text, expected }) => {
         expect(maskFreeText(text)).toBe(expected);
       }),
@@ -119,8 +119,8 @@ describe('the check of free text', () => {
     );
   });
 
-  it('finds every value of a text with several of them', () => {
-    fc.assert(
+  it('finds every value of a text with several of them', async () => {
+    await fc.assert(
       fc.property(
         fc.array(planted, { minLength: 2, maxLength: 4 }),
         words,
@@ -143,7 +143,7 @@ describe('the check of free text', () => {
     );
   });
 
-  it('reads past selectors of variants, keycaps and blank signs, as the content policy does', () => {
+  it('reads past selectors of variants, keycaps and blank signs, as the content policy does', async () => {
     // Signs that NFKC keeps and the cleaning leaves, because emoji need
     // them, put after digits, and signs that are blank but no spaces to
     // NFKC, put in place of the spaces of a value.
@@ -171,7 +171,7 @@ describe('the check of free text', () => {
           expected: `${before} ${freeTextMarkers[value.kind]} ${end}`,
         };
       });
-    fc.assert(
+    await fc.assert(
       fc.property(marked, ({ text, expected }) => {
         expect(maskFreeText(text)).toBe(expected);
       }),
@@ -179,7 +179,7 @@ describe('the check of free text', () => {
     );
   });
 
-  it('masks a phone number with a prefix of four digits and pairs, whatever signs stand between them', () => {
+  it('masks a phone number with a prefix of four digits and pairs, whatever signs stand between them', async () => {
     // A prefix of four digits from 0, then two to four pairs, written with
     // a slash, hyphen or dot after the prefix and spaces, hyphens, dots or
     // slashes between the pairs. No part of it can be a year, so it never
@@ -201,7 +201,7 @@ describe('the check of free text', () => {
         text: `${before} ${variantOf(`${prefix}${after}${pairs.join(between)}`, chosen)} ${end}`,
         expected: `${before} ${freeTextMarkers.phone} ${end}`,
       }));
-    fc.assert(
+    await fc.assert(
       fc.property(grouped, ({ text, expected }) => {
         expect(maskFreeText(text)).toBe(expected);
       }),
@@ -209,7 +209,7 @@ describe('the check of free text', () => {
     );
   });
 
-  it('leaves a text with words, dates and times as it is', () => {
+  it('leaves a text with words, dates and times as it is', async () => {
     const dates = fc
       .record({
         year: fc.integer({ min: 1900, max: 2099 }),
@@ -233,7 +233,7 @@ describe('the check of free text', () => {
     // run of digits, such as 05.03. 2026-01-02 2027-01-01, can read as a
     // phone number, which hides too much, never too little.
     const word = fc.stringMatching(/^[A-Za-zäöü]{1,10}$/);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fc.tuple(word, dates), { maxLength: 6 }),
         words,
@@ -254,8 +254,8 @@ describe('the limit of the check of free text', () => {
   const all = (text: string): number[] =>
     Array.from({ length: text.length }, () => 1);
 
-  it('does not recognise a phone number, an IBAN or an AHV number in digits of other scripts', () => {
-    fc.assert(
+  it('does not recognise a phone number, an IBAN or an AHV number in digits of other scripts', async () => {
+    await fc.assert(
       fc.property(fc.oneof(phones, ibans, ahvs), (value) => {
         const foreign = lookalikeOf(value.text, all(value.text));
         const text = `Kontakt ${foreign} heute`;
@@ -276,8 +276,8 @@ describe('the limit of the check of free text', () => {
       `^${groups.map((size) => `[1-9][0-9]{${String(size - 1)}}`).join('')}$`,
       'u',
     );
-  it('does not recognise numbers in other printed forms', () => {
-    fc.assert(
+  it('does not recognise numbers in other printed forms', async () => {
+    await fc.assert(
       fc.property(
         fc
           .tuple(
@@ -308,8 +308,8 @@ describe('the limit of the check of free text', () => {
     );
   });
 
-  it('still recognises an e-mail address in letters of other scripts', () => {
-    fc.assert(
+  it('still recognises an e-mail address in letters of other scripts', async () => {
+    await fc.assert(
       fc.property(emails, (value) => {
         const foreign = lookalikeOf(value.text, all(value.text));
         expect(maskFreeText(`Kontakt ${foreign} heute`)).toBe(

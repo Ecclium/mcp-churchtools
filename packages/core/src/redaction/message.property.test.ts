@@ -3,7 +3,7 @@ import {
   searchable,
   variantOf,
 } from '@ecclium/mcp-churchtools-testkit';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { maxMessageLength } from '../errors/index.js';
@@ -46,8 +46,8 @@ const digitsOf = (text: string): number =>
   (text.normalize('NFKC').match(/\p{Nd}/gu) ?? []).length;
 
 describe('the mask of messages', () => {
-  it('keeps nothing of an e-mail address but its first sign and domain, in any variant', () => {
-    fc.assert(
+  it('keeps nothing of an e-mail address but its first sign and domain, in any variant', async () => {
+    await fc.assert(
       fc.property(
         emails,
         choices,
@@ -66,8 +66,8 @@ describe('the mask of messages', () => {
     );
   });
 
-  it('shows at most four digits of a phone number, in any variant', () => {
-    fc.assert(
+  it('shows at most four digits of a phone number, in any variant', async () => {
+    await fc.assert(
       fc.property(
         phones,
         choices,
@@ -87,8 +87,8 @@ describe('the mask of messages', () => {
     );
   });
 
-  it('keeps only the year of a date, in any variant', () => {
-    fc.assert(
+  it('keeps only the year of a date, in any variant', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1900, max: 2099 }),
         fc.integer({ min: 1, max: 12 }),
@@ -128,8 +128,8 @@ describe('the mask of the description of an error', () => {
       cores: [...email.cores, ...phone.cores],
     }));
 
-  it('masks in every level but off and never grows beyond the longest message', () => {
-    fc.assert(
+  it('masks in every level but off and never grows beyond the longest message', async () => {
+    await fc.assert(
       fc.property(
         messages,
         fc.constantFrom('standard', 'strict', 'other'),

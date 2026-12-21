@@ -3,7 +3,7 @@ import {
   searchable,
   variantOf,
 } from '@ecclium/mcp-churchtools-testkit';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { renderForeignJson } from './foreign-json.js';
@@ -118,8 +118,8 @@ const answers = fc.letrec<{ readonly tree: Gen }>((tie) => ({
 })).tree;
 
 describe('the mask by form of the escape hatch', () => {
-  it('lets no address, number or secret of an answer through, at any depth', () => {
-    fc.assert(
+  it('lets no address, number or secret of an answer through, at any depth', async () => {
+    await fc.assert(
       fc.property(answers, (answer) => {
         const rendered = renderForeignJson(answer.value, 'standard');
         expect(rendered.ok).toBe(true);
@@ -133,8 +133,8 @@ describe('the mask by form of the escape hatch', () => {
     );
   });
 
-  it('keeps every value in off', () => {
-    fc.assert(
+  it('keeps every value in off', async () => {
+    await fc.assert(
       fc.property(answers, (answer) => {
         const rendered = renderForeignJson(answer.value, 'off');
         expect(rendered.ok).toBe(true);
@@ -147,8 +147,8 @@ describe('the mask by form of the escape hatch', () => {
     );
   });
 
-  it('keeps only the year of a date of birth', () => {
-    fc.assert(
+  it('keeps only the year of a date of birth', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(
           'birthday',
@@ -175,8 +175,8 @@ describe('the mask by form of the escape hatch', () => {
     );
   });
 
-  it('masks an address or a number that stands in the name of a field', () => {
-    fc.assert(
+  it('masks an address or a number that stands in the name of a field', async () => {
+    await fc.assert(
       fc.property(planted, (key) => {
         const rendered = renderForeignJson(
           { [key.value as string]: 1 },

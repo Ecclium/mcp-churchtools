@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { canonicalMarkdown } from './canonical.js';
@@ -96,8 +96,8 @@ const document = fc
   );
 
 describe('the serializer of the content policy', () => {
-  it('writes every text so that the lexer reads back the same text', () => {
-    fc.assert(
+  it('writes every text so that the lexer reads back the same text', async () => {
+    await fc.assert(
       fc.property(text, (value) => {
         const node: Inline = { kind: 'text', text: value };
         const read = readMarkdown(
@@ -112,9 +112,9 @@ describe('the serializer of the content policy', () => {
     );
   });
 
-  it('keeps every text inside bold, italic, a heading and a cell', () => {
+  it('keeps every text inside bold, italic, a heading and a cell', async () => {
     const flat = text.map((value) => value.replaceAll('\n', ' '));
-    fc.assert(
+    await fc.assert(
       fc.property(flat, (value) => {
         const node: Inline = { kind: 'text', text: value };
         const blocks = [
@@ -149,8 +149,8 @@ describe('the serializer of the content policy', () => {
 });
 
 describe('checkMarkdown on generated documents', () => {
-  it('gives a text that passes again unchanged, and never throws', () => {
-    fc.assert(
+  it('gives a text that passes again unchanged, and never throws', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(document, raw, fc.string({ maxLength: 200 })),
         (markdown) => {
@@ -211,8 +211,8 @@ const planted: readonly (readonly [string, string])[] = [
 ];
 
 describe('checkMarkdown on planted values', () => {
-  it('refuses a web address, contact data and a mask in any disguise', () => {
-    fc.assert(
+  it('refuses a web address, contact data and a mask in any disguise', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...planted),
         disguise,
@@ -234,8 +234,8 @@ describe('checkMarkdown on planted values', () => {
 
 // The canonical form of the check code of the marking (ADR 0032).
 describe('canonicalMarkdown on generated documents', () => {
-  it('gives every text that passes one form, which stays the same', () => {
-    fc.assert(
+  it('gives every text that passes one form, which stays the same', async () => {
+    await fc.assert(
       fc.property(document, (value) => {
         const checked = checkMarkdown(value, options);
         fc.pre(checked.ok);
@@ -248,8 +248,8 @@ describe('canonicalMarkdown on generated documents', () => {
     );
   });
 
-  it('changes when a word is added', () => {
-    fc.assert(
+  it('changes when a word is added', async () => {
+    await fc.assert(
       fc.property(document, word, (value, extra) => {
         const checked = checkMarkdown(value, options);
         fc.pre(checked.ok);

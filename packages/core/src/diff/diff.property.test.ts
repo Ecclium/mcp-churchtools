@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -105,8 +105,8 @@ const commonLength = (
 };
 
 describe('the lines of a text', () => {
-  it('join to the text again, each ending with its only line break', () => {
-    fc.assert(
+  it('join to the text again, each ending with its only line break', async () => {
+    await fc.assert(
       fc.property(text(40), (value) => {
         const lines = splitLines(value);
         expect(lines.join('')).toBe(value);
@@ -125,8 +125,8 @@ describe('the lines of a text', () => {
 });
 
 describe('the line diff', () => {
-  it('leads from the old text to exactly the new one', () => {
-    fc.assert(
+  it('leads from the old text to exactly the new one', async () => {
+    await fc.assert(
       fc.property(pairs(40), ([before, after]) => {
         const diff = diffLines(before, after);
         expect(diff.replaced).toBe(false);
@@ -136,8 +136,8 @@ describe('the line diff', () => {
     );
   });
 
-  it('gives no hunk for equal texts', () => {
-    fc.assert(
+  it('gives no hunk for equal texts', async () => {
+    await fc.assert(
       fc.property(text(40), (value) => {
         expect(diffLines(value, value)).toEqual({ hunks: [], replaced: false });
       }),
@@ -145,8 +145,8 @@ describe('the line diff', () => {
     );
   });
 
-  it('is a shortest one', () => {
-    fc.assert(
+  it('is a shortest one', async () => {
+    await fc.assert(
       fc.property(pairs(25), ([before, after]) => {
         const oldLines = splitLines(before);
         const newLines = splitLines(after);
@@ -160,8 +160,8 @@ describe('the line diff', () => {
     );
   });
 
-  it('keeps the form of its hunks', () => {
-    fc.assert(
+  it('keeps the form of its hunks', async () => {
+    await fc.assert(
       fc.property(pairs(40), ([before, after]) => {
         const diff = diffLines(before, after);
         let previousEnd: number | undefined;
@@ -200,8 +200,8 @@ describe('the line diff', () => {
     );
   });
 
-  it('renders one header per hunk and one line per line, with its marker', () => {
-    fc.assert(
+  it('renders one header per hunk and one line per line, with its marker', async () => {
+    await fc.assert(
       fc.property(pairs(40), ([before, after]) => {
         const diff = diffLines(before, after);
         const expected: string[] = [];
@@ -231,8 +231,8 @@ describe('the line diff', () => {
 describe('the line diff of long texts', () => {
   const long = { seed, numRuns: 25 };
 
-  it('leads from the old text to exactly the new one', () => {
-    fc.assert(
+  it('leads from the old text to exactly the new one', async () => {
+    await fc.assert(
       fc.property(edited(3000, 1000), ([before, after]) => {
         expect(applyDiff(before, diffLines(before, after))).toBe(after);
       }),
@@ -240,7 +240,7 @@ describe('the line diff of long texts', () => {
     );
   });
 
-  it('replaces the whole text past the bound and still leads to the new one', () => {
+  it('replaces the whole text past the bound and still leads to the new one', async () => {
     // Lines that occur once, so that every one of them is an edit.
     const distinct = (prefix: string, count: number, last: string): string =>
       Array.from(
@@ -248,7 +248,7 @@ describe('the line diff of long texts', () => {
         (_, index) =>
           `${prefix}${String(index)}${index === count - 1 ? last : '\n'}`,
       ).join('');
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 2 * maxDiffEdits }),
         fc.integer({ min: 0, max: 2 * maxDiffEdits }),

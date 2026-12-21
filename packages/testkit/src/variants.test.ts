@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { canaryFrom } from './canary.js';
@@ -82,8 +82,8 @@ describe('the hidden characters', () => {
 });
 
 describe('a variant', () => {
-  it('is the value again after NFKC and without the hidden characters', () => {
-    fc.assert(
+  it('is the value again after NFKC and without the hidden characters', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ unit: 'grapheme-ascii', maxLength: 40 }),
         fc.array(choice, { maxLength: 40 }),
@@ -128,8 +128,8 @@ describe('the synthetic numbers', () => {
     return sum % 10 === 0;
   };
 
-  it('carry a valid check sum and check digit', () => {
-    fc.assert(
+  it('carry a valid check sum and check digit', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('CH', 'DE', 'AT', 'LI', 'GB'),
         fc.stringMatching(/^[0-9A-Z]{11,30}$/),

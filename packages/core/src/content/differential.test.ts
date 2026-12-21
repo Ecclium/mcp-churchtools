@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import MarkdownIt, { type Token } from 'markdown-it';
 import { describe, expect, it } from 'vitest';
 
@@ -184,7 +184,7 @@ describe('the differential test with markdown-it', () => {
     if (result.ok) expectAllowed(result.text, new Set([address]));
   });
 
-  it('finds only the allowed part in every generated text that passes', () => {
+  it('finds only the allowed part in every generated text that passes', async () => {
     const signs = [
       ...Array.from('aZäß09 '),
       ...Array.from('!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~'),
@@ -213,7 +213,7 @@ describe('the differential test with markdown-it', () => {
     const markdown = fc
       .array(piece, { minLength: 1, maxLength: 8 })
       .map((pieces) => pieces.join(''));
-    fc.assert(
+    await fc.assert(
       fc.property(markdown, (value) => {
         const result = checkMarkdown(value, options);
         if (result.ok) expectAllowed(result.text);
