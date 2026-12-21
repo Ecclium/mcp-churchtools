@@ -3,26 +3,26 @@
 lockfile_version = 2
 
 [[tools."aqua:anchore/grype"]]
-version = "0.122.1"
+version = "0.124.0"
 backend = "aqua:anchore/grype"
-specifiers = ["0.122.1"]
+specifiers = ["0.124.0"]
 
 [tools."aqua:anchore/grype"."platforms.linux-arm64"]
-checksum = "sha256:819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da"
-url = "https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/763662048"
+checksum = "sha256:aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061409"
 provenance = "cosign"
 
 [tools."aqua:anchore/grype"."platforms.linux-x64"]
-checksum = "sha256:f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538"
-url = "https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/763662038"
+checksum = "sha256:eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061407"
 provenance = "cosign"
 
 [tools."aqua:anchore/grype"."platforms.macos-arm64"]
-checksum = "sha256:8bbb3c01695d1e954875cf9f7403c5d3cdb652caf763867955fad520e3cd6c00"
-url = "https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/763662203"
+checksum = "sha256:0b7a3ebc5060c8b5d45c3f888c8d51c7d07b722326618c4bd3b1cfcffc5ed2e8"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061558"
 provenance = "cosign"
 
 [[tools."aqua:evilmartians/lefthook"]]
