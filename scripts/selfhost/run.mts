@@ -30,7 +30,8 @@
 //    writes every file of the bundle and shows no token or key; a second
 //    run ends with 73 before its first question and changes nothing.
 // 3. The strict check: before fix-perms `config check` ends with 78 at an
-//    owner; fix-perms ends with 0 twice and hands config/ and the folders
+//    owner; fix-perms ends with 0 twice, the second time saying it
+//    changed nothing, and hands config/ and the folders
 //    of secrets/ to 65532, while secrets/ and config/stop stay the
 //    operator's; then `config check` and `config check --runner` end with
 //    0, and `init egress` lists ChurchTools and the model.
@@ -93,6 +94,7 @@ import {
   judgeContext,
   judgeDoctor,
   judgeForgedFlood,
+  judgeHandOverRepeat,
   judgePorts,
   judgeProxyAnswers,
   judgeReach,
@@ -748,7 +750,7 @@ const ownerOf = (path: string): string => {
 
 const proveHandOver = (): Promise<boolean> =>
   proof(
-    'Strenge Prüfung: vor fix-perms 78, fix-perms zweimal 0, danach config check 0 für Server und Runner',
+    'Strenge Prüfung: vor fix-perms 78, fix-perms zweimal 0 und beim zweiten Mal ohne Änderung, danach config check 0 für Server und Runner',
     (failures) => {
       const before = compose(['run', '--rm', '-T', 'cli', 'config', 'check']);
       if (
@@ -768,6 +770,7 @@ const proveHandOver = (): Promise<boolean> =>
             `fix-perms endete im ${String(round)}. Lauf mit ${String(fixed.status)}: ${tail(fixed)}`,
           );
         }
+        if (round === 2) failures.push(...judgeHandOverRepeat(fixed.stdout));
       }
       const operator = String(process.getuid?.() ?? -1);
       const expected: Readonly<Record<string, string>> = {

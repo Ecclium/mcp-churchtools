@@ -169,7 +169,7 @@ docker compose --profile setup run --rm fix-perms
 - `config/`: Ordner 755, Dateien 644, damit Sie sie weiter lesen. `config/stop` bleibt Ihr Ordner, nur das Schreibrecht für Gruppe und andere geht weg.
 - `secrets/server/` und `secrets/runner/`: Ordner 700, Dateien 400. `secrets/` selbst bleibt Ihr Ordner mit 700.
 - Einen Link, eine Datei mit einem zweiten Namen oder etwas, das weder Datei noch Ordner ist, lässt `fix-perms` unverändert und nennt es; dann endet es mit einem Fehler.
-- Ein zweiter Lauf ändert nichts mehr.
+- `fix-perms` nennt, wie viele Dateien, Ordner und Volumes es übergeben hat. Ein zweiter Lauf ändert nichts mehr und meldet «Alles war schon übergeben, nichts geändert.»
 
 Danach ändern Sie eine Datei in `config/` oder `secrets/` mit den Rechten von root, etwa mit `sudo`, und lassen `fix-perms` erneut laufen. Server und Runner lesen Richtlinie, Anbieter und Routinen nur beim Start: Starten Sie beide danach neu (Schritt 7).
 
@@ -296,7 +296,7 @@ Kann Ihr Rechner Dateien nicht dem Benutzer 65532 übergeben, etwa ein Ordner au
 
 1. Die Kopie des Kontexts passt zu `SHA256SUMS`, und Compose baut daraus Images mit demselben Benutzer, Entrypoint, Befehl, Healthcheck, denselben Variablen und Labels wie `image:build`.
 2. Compose baut die Images und startet `init` ohne `server.env` und `runner.env`. Mit den Antworten auf stdin liest `init` beide Konten am Stellvertreter von ChurchTools, endet mit 0, schreibt jede Datei des Bundles und zeigt weder Token noch Schlüssel. Ein zweiter Lauf endet vor der ersten Frage mit 73 und ändert nichts. Dafür steht der Stellvertreter von ChurchTools auch im Netz `frontend`.
-3. Vor `fix-perms` endet `config check` mit 78. Danach gehören die Ordner wie oben beschrieben, ein zweiter Lauf ändert nichts, und `token create`, beide `config check` und `init egress` gehen.
+3. Vor `fix-perms` endet `config check` mit 78. Danach gehören die Ordner wie oben beschrieben, ein zweiter Lauf ändert nichts und meldet das, und `token create`, beide `config check` und `init egress` gehen.
 4. Server, Runner und Squid werden gesund, Caddy läuft. Nur der Server und Caddy veröffentlichen einen Port, beide nur an `127.0.0.1`.
 5. Über Caddy antworten `/healthz` und die Metadaten vom Server, `/readyz`, `/metrics`, `/` und jeder andere Pfad mit 404 von Caddy. Ohne Token und mit falschem Token antwortet der Server mit 401, mit dem Token mit seinen Tools.
 6. Die Metriken antworten nur im Netz `frontend`. Aus dem Netz `edge` von Caddy ist der Server nicht erreichbar, am Rechner nur auf seinem Port. Aus dem Netz `proxy` antwortet am Gateway auf Port 22 nichts, auch keine abgewiesene Verbindung.

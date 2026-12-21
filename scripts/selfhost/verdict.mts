@@ -361,6 +361,23 @@ export function judgeReach(reach: Reach): string[] {
 }
 
 /**
+ * Judges what a second run of fix-perms said: it finds everything handed
+ * over and says that it changed nothing, as the guide promises.
+ *
+ * @param output - What the second run wrote.
+ * @returns One line per problem.
+ */
+export function judgeHandOverRepeat(output: string): string[] {
+  return output.includes(
+    'fix-perms: Alles war schon übergeben, nichts geändert.',
+  )
+    ? []
+    : [
+        `Ein zweiter Lauf von fix-perms meldete nicht, dass er nichts änderte: ${output.trim().split('\n').at(-1) ?? ''}`,
+      ];
+}
+
+/**
  * The number of whole lines `ecclium audit verify` checked.
  *
  * @param output - What the command wrote.
