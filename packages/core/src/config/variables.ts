@@ -59,6 +59,7 @@ export const variableNames = Object.freeze([
   'ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE',
   'ECCLIUM_READ_ONLY',
   'ECCLIUM_REDACTION',
+  'ECCLIUM_ASSIGNMENT_NAMES',
   'ECCLIUM_PSEUDONYM_KEY_FILE',
   'ECCLIUM_PSEUDONYM_KEY_PREVIOUS_FILE',
   'ECCLIUM_TOOLSETS',
@@ -332,6 +333,20 @@ export const defaultStdioSubject = 'local-stdio';
  * placeholder of the audit for a missing actor (ADR 0054).
  */
 export const reservedStdioSubjects = Object.freeze(['invalid'] as const);
+
+/**
+ * Which persons the assignments to services name, frozen, as
+ * `ECCLIUM_ASSIGNMENT_NAMES` names them (ADR 0083): `visible-persons` only
+ * those the service account may see, `all` everybody ChurchTools names,
+ * also a person of an area the account may not see.
+ */
+export const assignmentNamesValues = Object.freeze([
+  'visible-persons',
+  'all',
+] as const);
+
+/** Which persons the assignments to services name (ADR 0083). */
+export type AssignmentNames = (typeof assignmentNamesValues)[number];
 
 /**
  * The ways a write gets confirmed, frozen, as `ECCLIUM_WRITE_CONFIRMATION`
@@ -860,6 +875,18 @@ export const variables: readonly Variable[] = Object.freeze([
     stdioOnly: false,
     runner: true,
   }),
+  // Whether the assignments to services name persons the account may not
+  // see, which ChurchTools gives with the event (ADR 0083).
+  row({
+    name: 'ECCLIUM_ASSIGNMENT_NAMES',
+    kind: 'choice',
+    maxLength: 15,
+    choices: assignmentNamesValues,
+    defaultValue: 'visible-persons',
+    secret: false,
+    stdioOnly: false,
+    runner: true,
+  }),
   row({
     name: 'ECCLIUM_PSEUDONYM_KEY_FILE',
     kind: 'path',
@@ -1375,6 +1402,7 @@ export const variableSchemas: Readonly<
     .refine((value) => isRequestsPerMinute(value)),
   ECCLIUM_READ_ONLY: choiceOf('ECCLIUM_READ_ONLY'),
   ECCLIUM_REDACTION: choiceOf('ECCLIUM_REDACTION'),
+  ECCLIUM_ASSIGNMENT_NAMES: choiceOf('ECCLIUM_ASSIGNMENT_NAMES'),
   ECCLIUM_PSEUDONYM_KEY_FILE: z
     .string()
     .min(1)
@@ -1570,6 +1598,7 @@ export const environmentSchema = z.strictObject({
     variableSchemas.ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE.optional(),
   ECCLIUM_READ_ONLY: variableSchemas.ECCLIUM_READ_ONLY.optional(),
   ECCLIUM_REDACTION: variableSchemas.ECCLIUM_REDACTION.optional(),
+  ECCLIUM_ASSIGNMENT_NAMES: variableSchemas.ECCLIUM_ASSIGNMENT_NAMES.optional(),
   ECCLIUM_PSEUDONYM_KEY_FILE:
     variableSchemas.ECCLIUM_PSEUDONYM_KEY_FILE.optional(),
   ECCLIUM_PSEUDONYM_KEY_PREVIOUS_FILE:

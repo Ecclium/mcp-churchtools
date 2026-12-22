@@ -61,7 +61,7 @@ const runningClock = () => {
   });
 };
 
-const setup = () => {
+const setup = (assignmentNames?: 'visible-persons' | 'all') => {
   const double = createChurchToolsDouble({ token });
   open.push(double);
   const client = createChurchToolsClient({
@@ -69,6 +69,7 @@ const setup = () => {
     origin: doubleOrigin,
     requestsPerMinute: 300,
     clock: runningClock(),
+    assignmentNames,
   });
   const lines: Line[] = [];
   const record = (event: string, fields?: LogFields): void => {
@@ -603,6 +604,17 @@ describe('the assignments of an event', () => {
     ...extra,
   });
 
+  // The persons of the assignments the account may see: ChurchTools
+  // leaves out the others without an error (F29).
+  const replyPersons = (
+    double: ReturnType<typeof setup>['double'],
+    ids: readonly number[],
+  ) => {
+    double
+      .intercept({ path: at('/api/persons'), method: 'GET' })
+      .reply(200, JSON.stringify({ data: ids.map((id) => ({ id })) }), json);
+  };
+
   // The event, then the services; the groups of services are not read.
   const reply = (
     double: ReturnType<typeof setup>['double'],
@@ -639,6 +651,7 @@ describe('the assignments of an event', () => {
       ],
       [service(11)],
     );
+    replyPersons(double, [3, 1]);
     const page = await client.eventAssignments(ctx(), 2, 1);
     expect(page.more).toBe(false);
     const result = page.assignments;
@@ -664,6 +677,103 @@ describe('the assignments of an event', () => {
     ]);
     assertNoCanary(result, canaries, 'assignments');
     expect(Object.isFrozen(result[0]?.person)).toBe(true);
+    expect(double.calls().map((call) => call.path)).toEqual([
+      '/api/events/2',
+      '/api/services',
+      '/api/persons',
+    ]);
+  });
+
+  // ADR 0083: ChurchTools names every person assigned with the event, also
+  // one of an area the account may not see.
+  it('names no person the account may not see, and keeps the place, the service and the status', async () => {
+    const { double, client, ctx } = setup();
+    reply(
+      double,
+      [
+        assignment(11),
+        assignment(11, { requestId: 52, personId: 3, lastName: 'Verborgen' }),
+        assignment(11, { requestId: 53 }),
+      ],
+      [service(11)],
+    );
+    // An ID nobody asked for names nobody either.
+    const seen: string[] = [];
+    double
+      .intercept({
+        path: (path) => {
+          seen.push(path);
+          return at('/api/persons')(path);
+        },
+        method: 'GET',
+      })
+      .reply(200, '{"data":[{"id":1},{"id":99}]}', json);
+    const { assignments } = await client.eventAssignments(ctx(), 2, 1);
+    expect(assignments.map(({ person }) => person?.personId)).toEqual([
+      1,
+      undefined,
+      1,
+    ]);
+    expect(assignments[1]).toEqual({
+      requestId: 52,
+      serviceId: 11,
+      serviceName: 'Dienst 11',
+      isAccepted: true,
+      agreed: true,
+      assigned: true,
+      person: null,
+    });
+    expect(JSON.stringify(assignments)).not.toContain('Verborgen');
+    // Each person is asked for once.
+    expect(decodeURIComponent(seen.at(-1) ?? '')).toBe(
+      '/api/persons?ids[]=1&ids[]=3&page=1&limit=25',
+    );
+  });
+
+  it('names nobody when the account may see none of the persons', async () => {
+    const { double, client, ctx } = setup('visible-persons');
+    reply(double, [assignment(11)], [service(11)]);
+    replyPersons(double, []);
+    const [result] = (await client.eventAssignments(ctx(), 2, 1)).assignments;
+    expect(result).toMatchObject({ assigned: true, person: null });
+  });
+
+  it.each([
+    ['a refusal', 403, '{}', 'permission', 'churchtools_persons_status'],
+    ['an error', 500, '{}', 'upstream', 'churchtools_persons_status'],
+    [
+      'an answer in another form',
+      200,
+      '{"data":[{"id":"1"}]}',
+      'upstream',
+      'churchtools_persons_refused',
+    ],
+  ])(
+    'ends without any name after %s of the check',
+    async (_, status, body, code, event) => {
+      const { double, client, ctx, lines } = setup();
+      reply(double, [assignment(11)], [service(11)]);
+      double
+        .intercept({ path: at('/api/persons'), method: 'GET' })
+        .reply(status, body, json)
+        .persist();
+      expect(await codeOf(client.eventAssignments(ctx(), 2, 1))).toBe(code);
+      expect(lines.map((line) => line.event)).toContain(event);
+    },
+  );
+
+  it('names everybody with the setting all without asking for the persons, but nobody of a service that hides names', async () => {
+    const { double, client, ctx } = setup('all');
+    reply(
+      double,
+      [assignment(11), assignment(12, { requestId: 52 })],
+      [service(11), service(12, { hidePersonName: true })],
+    );
+    const { assignments } = await client.eventAssignments(ctx(), 2, 1);
+    expect(assignments.map(({ person }) => person?.personId)).toEqual([
+      1,
+      undefined,
+    ]);
     expect(double.calls().map((call) => call.path)).toEqual([
       '/api/events/2',
       '/api/services',
@@ -693,6 +803,8 @@ describe('the assignments of an event', () => {
       expect(result?.person).toBeNull();
       expect(JSON.stringify(result)).not.toContain('Person');
       expect(JSON.stringify(result)).not.toContain('Platzhalter');
+      // Nobody on the page could be named, so nobody is asked for.
+      expect(double.calls()).toHaveLength(2);
     },
   );
 
@@ -756,6 +868,7 @@ describe('the assignments of an event', () => {
       [assignment(11, extra as unknown as Partial<AssignmentFixture>)],
       [service(11)],
     );
+    replyPersons(double, [1]);
     const [result] = (await client.eventAssignments(ctx(), 2, 1)).assignments;
     expect(result?.assigned).toBe(filled);
     expect(JSON.stringify(result)).not.toContain('Gast');
@@ -782,6 +895,7 @@ describe('the assignments of an event', () => {
         ],
         [service(11)],
       );
+      replyPersons(double, [1]);
       const [, open] = (await client.eventAssignments(ctx(), 2, 1)).assignments;
       expect(open).toEqual({
         requestId: 51,
@@ -867,10 +981,16 @@ describe('the assignments of an event', () => {
     const many = Array.from({ length: 30 }, (_, index) =>
       assignment(11, { personId: index + 1 }),
     );
-    for (let count = 0; count < 3; count += 1)
-      reply(double, many, [service(11)]);
     const pages = [];
     for (const number of [1, 2, 3]) {
+      reply(double, many, [service(11)]);
+      // The third page has nobody to ask for.
+      const first = (number - 1) * 25 + 1;
+      if (number < 3)
+        replyPersons(
+          double,
+          many.slice(first - 1, first + 24).map((_, i) => first + i),
+        );
       const page = await client.eventAssignments(ctx(), 2, number);
       pages.push([
         page.assignments.length,

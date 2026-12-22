@@ -246,11 +246,12 @@ describe('the mapping of operations to rights', () => {
         : [{ name, method: entry.method, path: plainPath(entry.path) }],
     );
     // Event and assignments read the same operation, as do appointment and
-    // the state of an appointment for a plan. Seven entries are writes:
+    // the state of an appointment for a plan, and the search of persons and
+    // the check which persons the account may see (ADR 0083). Seven entries are writes:
     // creating and changing a page of the wiki, creating, changing and
     // deleting an appointment, and requesting and deleting a booking
     // (ADR 0072).
-    expect(reads).toHaveLength(37);
+    expect(reads).toHaveLength(38);
     const found = reads.map((read) => {
       const operations = facts.operations.entries.filter(
         (operation) =>

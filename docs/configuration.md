@@ -17,6 +17,7 @@ Die Spalte «Server nur über stdio» sagt, ob der Server die Variable nur im Be
 | `ECCLIUM_CHURCHTOOLS_REQUESTS_PER_MINUTE` | ganze Zahl von 1 bis 500 | `300` | nein | nein | ja |
 | `ECCLIUM_READ_ONLY` | `true`, `false` | `true` | nein | nein | ja |
 | `ECCLIUM_REDACTION` | `standard`, `off`, `strict` | `standard` | nein | nein | ja |
+| `ECCLIUM_ASSIGNMENT_NAMES` | `visible-persons`, `all` | `visible-persons` | nein | nein | ja |
 | `ECCLIUM_PSEUDONYM_KEY_FILE` | absoluter Pfad | keine | nein | nein | ja |
 | `ECCLIUM_PSEUDONYM_KEY_PREVIOUS_FILE` | absoluter Pfad | keine | nein | nein | ja |
 | `ECCLIUM_TOOLSETS` | Liste aus `persons`, `events`, `calendars`, `wiki`, `songs`, `docs`, `api`, mit Komma getrennt, oder `all` für alle ausser `api`, oder `all,api` | leer | nein | nein | nein |
@@ -86,6 +87,10 @@ Legt fest, ob der Server nur liest. Mit `true` registriert er keine Schreib-Tool
 ## `ECCLIUM_REDACTION`
 
 Stufe der Maskierung. `standard` maskiert E-Mail-Adressen, Telefonnummern und Geburtsdaten und ersetzt Strasse, Postleitzahl und Koordinaten einer Adresse und Beträge durch eine Marke. `off` schaltet die Masken ab, nur im Betrieb über stdio und mit einer Warnung beim Start. `strict` kürzt zusätzlich Nachnamen auf den ersten Buchstaben, ersetzt die Kennungen von Personen durch Pseudonyme und prüft Freitext auf E-Mail-Adressen, Telefonnummern, IBAN und AHV-Nummern. Es braucht `ECCLIUM_PSEUDONYM_KEY_FILE` und geht nicht zusammen mit dem Toolset `api`. Beim Runner ist die Stufe eine Obergrenze für die Daten an ein Modell: Mit `strict` gibt jede Routine dem Modell ihre Daten in `strict`, auch wenn die Richtlinie `standard` erlaubt; mit `standard` entscheidet die Richtlinie.
+
+## `ECCLIUM_ASSIGNMENT_NAMES`
+
+Welche Personen der Dienstplan nennt, also die Einteilungen in die Dienste eines Events. Mit `visible-persons` nennt er nur Personen, die das Dienstkonto in ChurchTools sehen darf, mit dem Recht «Personen eines Bereiches sehen» (`churchdb: view alldata`) für ihren Bereich. Bei allen anderen Einteilungen steht, dass der Platz besetzt ist, ohne Name und Kennung. Ohne dieses Recht nennt er also höchstens das Konto selbst. Mit `all` nennt er jede Person, die ChurchTools zum Event liefert, auch aus Bereichen, die das Konto nicht sehen darf, und jeder Start warnt. Dienste, die in ChurchTools die Namen verbergen, bleiben in beiden Fällen ohne Namen. Mit dem Toolset `api` blendet `visible-persons` in den Antworten die Felder `eventServices` und `responsible` ganz aus. Server und Runner haben je ihre eigene Einstellung.
 
 ## `ECCLIUM_PSEUDONYM_KEY_FILE`
 

@@ -131,6 +131,10 @@ export function serverEnvText(values: BundleValues): string {
     '# config/policy.yaml (docs/policy.md).',
     'ECCLIUM_READ_ONLY=true',
     'ECCLIUM_REDACTION=standard',
+    '',
+    '# Der Dienstplan nennt nur Personen, die das Dienstkonto sehen darf. Mit',
+    '# all nennt er alle Eingeteilten (docs/configuration.md).',
+    'ECCLIUM_ASSIGNMENT_NAMES=visible-persons',
   ];
   if (values.oauthIssuer !== undefined && values.oauthResource !== undefined) {
     lines.push(

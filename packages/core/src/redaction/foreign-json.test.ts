@@ -291,6 +291,31 @@ describe('renderForeignJson', () => {
     });
   });
 
+  // ADR 0083: ChurchTools names there persons the account may not see.
+  it('hides the assignments of an event and who is responsible in an agenda, at every level', () => {
+    const root = {
+      data: {
+        name: 'Event 2',
+        eventServices: [{ id: 51, personId: 1, name: 'Person A' }],
+        items: [{ title: 'Lied', responsible: { text: 'Person A' } }],
+        responsible: null,
+      },
+    };
+    for (const level of ['off', 'standard'] as const) {
+      const written = renderForeignJson(root, level);
+      expect(written.ok && JSON.parse(written.text)).toEqual({
+        data: {
+          name: 'Event 2',
+          eventServices: '[masked]',
+          items: [{ title: 'Lied', responsible: '[masked]' }],
+          responsible: null,
+        },
+      });
+      const shown = renderForeignJson(root, level, false);
+      expect(shown.ok && JSON.parse(shown.text)).toEqual(root);
+    }
+  });
+
   it('refuses an answer in which two keys are the same after the mask', () => {
     expect(
       renderForeignJson(

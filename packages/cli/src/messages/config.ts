@@ -1918,6 +1918,13 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
     'Personendaten erreichen den KI-Assistenten unmaskiert.',
     `Setzen Sie ${quote('ECCLIUM_REDACTION')} auf ‹standard›, wenn das nicht gewollt ist.`,
   ),
+  // On every start, because the assignments then name persons the service
+  // account may not see (ADR 0083).
+  assignment_names_all: message(
+    `${quote('ECCLIUM_ASSIGNMENT_NAMES')} steht auf ‹all›.`,
+    'Die Einteilungen in die Dienste nennen damit auch Personen aus Bereichen, die das Dienstkonto in ChurchTools nicht sehen darf. Dienste, die in ChurchTools die Namen verbergen, bleiben ohne Namen.',
+    `Setzen Sie ${quote('ECCLIUM_ASSIGNMENT_NAMES')} auf ‹visible-persons› oder entfernen Sie die Variable, wenn das nicht gewollt ist.`,
+  ),
   // On every start, because the previous key is a second secret on the
   // disk that serves only for a day (ADR 0069). A pseudonym holds for the
   // day it is made and the next, so from the second day after the change
@@ -1940,7 +1947,7 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
   // assistant see the names of the persons who serve (ADR 0064).
   events_toolset_enabled: message(
     `Das Toolset ${eventsToolset} ist eingeschaltet.`,
-    'Der KI-Assistent kann damit Events, ihre Abläufe und die Dienste der Instanz lesen und sieht, wer in die Dienste eines Events eingeteilt ist, mit Kennung und Name, ausser bei Diensten, die die Namen verbergen. Kontaktdaten liest er nicht. Jeder Aufruf der Einteilungen steht in der Audit-Datei.',
+    'Der KI-Assistent kann damit Events, ihre Abläufe und die Dienste der Instanz lesen und sieht, wer in die Dienste eines Events eingeteilt ist, mit Kennung und Name, ausser bei Diensten, die die Namen verbergen, und in der Voreinstellung bei Personen, die das Dienstkonto nicht sehen darf. Kontaktdaten liest er nicht. Jeder Aufruf der Einteilungen steht in der Audit-Datei.',
     `Entfernen Sie ${eventsToolset} aus ${toolsets}, wenn er diese Daten nicht sehen soll. ${insteadOfAll}`,
   ),
   // On every start, because the escape hatch passes on whole answers of

@@ -81,6 +81,7 @@ import {
   type WikiSearchHits,
 } from '@ecclium/mcp-churchtools-plugin-api';
 
+import type { AssignmentNames } from '../config/index.js';
 import { type HttpTransport, parseChurchToolsOrigin } from '../http/index.js';
 import type {
   ChurchToolsRefusedEvent,
@@ -141,6 +142,7 @@ import {
   serviceListSchema,
   songListSchema,
   songSchema,
+  visiblePersonsSchema,
   whoamiSchema,
   wikiCategoryListSchema,
   wikiPageListSchema,
@@ -164,6 +166,11 @@ export interface ChurchToolsClientOptions {
    * Without it the client makes its own from the rate.
    */
   readonly throttle?: RequestThrottle | undefined;
+  /**
+   * Which persons the assignments to services name, from the
+   * configuration (ADR 0083); only those the account may see unless given.
+   */
+  readonly assignmentNames?: AssignmentNames | undefined;
 }
 
 /** The client of one ChurchTools instance. */
@@ -325,12 +332,15 @@ export interface ChurchToolsClient {
    * `GET /api/services`, and names the person of an assignment only where
    * the service lets it (ADR 0064): without `hidePersonName`, with the
    * service in the list, with a whole number from 1 as ID of the person
-   * and with a last name. The groups of services are not read.
+   * and with a last name. Unless the option `assignmentNames` is `all`, it
+   * then asks `GET /api/persons` for the persons it could name, and names
+   * only those the account may see (ADR 0083). The groups of services are
+   * not read.
    *
    * @throws {EccliumError} `validation` for an ID or page that does not
    *   fit, before the throttle and any request; otherwise as
-   *   {@link ChurchToolsClient.event}, and `upstream` for services that do
-   *   not fit.
+   *   {@link ChurchToolsClient.event}, and `upstream` for services or
+   *   persons that do not fit.
    */
   eventAssignments(
     ctx: TenantContext,
@@ -811,6 +821,7 @@ export function createChurchToolsClient(
   options: ChurchToolsClientOptions,
 ): ChurchToolsClient {
   const { transport, origin, requestsPerMinute, clock } = options;
+  const namesEverybody = options.assignmentNames === 'all';
   const checked = parseChurchToolsOrigin(origin);
   if (!checked.ok || checked.origin !== origin) {
     throw new TypeError('The origin of a client must be canonical.');
@@ -1444,6 +1455,28 @@ export function createChurchToolsClient(
     });
   };
 
+  // Which of these persons the account may see. ChurchTools names every
+  // person assigned with the event, also one of an area the account may not
+  // see, but leaves that person out of the list of persons (F29, ADR 0083).
+  // A check that fails ends the read, so that no name goes out unchecked.
+  const visiblePersons = async (
+    ctx: TenantContext,
+    personIds: readonly number[],
+  ): Promise<ReadonlySet<number>> => {
+    const ids = [...new Set(personIds)];
+    if (namesEverybody || ids.length === 0) return new Set(ids);
+    const url = new URL('/api/persons', origin);
+    appendIds(url.searchParams, 'ids[]', ids);
+    appendPage(url.searchParams, 1, assignmentsPageLimit);
+    const root = await fetchAnswer(ctx, path, url, searchLimits, personEvents);
+    const parsed = visiblePersonsSchema.safeParse(root);
+    if (!parsed.success) {
+      ctx.log.warn(personEvents.refused, { code: 'upstream' });
+      throw new EccliumError('upstream');
+    }
+    return new Set(parsed.data.data.map((entry) => entry.id));
+  };
+
   const eventAssignments = async (
     ctx: TenantContext,
     eventId: number,
@@ -1502,17 +1535,31 @@ export function createChurchToolsClient(
     }
     const first = (page - 1) * assignmentsPageLimit;
     const shown = all.slice(first, first + assignmentsPageLimit);
-    const assignments = shown.map((entry): Assignment => {
+    // Only a service that shows names, an ID from 1 and a last name let the
+    // person through; a placeholder of a hidden name has an ID below 1
+    // (F37). Such a person still has to be one the account may see.
+    const personOf = (entry: (typeof all)[number]): Assignment['person'] => {
       const service = byId.get(entry.serviceId);
       const attributes = entry.person?.domainAttributes;
-      // Only a service that shows names, an ID from 1 and a last name let
-      // the person through; a placeholder of a hidden name has an ID
-      // below 1 (F37).
-      const named =
-        service !== undefined &&
+      return service !== undefined &&
         !service.hidesNames &&
         isWholeFromOne(entry.personId) &&
-        typeof attributes?.lastName === 'string';
+        typeof attributes?.lastName === 'string'
+        ? Object.freeze({
+            __proto__: null,
+            personId: entry.personId,
+            firstName: attributes.firstName ?? '',
+            lastName: attributes.lastName,
+          })
+        : null;
+    };
+    const visible = await visiblePersons(
+      ctx,
+      shown.flatMap((entry) => personOf(entry)?.personId ?? []),
+    );
+    const assignments = shown.map((entry): Assignment => {
+      const service = byId.get(entry.serviceId);
+      const person = personOf(entry);
       return Object.freeze({
         __proto__: null,
         requestId: entry.id,
@@ -1521,14 +1568,7 @@ export function createChurchToolsClient(
         isAccepted: entry.isAccepted === true,
         agreed: entry.agreed === true,
         assigned: filled(entry),
-        person: named
-          ? Object.freeze({
-              __proto__: null,
-              personId: entry.personId as number,
-              firstName: attributes.firstName ?? '',
-              lastName: attributes.lastName as string,
-            })
-          : null,
+        person: person !== null && visible.has(person.personId) ? person : null,
       });
     });
     return Object.freeze({

@@ -81,6 +81,7 @@ import {
   parseTrustedProxies,
 } from './trusted-proxies.js';
 import {
+  type AssignmentNames,
   debugVariableName,
   defaultHttpWriteConfirmation,
   environmentProxyOption,
@@ -141,6 +142,12 @@ export interface EccliumConfig {
    * (ADR 0069).
    */
   readonly redaction: RedactionLevel;
+  /**
+   * Which persons the assignments to services name (ADR 0083): with
+   * `visible-persons`, the default, only those the account may see; `all`
+   * warns at every start.
+   */
+  readonly assignmentNames: AssignmentNames;
   /**
    * The secret for the pseudonyms of the level `strict`, or undefined when
    * the variable is not set (ADR 0069).
@@ -409,6 +416,7 @@ export type SettingKey =
   | 'churchtoolsRequestsPerMinute'
   | 'readOnly'
   | 'redaction'
+  | 'assignmentNames'
   | 'pseudonymKey'
   | 'pseudonymKeyPrevious'
   | 'toolsets'
@@ -1337,6 +1345,13 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     warnings.add('redaction_off');
   }
   show('redaction', 'ECCLIUM_REDACTION', redaction, 'choice');
+
+  // Persons the account may not see stay out of the assignments to
+  // services unless the operator lets them in, which every start says
+  // (ADR 0083).
+  const names = choose('ECCLIUM_ASSIGNMENT_NAMES');
+  show('assignmentNames', 'ECCLIUM_ASSIGNMENT_NAMES', names, 'choice');
+  if (names?.value === 'all') warnings.add('assignment_names_all');
 
   // The secret for pseudonyms and, while the operator changes it, the
   // previous one (ADR 0069). Both may stay unset, unless the level is
@@ -3057,6 +3072,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     rate === undefined ||
     readOnly === undefined ||
     redaction === undefined ||
+    names === undefined ||
     !keyValid ||
     !previousValid ||
     toolsets === undefined ||
@@ -3105,6 +3121,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       churchtoolsRequestsPerMinute: rate.value,
       readOnly: readOnly.value === 'true',
       redaction: redaction.value as RedactionLevel,
+      assignmentNames: names.value as AssignmentNames,
       pseudonymKey: current.key,
       pseudonymKeyPrevious: previous.key,
       toolsets: toolsets.value,

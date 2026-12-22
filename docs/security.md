@@ -93,6 +93,8 @@ Ohne Umschlag bleiben fünf Arten von Text. Namen von Personen stehen ausserhalb
 
 Die Tools, die in der Übersicht der [Referenz der Tools](tools.md) unter «Lesebudget» ein «ja» tragen, haben zusammen ein Budget von voreingestellt 200 Aufrufen je Akteur und UTC-Tag, das die [Richtlinie](policy.md) von 0 bis 1000 einstellt. Das sind die Tools mit besonders schützenswerten Personendaten und jedes andere, das Namen oder Kennungen anderer Personen ausgibt, etwa die Einteilungen in Dienste ([ADR 0063](adr/0063-quotastore-als-datei.md), [ADR 0064](adr/0064-leserechte-und-felder-der-lese-tools.md)).
 
+In den Einteilungen nennt ChurchTools auch Personen, die das Dienstkonto sonst nicht sehen darf. Ecclium nennt sie in der Voreinstellung nicht. `ECCLIUM_ASSIGNMENT_NAMES=all` erlaubt es, mit einer Warnung bei jedem Start ([ADR 0083](adr/0083-namen-im-dienstplan.md)).
+
 - Jeder Aufruf mit gültiger Eingabe zählt, bevor Ecclium ChurchTools fragt, auch jede weitere Seite einer Liste. Ein Aufruf, dessen Eingabe der Server abweist, zählt nicht.
 - Über dem Budget endet jeder Aufruf dieser Tools bis zum nächsten UTC-Tag mit `policy_denied`. Kann Ecclium nicht zählen, endet er ebenso.
 - Die Zähler liegen in einer Datei im Ordner `quota` des Zustandsordners. Sie überstehen einen Neustart, und zwei Prozesse mit demselben Ordner teilen sie ([Datenschutz](privacy.md)).

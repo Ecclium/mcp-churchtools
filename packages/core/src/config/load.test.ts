@@ -697,6 +697,7 @@ describe('loadConfig with a good configuration', () => {
       churchtoolsRequestsPerMinute: 300,
       readOnly: true,
       redaction: 'standard',
+      assignmentNames: 'visible-persons',
       toolsets: [],
       stateDir: undefined,
       keysDir: undefined,
@@ -775,6 +776,12 @@ describe('loadConfig with a good configuration', () => {
         'ECCLIUM_REDACTION',
         'default',
         { kind: 'choice', value: 'standard' },
+      ],
+      [
+        'assignmentNames',
+        'ECCLIUM_ASSIGNMENT_NAMES',
+        'default',
+        { kind: 'choice', value: 'visible-persons' },
       ],
       ['pseudonymKey', 'ECCLIUM_PSEUDONYM_KEY_FILE', 'unset', { kind: 'none' }],
       [
@@ -960,6 +967,24 @@ describe('loadConfig with a good configuration', () => {
       values: ['persons', 'calendars'],
     });
   });
+
+  // ADR 0083: the server and the runner each take the setting, and only
+  // the wider one warns.
+  it.each(['stdio', 'http'] as const)(
+    'takes the names of the assignments over %s and warns for all',
+    (transport) => {
+      const given = (value: string) =>
+        load({ ...valid(), ECCLIUM_ASSIGNMENT_NAMES: value }, transport);
+      const all = given('all');
+      expect(all.ok && all.config.assignmentNames).toBe('all');
+      expect(all.report.warnings).toContain('assignment_names_all');
+      const visible = given('visible-persons');
+      expect(visible.ok && visible.config.assignmentNames).toBe(
+        'visible-persons',
+      );
+      expect(visible.report.warnings).not.toContain('assignment_names_all');
+    },
+  );
 
   it('names the environment as origin even for the default value', () => {
     const result = load({ ...valid(), ECCLIUM_READ_ONLY: 'true' });
@@ -4867,6 +4892,8 @@ describe('loadConfig and its problems', () => {
     echo_over_http: () =>
       load({ ...valid(), ECCLIUM_WRITE_CONFIRMATION: 'echo-allowed' }, 'http'),
     redaction_off: () => load({ ...valid(), ECCLIUM_REDACTION: 'off' }),
+    assignment_names_all: () =>
+      load({ ...valid(), ECCLIUM_ASSIGNMENT_NAMES: 'all' }),
     toolsets_without_state_dir: () =>
       load({ ...valid(), ECCLIUM_TOOLSETS: 'persons' }),
     writes_without_state_dir: () =>

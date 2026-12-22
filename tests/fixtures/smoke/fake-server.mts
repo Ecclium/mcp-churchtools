@@ -696,6 +696,7 @@ const callTool = (name: string, args: Record<string, unknown>): unknown => {
   if (name === 'ct_services_get_assignments') {
     event('http_response', { status: 200 });
     event('http_response', { status: 200 });
+    event('http_response', { status: 200 });
     audit(name);
     return result({
       eventId: args['eventId'],

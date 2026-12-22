@@ -718,6 +718,35 @@ describe('the escape hatch in the read access', () => {
     ).resolves.toMatchObject({ operationId: 'get-groups-groupId' });
   });
 
+  it('hides the assignments of an answer unless every person is named', async () => {
+    const { client } = fakeClient(() =>
+      Promise.resolve({
+        operationId: 'get-events-id',
+        sensitivity: 'personal',
+        root: { eventServices: [{ name: 'Person A' }] },
+      }),
+    );
+    const readWith = async (names?: 'visible-persons' | 'all') => {
+      const { read } = createReadAccess(
+        client,
+        ctxWith('standard'),
+        'special',
+        true,
+        'api',
+        undefined,
+        names,
+      );
+      return (await read.operation({ operationId: 'get-events-id' })).json;
+    };
+    expect(await readWith()).toBe('{"eventServices":"[masked]"}');
+    expect(await readWith('visible-persons')).toBe(
+      '{"eventServices":"[masked]"}',
+    );
+    expect(await readWith('all')).toBe(
+      '{"eventServices":[{"name":"Person A"}]}',
+    );
+  });
+
   it('passes the answer unmasked with the level off, but cleaned', async () => {
     const zeroWidth = String.fromCodePoint(0x200b);
     const { client } = fakeClient(() =>

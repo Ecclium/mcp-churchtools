@@ -59,6 +59,7 @@ const labels: Readonly<Record<SettingKey, string>> = Object.freeze({
   churchtoolsRequestsPerMinute: 'Anfragen je Minute',
   readOnly: 'Nur lesen',
   redaction: 'Maskierung',
+  assignmentNames: 'Namen im Dienstplan',
   pseudonymKey: 'Pseudonym-Schlüssel',
   pseudonymKeyPrevious: 'Früherer Schlüssel',
   toolsets: 'Toolsets',

@@ -519,6 +519,9 @@ export async function runEra(
   // Every call but ct_whoami and the refused blank term asks ChurchTools
   // exactly once.
   let readCalls = 0;
+  // One request more or less, where the result does not show whether the
+  // server sent it.
+  let unsureCalls = 0;
   // The tools the server lists, and those the course could not call
   // because ChurchTools gave nothing to call them with.
   let listedTools: readonly string[] = [];
@@ -1332,8 +1335,10 @@ export async function runEra(
         }
 
         // ct_services_get_assignments: service, states and the person, or
-        // none where the service hides the names. It reads the event and
-        // the services.
+        // none where the service hides the names or the account may not see
+        // the person. It reads the event and the services, and, where the
+        // service shows the name of anybody, which persons the account may
+        // see (ADR 0083).
         readCalls += 2;
         const listed = await callTool(
           'ct_services_get_assignments',
@@ -1344,12 +1349,14 @@ export async function runEra(
         const assignments = page?.['assignments'];
         let namesEnveloped = true;
         let hidden = false;
+        let named = false;
         if (Array.isArray(assignments)) {
           for (const entry of assignments) {
             if (!isRecord(entry)) continue;
             if (!seeOptional(entry['serviceName'])) namesEnveloped = false;
             const person = entry['person'];
             if (isRecord(person)) {
+              named = true;
               seeValue(person['firstName']);
               seeValue(person['lastName']);
             } else if (entry['assigned'] === true) {
@@ -1358,6 +1365,8 @@ export async function runEra(
             }
           }
         }
+        if (named) readCalls += 1;
+        else if (hidden) unsureCalls += 1;
         const assignmentsFit =
           page !== undefined &&
           sameKeys(page, [
@@ -2339,9 +2348,13 @@ export async function runEra(
 
   // ct_whoami asks ChurchTools twice, each search with a term, each read
   // by ID and each list of events, calendars, appointments and bookings
-  // once, the services, the assignments and the resources twice.
+  // once, the services and the resources twice, the assignments twice or,
+  // with persons to look up, three times.
   const requests = events.filter((line) => line['event'] === 'http_response');
-  const requestsFit = requests.length === whoamiCalls * 2 + readCalls;
+  const expectedRequests = whoamiCalls * 2 + readCalls;
+  const requestsFit =
+    requests.length >= expectedRequests &&
+    requests.length <= expectedRequests + unsureCalls;
   report['anfragen'] = requestsFit ? 'wie erwartet' : 'abweichend';
   if (!requestsFit) failures.add('anfragen');
 

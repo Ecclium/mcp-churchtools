@@ -22,9 +22,12 @@ Das Konto der Routine braucht genau diese Rechte ([Dienstkonto](../docs/betrieb/
 
 - «Events von einzelnen Kalendern sehen» (`churchservice: view events`) für die Kalender, deren Events in den Bericht gehören;
 - «Dienste einzelner Dienstkategorien sehen» (`churchservice: view servicegroup`) für die Dienstgruppen, deren Einteilungen in den Bericht gehören;
+- «Personen eines Bereiches sehen» (`churchdb: view alldata`) für die Bereiche der Personen, die der Bericht nennen soll;
 - «"Wiki" sehen» (`churchwiki: view`) sowie `churchwiki: view category` und `churchwiki: edit category` nur für die Kategorie des Berichts.
 
 Ein Recht, das keine Routine dieses Kontos braucht, etwa das Recht des Moduls `churchservice: view` oder das Bearbeiten einer weiteren Kategorie, gilt als zu weit: Der Lauf legt seinen Abschnitt dann in die Freigabe-Warteschlange, statt ihn zu schreiben. Ohne das Recht auf eine Dienstgruppe zeigt ChurchTools ein Event ohne die Einteilungen dieser Gruppe, ohne Fehler. Steht bei einem Event gar keine Einteilung, bittet der Prompt das Modell, das unter den Hinweisen zu nennen. Fehlen nur die Plätze einer von mehreren Gruppen, sieht der Bericht das nicht.
+
+Eine eingeteilte Person, die das Konto nicht sehen darf, nennt der Bericht nicht. Fehlt `churchdb: view alldata` ganz, nennt er niemanden unter «Offene Anfragen» und «Mehrfach eingeteilt», und der Prompt bittet das Modell, die Zahl der Plätze ohne Person unter den Hinweisen zu nennen. Statt des Rechts können Sie beim Runner `ECCLIUM_ASSIGNMENT_NAMES=all` setzen; dann nennt der Bericht jede eingeteilte Person ([ADR 0083](../docs/adr/0083-namen-im-dienstplan.md)).
 
 Grenzen: Ein Lauf liest höchstens 40 Events und 200 Plätze. Gibt es mehr Events oder schneidet die Grenze die Plätze des letzten Events, sagen die Daten das mit `more`, und der Prompt bittet das Modell, es unter den Hinweisen zu nennen. Sind die 200 Plätze gelesen, bevor jedes Event seine Einteilungen hat, endet der Lauf mit `run_items_exhausted`, statt Events wegzulassen. Jeder Aufruf für die Einteilungen eines Events zählt gegen das Lesebudget je Akteur und UTC-Tag aus `interactive.readBudgetPerDay` der Richtlinie, voreingestellt 200 Aufrufe ([Richtlinie](../docs/policy.md)). Jede Routine ist ein eigener Akteur ([Ereignisse des Audits](../docs/audit-events.md)). Ein Aufruf liest 25 Plätze eines Events, bei 40 Events sind es also mindestens 40 Aufrufe.
 

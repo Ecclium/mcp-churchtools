@@ -37,6 +37,7 @@ import {
   type RightsRead,
   whoamiConfigOf,
   whoamiRights,
+  withAssignmentNames,
   withCut,
 } from './accounts.js';
 
@@ -182,7 +183,11 @@ export function judgeServerRights(
   }).list();
 
   const judged = withCut(
-    serverRightsOf(offered, known, config.policy, read.granted),
+    withAssignmentNames(
+      serverRightsOf(offered, known, config.policy, read.granted),
+      config,
+      offered,
+    ),
     read.cut,
   );
   // Without a target of the interactive part, a server that writes to the
