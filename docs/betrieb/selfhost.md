@@ -102,6 +102,36 @@ cp /pfad/zum/repository/deploy/selfhost/egress/squid.conf egress/squid.conf
 
 `docker-compose.yml` ändern Sie nicht. In `.env` steht, was Docker Compose selbst liest: `MCP_HOST`, der Name des Servers, etwa `mcp.example.org`; `HTTP_PORT`, der Port am Rechner; `PUBLIC_ADDRESS`, die Adresse, an der Caddy wartet; `SERVER_DIGEST` und `RUNNER_DIGEST`, die Digests der veröffentlichten Images. Es gibt noch keine: Lassen Sie beide leer, dann nimmt das Bundle die Images aus Schritt 1. Ohne `MCP_HOST` endet jeder Befehl von Docker Compose mit einem Fehler. Bauen Sie dann die Images, wie Schritt 1 beschreibt. `server.env`, `runner.env`, `config/`, `egress/targets.conf` und `secrets/` schreibt Schritt 3.
 
+### Aus dem Bundle eines Release
+
+Sobald es einen Release gibt, ersetzt sein Bundle die Schritte 1 und 2. Noch gibt es keinen. Das Bundle enthält alle Dateien aus `deploy/selfhost/` unter ihren richtigen Namen, dazu `images.env` mit den Digests der Images. Prüfen Sie seine Herkunft, bevor Sie es entpacken; mit der Attestation als Datei braucht `gh` dafür kein Konto:
+
+```sh
+version=0.1.0
+release=https://github.com/Ecclium/mcp-churchtools/releases/download/v$version
+curl -fLO "$release/ecclium-selfhost-$version.tar.gz"
+curl -fLO "$release/ecclium-selfhost-$version.attestation.json"
+gh attestation verify "ecclium-selfhost-$version.tar.gz" \
+  --bundle "ecclium-selfhost-$version.attestation.json" \
+  --repo Ecclium/mcp-churchtools \
+  --signer-workflow Ecclium/mcp-churchtools/.github/workflows/release.yml \
+  --source-ref refs/heads/main
+```
+
+Nur wenn der letzte Befehl mit 0 endet, geht es weiter:
+
+```sh
+mkdir -m 700 /pfad/zu/ecclium
+tar -xzf "ecclium-selfhost-$version.tar.gz" -C /pfad/zu/ecclium
+cd /pfad/zu/ecclium
+cp .env.example .env
+. ./images.env
+docker pull "ghcr.io/ecclium/mcp-churchtools-server@$SERVER_DIGEST"
+docker pull "ghcr.io/ecclium/mcp-churchtools-runner@$RUNNER_DIGEST"
+```
+
+Übertragen Sie `SERVER_DIGEST` und `RUNNER_DIGEST` aus `images.env` nach `.env` und setzen Sie `MCP_HOST`. Docker Compose nimmt dann diese Images und baut keine. Spätere Fassungen holt [`update.sh`](#mit-updatesh).
+
 ## 3. Einrichten mit `ecclium init`
 
 `ecclium init` fragt nach allem, was eine erste Installation braucht, prüft jede Antwort und schreibt erst, wenn alle passen:
@@ -278,7 +308,7 @@ Kommt mit einer neuen Version eine neue `docker-compose.example.yml`, ein neues 
 
 ### Mit `update.sh`
 
-`update.sh` wechselt zwischen veröffentlichten Images ([ADR 0082](../adr/0082-aktualisieren-im-self-hosting.md)). Noch gibt es keine: Solange `SERVER_DIGEST` und `RUNNER_DIGEST` in `.env` leer sind, endet das Skript mit einem Fehler und ändert nichts. Es läuft auf dem Rechner im Ordner der Installation, als Benutzer mit Zugriff auf Docker, und braucht Docker mit Compose und buildx, `flock` und `gh`.
+`update.sh` wechselt zwischen veröffentlichten Images ([ADR 0082](../adr/0082-aktualisieren-im-self-hosting.md)). Noch gibt es keine: Solange `SERVER_DIGEST` und `RUNNER_DIGEST` in `.env` leer sind, endet das Skript mit einem Fehler und ändert nichts. Es läuft auf dem Rechner im Ordner der Installation, als Benutzer mit Zugriff auf Docker, und braucht Docker mit Compose und buildx, `flock`, `curl` und `gh`.
 
 ```sh
 ./update.sh --check
@@ -289,10 +319,11 @@ Kommt mit einer neuen Version eine neue `docker-compose.example.yml`, ein neues 
 
 - `--check` nennt die installierte und die neueste Fassung derselben Minor-Version und ändert nichts. Es endet mit 10, wenn eine neuere bereitsteht, sonst mit 0. So können Sie es selbst planen, etwa mit cron. Das Bundle wechselt nie von sich aus.
 - Ohne Option wechselt das Skript zur neuesten Patch-Version, mit `--minor` zu einer neueren Minor-Version. Lesen Sie davor im Changelog, was Sie als Betreiber tun müssen.
-- Vor jedem Wechsel prüft es die Herkunft beider Images. Ist sie nicht belegt oder fehlt `gh`, ändert es nichts. Eine Option, die das übergeht, gibt es nicht.
-- Dann hält es Runner und Server an und sichert `.env`, `config/` und beide Volumes mit dem Zustand nach `backup/<Zeitpunkt>/`, nie die Tagesschlüssel. Die Sicherung enthält das Audit. Alte Ordner löscht das Skript nicht; löschen Sie sie, wenn Sie sie nicht mehr brauchen.
-- Wird die neue Fassung nicht gesund oder lädt sie die Konfiguration nicht, kommt die vorige mit ihrem Zustand zurück, und das Skript endet mit 20. Den Zustand der gescheiterten Fassung samt Audit finden Sie in `backup/<Zeitpunkt>/gescheitert/`. Endet es mit 21, läuft auch die vorige nicht wieder; sehen Sie dann in den Logs nach.
-- `--rollback` kehrt zur vorigen Fassung zurück und behält den Zustand. Mit `--restore-state` spielt es auch den Zustand aus der Sicherung zurück; was seither geschah, liegt dann nur noch in der Sicherung dieses Aufrufs.
+- Vor jedem Wechsel holt es das Bundle der neuen Fassung vom Release und prüft dessen Herkunft. Das Bundle nennt die Digests beider Images, die Prüfung gilt also auch für sie. Ein Konto bei GitHub braucht es dafür nicht. Ist die Herkunft nicht belegt oder fehlt `gh`, ändert es nichts. Eine Option, die das übergeht, gibt es nicht.
+- Ändern sich Dateien des Bundles, etwa `docker-compose.yml` mit neuen Digests für Squid und Caddy, zeigt es die Unterschiede und fragt im Terminal, bevor es sie ersetzt. Was Sie selbst an diesen Dateien geändert haben, geht dabei verloren und liegt danach in der Sicherung. Ohne Terminal, etwa aus cron, ändert es dann nichts. Ihre eigenen Dateien ersetzt es nie: `.env` bis auf die Digests, `server.env`, `runner.env`, `config/`, `secrets/` und `egress/targets.conf`.
+- Dann hält es Runner und Server an und sichert `.env`, die Dateien des Bundles, `config/` und beide Volumes mit dem Zustand nach `backup/<Zeitpunkt>/`, nie die Tagesschlüssel. Die Sicherung enthält das Audit. Alte Ordner löscht das Skript nicht; löschen Sie sie, wenn Sie sie nicht mehr brauchen. Den neuesten braucht `--rollback`. Haben sich Dateien des Bundles geändert, starten auch Squid, Caddy und eigene Dienste des Projekts neu, sofern sie liefen.
+- Wird die neue Fassung nicht gesund oder lädt sie die Konfiguration nicht, kommt die vorige mit ihrem Zustand und ihren Dateien zurück, und das Skript endet mit 20. Den Zustand der gescheiterten Fassung samt Audit finden Sie in `backup/<Zeitpunkt>/gescheitert/`. Endet es mit 21, läuft auch die vorige nicht wieder; sehen Sie dann in den Logs nach.
+- `--rollback` kehrt zur vorigen Fassung zurück, mit ihren Dateien des Bundles, und behält den Zustand. Unterscheiden sich die Dateien, fragt es auch hier. Mit `--restore-state` spielt es auch den Zustand aus der Sicherung zurück; was seither geschah, liegt dann nur noch in der Sicherung dieses Aufrufs.
 - `config/` spielt es nie zurück, damit ein Kill-Switch, den Sie inzwischen gesetzt haben, stehen bleibt. Die gesicherte Fassung liegt als `config.tar` in der Sicherung.
 
 ## Sichern
@@ -324,4 +355,4 @@ Kann Ihr Rechner Dateien nicht dem Benutzer 65532 übergeben, etwa ein Ordner au
 8. Ein Lauf von Hand liest das Wiki, fragt das Modell und legt einen Entwurf ab, beides nur durch Squid.
 9. Das Audit des Servers übersteht `docker compose up --force-recreate`, und `audit verify` prüft danach eine Zeile mehr.
 10. `cli doctor --http` und `runner-cli doctor --runner` enden ohne Befund mit 0. Der Server liest die Rechte seines Kontos mit einer Zeile mehr im Audit, beide messen die Uhr am Stellvertreter von ChurchTools, das Token zeigt seinen letzten Gebrauch, und beide nennen das Alter des Images mit dem Tag aus `ecclium-image-date`.
-11. `update.sh` wechselt mit einer lokalen Registry und einem Stellvertreter für `gh` zwischen Images per Digest. `--check` endet mit 0 und mit 10, ohne belegte Herkunft ändert sich nichts. Eine Fassung, deren Server nie gesund wird, endet mit 20: Die vorige läuft wieder mit ihrem Zustand, und der Zustand der gescheiterten liegt daneben. Die nächste Fassung läuft, und `--rollback --restore-state` führt zurück. Die Prüfung der Herkunft gegen echte Images belegt das nicht.
+11. `update.sh` wechselt mit einer lokalen Registry und Stellvertretern für `gh` und `curl` zwischen Fassungen. `--check` endet mit 0 und mit 10. Ohne belegte Herkunft ändert sich nichts, ebenso ohne Terminal, wenn sich Dateien des Bundles ändern. Eine Fassung mit anderer Compose-Datei und anderer Vorlage für Squid, deren Server nie gesund wird, endet mit 20: Die vorige läuft wieder mit ihrem Zustand und ihren Dateien, und der Zustand der gescheiterten liegt daneben. Die nächste Fassung läuft mit den geänderten Dateien, und `--rollback --restore-state` führt zu den vorigen zurück. Die Prüfung der Herkunft an einem echten Release belegt das nicht.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# update.sh of the bundle for self-hosting (ADR 0082): changes the published
-# images of server and runner, on the host, when the operator calls it.
+# update.sh of the bundle for self-hosting (ADR 0082): changes to another
+# published version, its images and the files of the bundle, on the host,
+# when the operator calls it.
 #
 #   ./update.sh                    the newest patch of the installed minor
 #   ./update.sh --minor <0.2>      the newest patch of a newer minor
@@ -13,16 +14,21 @@
 # the one before runs again, 21 that failed too and the services need a
 # look, 64 wrong call.
 #
-# It needs Docker with Compose and buildx, flock, and gh for the check of the
-# attestations. Without a passed check nothing changes, and no option skips
-# it. It runs nothing it fetched except through Compose, in the containers
-# of the bundle.
+# It needs Docker with Compose and buildx, flock, curl, and gh for the check
+# of the attestation. It fetches the bundle of the new version from its
+# release and verifies that one file; the bundle names the digests of the
+# images, so the check covers them too. gh gets the attestation as a file,
+# since it asks for an account when it fetches one itself. Without a passed
+# check nothing changes, and no option skips it. It runs nothing it fetched
+# except through Compose, in the containers of the bundle; a new update.sh
+# runs with the next call.
 #
-# Of the files of the operator it writes only the digests in .env. The
-# backup in backup/<time>/ holds .env, config/ and both volumes of state,
-# never the volumes of keys. A way back does not touch config/: the
-# containers mount it read-only, so no version changed it, and a kill switch
-# set meanwhile must stay.
+# Files of the bundle that differ are shown and replaced only after a yes in
+# the terminal. Of the files of the operator it writes only the digests in
+# .env. The backup in backup/<time>/ holds .env, the files of the bundle,
+# config/ and both volumes of state, never the volumes of keys. A way back
+# does not touch config/: the containers mount it read-only, so no version
+# changed it, and a kill switch set meanwhile must stay.
 # In A && B || fail, fail also follows a failing B on purpose: it exits.
 # shellcheck disable=SC2015
 set -euo pipefail
@@ -37,6 +43,7 @@ readonly runner_image=ghcr.io/ecclium/mcp-churchtools-runner
 readonly repository=Ecclium/mcp-churchtools
 readonly workflow=Ecclium/mcp-churchtools/.github/workflows/release.yml
 readonly source_ref=refs/heads/main
+readonly releases=https://github.com/Ecclium/mcp-churchtools/releases/download
 readonly number='(0|[1-9][0-9]*)'
 
 say() { printf '%s\n' "$*"; }
@@ -136,17 +143,134 @@ find_target() {
     fail "Der Tag $1 führt zu Version $target_version."
 }
 
-# --- Provenance -------------------------------------------------------------
+# --- Bundle -----------------------------------------------------------------
 
-verify() {
-  local image
-  command -v gh >/dev/null ||
-    fail 'gh, das Werkzeug zur Prüfung der Herkunft, fehlt. Es wurde nichts geändert.'
-  for image in "$@"; do
-    gh attestation verify "oci://$image" --bundle-from-oci \
-      --repo "$repository" --signer-workflow "$workflow" \
-      --source-ref "$source_ref" >/dev/null ||
-      fail "Die Herkunft von $image ist nicht belegt. Es wurde nichts geändert."
+# The folder of a fetched bundle, and the one with the files to change to.
+work=''
+source=''
+# The files to replace. rebuild says that the containers must be made anew:
+# they keep a replaced file they mount, and networks may differ.
+files=()
+rebuild=''
+
+bundle_files() { (cd -- "$1" && find . -type f | sed 's|^\./||' | sort); }
+
+# Fetches and verifies the bundle of the target version.
+fetch_bundle() {
+  local name="ecclium-selfhost-$target_version" file tool
+  for tool in curl gh; do
+    command -v "$tool" >/dev/null || fail "$tool fehlt. Es wurde nichts geändert."
+  done
+  work=$(mktemp -d ./.update.XXXXXX)
+  for file in "$name.tar.gz" "$name.attestation.json"; do
+    curl --fail --silent --show-error --location --proto '=https' \
+      --max-time 300 --max-filesize 10000000 --output "$work/$file" \
+      "$releases/v$target_version/$file" ||
+      fail "$file liess sich nicht vom Release laden. Es wurde nichts geändert."
+  done
+  gh attestation verify "$work/$name.tar.gz" \
+    --bundle "$work/$name.attestation.json" \
+    --repo "$repository" --signer-workflow "$workflow" \
+    --source-ref "$source_ref" >/dev/null ||
+    fail "Die Herkunft von $name.tar.gz ist nicht belegt. Es wurde nichts geändert."
+
+  source=$work/bundle
+  mkdir "$source"
+  tar -xzf "$work/$name.tar.gz" -C "$source" &&
+    [[ -f $source/docker-compose.yml && -f $source/update.sh &&
+      -z $(find "$source" ! -type f ! -type d) ]] ||
+    fail "$name.tar.gz ist kein Bundle für das Self-Hosting. Es wurde nichts geändert."
+  while IFS= read -r file; do
+    case $file in
+      .env | server.env | runner.env | egress/targets.conf | *[!A-Za-z0-9._/-]* | \
+        backup/* | config/* | image/* | init-state/* | secrets/*)
+        fail "$name.tar.gz enthält «$file», das nicht zum Bundle gehört. Es wurde nichts geändert."
+        ;;
+    esac
+  done < <(bundle_files "$source")
+  # The draft of a release leaves the digests empty.
+  [[ $(sed -n 's/^VERSION=//p' "$source/images.env") == "$target_version" &&
+    $(digest_of SERVER_DIGEST "$source/images.env") == "$target_server" &&
+    $(digest_of RUNNER_DIGEST "$source/images.env") == "$target_runner" ]] ||
+    fail "$name.tar.gz nennt andere Images als die Registry. Es wurde nichts geändert."
+}
+
+# Fetches what the target version needs and is not here yet. The digests are
+# verified: they come from the bundle, or from .env, where an earlier change
+# wrote them.
+fetch_images() {
+  local images image
+  images=$(SERVER_DIGEST=$target_server RUNNER_DIGEST=$target_runner COMPOSE_PROFILES=tls \
+    docker compose --project-directory . --file "$source/docker-compose.yml" \
+    config --images server runner egress caddy) ||
+    fail 'Docker Compose liest die neue docker-compose.yml nicht. Es wurde nichts geändert.'
+  [[ $images == *"$server_image@$target_server"* && $images == *"$runner_image@$target_runner"* ]] ||
+    fail 'Die neue docker-compose.yml nimmt die Images nicht aus .env. Es wurde nichts geändert.'
+  tools_image=$(grep -E '(^|/)caddy:' <<<"$images") ||
+    fail 'Die neue docker-compose.yml nennt kein Image von Caddy. Es wurde nichts geändert.'
+  for image in $images; do
+    docker image inspect "$image" >/dev/null 2>&1 ||
+      docker pull --quiet "$image" >/dev/null ||
+      fail "$image liess sich nicht laden. Es wurde nichts geändert."
+  done
+}
+
+# Shows the files of the bundle that change and asks. images.env differs in
+# every version and is nothing to decide on.
+confirm_files() {
+  local file answer=''
+  while IFS= read -r file; do
+    if [[ $file == images.env ]]; then
+      files+=("$file")
+    elif ! diff -- "$file" "$source/$file" >/dev/null 2>&1; then
+      files+=("$file")
+      [[ -n $rebuild ]] || say 'Diese Dateien des Bundles ändern sich:'
+      rebuild=yes
+      if [[ -e $file ]]; then
+        diff -u -- "$file" "$source/$file" || true
+      else
+        say "Neu: $file"
+      fi
+    fi
+  done < <(bundle_files "$source")
+  [[ -n $rebuild ]] || return 0
+  say 'Was Sie selbst an diesen Dateien geändert haben, geht verloren. Die bisherigen Dateien liegen danach in der Sicherung.'
+  [[ -t 0 ]] ||
+    fail 'Geänderte Dateien des Bundles brauchen Ihre Bestätigung im Terminal. Es wurde nichts geändert.'
+  read -r -p 'Dateien ersetzen und wechseln? [j/N] ' answer || true
+  [[ $answer =~ ^[jJ]a?$ ]] || fail 'Abgebrochen. Es wurde nichts geändert.'
+}
+
+# Puts a file of a folder in the place of the one here. mv, so that a
+# running update.sh keeps the file it reads.
+put_file() {
+  local mode=644
+  if [[ $2 == update.sh ]]; then mode=755; fi
+  mkdir -p -- "$(dirname -- "$2")" && cp -- "$1/$2" "$2.new" &&
+    chmod "$mode" "$2.new" && mv -- "$2.new" "$2"
+}
+save_files() {
+  local file
+  mkdir "$backup/bundle"
+  while IFS= read -r file; do
+    if [[ -e $file ]]; then
+      mkdir -p -- "$(dirname -- "$backup/bundle/$file")"
+      cp -p -- "$file" "$backup/bundle/$file"
+    fi
+  done < <(bundle_files "$source")
+}
+replace_files() {
+  local file
+  for file in ${files[@]+"${files[@]}"}; do put_file "$source" "$file"; done
+}
+restore_files() {
+  local file
+  for file in ${files[@]+"${files[@]}"}; do
+    if [[ -e $backup/bundle/$file ]]; then
+      put_file "$backup/bundle" "$file" || return 1
+    else
+      rm -f -- "$file" || return 1
+    fi
   done
 }
 
@@ -197,10 +321,15 @@ stop_services() {
   docker compose stop runner && docker compose stop server
 }
 
-# Starts server and runner and judges them. Caddy and Squid keep running.
+# Removes the containers and networks and keeps the volumes.
+remove_containers() { COMPOSE_PROFILES=tls docker compose down </dev/null; }
+
+# Starts server and runner and judges them. Caddy and Squid keep running
+# unless files of the bundle changed; then all that ran starts again.
+services=(server runner)
 start_services() {
   docker compose up --detach --no-build --pull never --wait \
-    --wait-timeout 300 server runner </dev/null &&
+    --wait-timeout 300 "${services[@]}" </dev/null &&
     docker compose run --rm -T cli config check --http </dev/null &&
     docker compose run --rm -T runner-cli config check --runner </dev/null
 }
@@ -216,6 +345,7 @@ on_exit() {
   # A lost connection or Ctrl-C must not stop the way back.
   trap '' HUP INT PIPE TERM
   set +e
+  [[ -z $work ]] || rm -rf -- "$work"
   if [[ -z $under_way ]]; then
     rm -f .env.new
     exit "$status"
@@ -228,8 +358,10 @@ on_exit() {
       stuck 'Der Zustand der gescheiterten Fassung liess sich nicht ablegen und wurde nicht überschrieben.'
     restore_state "$backup" ||
       stuck 'Der Zustand liess sich nicht zurückspielen.'
-    cp -p "$backup/env" .env.new && mv .env.new .env ||
-      stuck '.env liess sich nicht zurücksetzen.'
+    # Before the files: Compose needs the ones it made the containers from.
+    [[ -z $rebuild ]] || remove_containers
+    restore_files && cp -p "$backup/env" .env.new && mv .env.new .env ||
+      stuck '.env und die Dateien des Bundles liessen sich nicht zurücksetzen.'
   fi
   start_services || stuck 'Die vorige Fassung startet nicht.'
   say 'Die vorige Fassung läuft wieder.'
@@ -248,22 +380,20 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Changes to the digests of server and runner, with the state of a former
-# backup when a third argument names one.
+# Changes to the target version, with the state of a former backup when an
+# argument names one.
 change_to() {
-  local images
-  images=$(SERVER_DIGEST=$1 RUNNER_DIGEST=$2 docker compose config --images server runner) ||
-    fail 'Docker Compose liest docker-compose.yml nicht. Es wurde nichts geändert.'
-  [[ $images == *"$server_image@$1"* && $images == *"$runner_image@$2"* ]] ||
-    fail 'docker-compose.yml nimmt die Images nicht aus .env. Ersetzen Sie die Datei durch die aktuelle Fassung des Bundles.'
-  # Without the profile tls the image of Caddy may not be here yet.
-  tools_image=$(COMPOSE_PROFILES=tls docker compose config --images caddy | grep -E '(^|/)caddy:') ||
-    fail 'docker-compose.yml nennt kein Image von Caddy. Es wurde nichts geändert.'
-  docker image inspect "$tools_image" >/dev/null 2>&1 ||
-    docker pull --quiet "$tools_image" >/dev/null ||
-    fail "$tools_image liess sich nicht laden. Es wurde nichts geändert."
+  local service running
   server_volume=$(state_volume server) && runner_volume=$(state_volume runner) ||
     fail 'Server und Runner haben noch keinen Container. Starten Sie das Bundle zuerst.'
+
+  if [[ -n $rebuild ]]; then
+    running=$(COMPOSE_PROFILES=tls docker compose ps --services) ||
+      fail 'Docker Compose nennt die laufenden Dienste nicht. Es wurde nichts geändert.'
+    for service in $running; do
+      [[ $service == server || $service == runner ]] || services+=("$service")
+    done
+  fi
 
   mkdir -p backup
   backup="backup/$(date -u +%Y-%m-%dT%H%M%SZ)"
@@ -273,15 +403,20 @@ change_to() {
   stop_services
   pack "$PWD/config" "$backup/config.tar"
   save_state "$backup"
+  save_files
   # Last, so that a backup with this file is complete.
   cp -p .env "$backup/env"
   say "Gesichert in $backup/."
 
   under_way=switched
-  if [[ -n ${3:-} ]]; then
-    restore_state "$3"
+  if [[ -n $rebuild ]]; then
+    remove_containers
   fi
-  write_digests "$1" "$2" "$installed_server" "$installed_runner"
+  replace_files
+  if [[ -n $1 ]]; then
+    restore_state "$1"
+  fi
+  write_digests "$target_server" "$target_runner" "$installed_server" "$installed_runner"
   start_services
   under_way=''
 }
@@ -328,7 +463,8 @@ installed=$(installed_version "$server_image@$installed_server") ||
 
 if [[ $mode != check ]]; then
   command -v flock >/dev/null || fail 'flock fehlt.'
-  exec 9<docker-compose.yml
+  # The folder, because every file in it may be replaced.
+  exec 9<.
   flock -n 9 || fail 'Ein anderer Lauf von update.sh ist noch nicht fertig.'
 fi
 
@@ -337,18 +473,17 @@ if [[ $mode == rollback ]]; then
   previous_runner=$(digest_of RUNNER_DIGEST_PREVIOUS .env)
   [[ -n $previous_server && -n $previous_runner ]] ||
     fail '.env nennt keine vorige Fassung.'
-  state=''
-  if [[ -n $restore ]]; then
-    # The newest complete backup of that version; the names sort by time.
-    for folder in backup/*/; do
-      [[ -f ${folder}env ]] || continue
-      if [[ $(digest_of SERVER_DIGEST "${folder}env") == "$previous_server" &&
-        $(digest_of RUNNER_DIGEST "${folder}env") == "$previous_runner" ]]; then
-        state=${folder%/}
-      fi
-    done
-    [[ -n $state ]] || fail 'In backup/ liegt keine Sicherung der vorigen Fassung.'
-  fi
+  # The newest complete backup of that version; the names sort by time.
+  saved=''
+  for folder in backup/*/; do
+    [[ -f ${folder}env ]] || continue
+    if [[ $(digest_of SERVER_DIGEST "${folder}env") == "$previous_server" &&
+      $(digest_of RUNNER_DIGEST "${folder}env") == "$previous_runner" ]]; then
+      saved=${folder%/}
+    fi
+  done
+  [[ -n $saved ]] || fail 'In backup/ liegt keine Sicherung der vorigen Fassung.'
+  source=$saved/bundle
   target_server=$previous_server
   target_runner=$previous_runner
 else
@@ -361,18 +496,10 @@ else
     say "Installiert ist $installed. Bereit steht $target_version; ihre Herkunft prüft erst der Wechsel mit ./update.sh."
     exit 10
   fi
-  state=''
+  fetch_bundle
 fi
 
-images=("$server_image@$target_server" "$runner_image@$target_runner")
-# A way back takes images that are still here without the registry.
-if [[ $mode != rollback ]] || ! docker image inspect "${images[@]}" >/dev/null 2>&1; then
-  verify "${images[@]}"
-  for image in "${images[@]}"; do
-    docker pull --quiet "$image" >/dev/null ||
-      fail "$image liess sich nicht laden. Es wurde nichts geändert."
-  done
-fi
+fetch_images
 target_version=$(installed_version "$server_image@$target_server") ||
   fail 'Das neue Image des Servers nennt keine gültige Version.'
 
@@ -380,6 +507,7 @@ say "Wechsel von $installed zu $target_version."
 if [[ $mode == minor ]]; then
   say 'Eine neue Minor-Version kann die Konfiguration ändern. Lesen Sie im Changelog den Abschnitt «Handlungsbedarf für Betreiber».'
 fi
-change_to "$target_server" "$target_runner" "$state"
+confirm_files
+change_to "${restore:+$saved}"
 say "Es läuft $target_version. Zurück geht es mit ./update.sh --rollback."
 show_doctor
