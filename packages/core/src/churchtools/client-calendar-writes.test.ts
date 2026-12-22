@@ -1218,7 +1218,7 @@ describe('the state of a booking for a plan', () => {
     ]);
   });
 
-  // F47: a deleted booking answers 500.
+  // F47: a deleted booking answers 500 before ChurchTools 3.139, 404 since.
   it.each([
     [404, 'churchtools_booking_missing', 'not_found'],
     [500, 'churchtools_booking_status', 'upstream'],

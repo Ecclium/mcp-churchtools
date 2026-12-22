@@ -946,8 +946,8 @@ const planAppointmentDelete = async (
 };
 
 // A new booking is deleted only while it is as the write left it. A read of
-// a deleted booking answers 500, so only the list of its days shows that it
-// is gone (F47); a list that ends before its last entry shows nothing.
+// a deleted booking answers 500 before ChurchTools 3.139, so only the list
+// of its days shows that it is gone (F47); a list that ends before its last entry shows nothing.
 const planBookingDelete = async (
   options: CalendarPlanOptions,
   ctx: TenantContext,
@@ -972,7 +972,8 @@ const planBookingDelete = async (
   try {
     read = await writes.bookingState(ctx, resourceId, bookingId);
   } catch (error) {
-    // A deleted booking reads as 500, as other failures do (F47). Only a
+    // A deleted booking reads as 404 since ChurchTools 3.139 and as 500
+    // before, as other failures do (F47). Only a
     // 404 with a list that leaves the booking out shows it gone; any other
     // failure with such a list cannot tell a deleted booking from one moved
     // to another resource, so the operator looks.

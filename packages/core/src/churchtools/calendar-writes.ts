@@ -21,7 +21,8 @@
  * as a request (`statusId` 1), never as approved, though a resource may
  * approve it by itself (F45), and deletes only the one appointment or
  * booking the write guard names to take back what Ecclium created. A
- * deleted booking cannot be read (F47); only the bookings of its day show
+ * deleted booking cannot be read (F47), with 500 before ChurchTools 3.139
+ * and 404 since, as its release notes say; only the bookings of its day show
  * that it is gone.
  *
  * @packageDocumentation
@@ -260,7 +261,8 @@ export interface CalendarWrites {
   ): Promise<void>;
   /**
    * Reads one booking with the time of ChurchTools. A deleted booking
-   * answers 500, not 404 (F47): read the bookings of its day instead.
+   * answers 500 before ChurchTools 3.139 (F47) and 404 since, as its
+   * release notes say: read the bookings of its day instead.
    *
    * @throws {EccliumError} As every read of one object.
    */

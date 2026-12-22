@@ -72,5 +72,5 @@ Gewählt ist die vierte Option, `deploy/selfhost/update.sh`.
   - **Exit-Codes:** 0 erledigt oder nichts zu tun, 10 neuere Fassung bei `--check`, 1 Fehler ohne Änderung, 20 Rückfall gelungen, 21 Rückfall gescheitert, 64 falscher Aufruf.
   - **Unterbruch:** Ctrl-C oder eine abgebrochene Verbindung während des Wechsels löst den Rückfall aus. Ein Stromausfall nicht: Dann bleiben die Dienste angehalten, bis der Betreiber sie startet.
   - **Prüfung:** `tests/selfhost-update.test.mts` führt das Skript mit Stellvertretern für Docker, `gh` und `flock` aus, `selfhost:check` mit Docker, einer Registry auf dem Rechner und drei Versionen, von denen eine nie gesund wird.
-- **Offen vor dem ersten Release:** die Prüfung der Herkunft gegen echte Images, und der Teil «Bundle» des Entscheids. `update.sh` holt noch keine geänderte Compose-Datei und keine neuen Digests für Squid und Caddy; dafür muss `release.yml` das Bundle erst als Datei mit Prüfsumme und Attestation veröffentlichen.
-- **Offen danach:** die Abschnitte zu npm und `docker run` und zu Hinweisen auf Sicherheitslücken.
+- **Offen vor dem ersten Release:** der Teil «Bundle» des Entscheids. `update.sh` holt noch keine geänderte Compose-Datei und keine neuen Digests für Squid und Caddy; dafür muss `release.yml` das Bundle erst als Datei mit Prüfsumme und Attestation veröffentlichen.
+- **Offen danach:** die Prüfung der Herkunft gegen echte Images, die es erst mit dem ersten Release gibt, die Abschnitte zu npm und `docker run` und zu Hinweisen auf Sicherheitslücken.
