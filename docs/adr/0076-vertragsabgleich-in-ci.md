@@ -45,4 +45,4 @@ Gewählt ist die vierte Option.
 
 - `scripts/contract/extract.mts` schreibt und liest den Auszug, `scripts/contract/check.mts` vergleicht in `compareContract` für beide Wege und mit `--auszug` für CI, `scripts/docs/refresh.mts` schreibt ihn mit `contractExtractText`.
 - Tests: `tests/scripts/contract-extract.test.mts` und `tests/docs/refresh.test.mts`, jede Prüfung mit einer Gegenprobe.
-- Der erste Auszug stammt vom 17.11.2026, von einer Testinstanz mit ChurchTools 3.138.
+- Der erste Auszug stammt vom 17.11.2026, von einer Testinstanz mit ChurchTools 3.138. Seit dem 22.12.2026 stammt er von 3.140, mit denselben neun bekannten Abweichungen und keiner neuen.

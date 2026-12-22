@@ -58,7 +58,7 @@ export const objectParameters: Readonly<Record<string, ObjectParameters>> =
     },
     'get-events-eventId-facts': { eventId: 'event' },
     'get-events-eventId-facts-factId': { eventId: 'event', factId: null },
-    'get-events-eventId-services-serviceId-possiblepersons': {
+    'get-events-eventId-services-serviceId-candidates': {
       eventId: 'event',
       serviceId: 'service',
     },
@@ -66,7 +66,7 @@ export const objectParameters: Readonly<Record<string, ObjectParameters>> =
     'get-events-id': { eventId: 'event' },
     'get-events-id-agenda': { eventId: 'event' },
     'get-events-id-agenda-songs': { eventId: 'event' },
-    'get-events-id-possiblepersonsforservice': { serviceId: 'service' },
+    'get-events-serviceId-candidates': { serviceId: 'service' },
     'get-group-agegroups-ageGroupId': { ageGroupId: null },
     'get-group-groupcategories-groupCategoryId': { groupCategoryId: null },
     'get-group-grouptypes-groupTypeId': { groupTypeId: null },
@@ -184,6 +184,11 @@ export const objectParameters: Readonly<Record<string, ObjectParameters>> =
       data_id: null,
     },
     'get-permissions-internal-persons-id': { personId: 'person' },
+    'get-permissions-locked': { groupId: 'group' },
+    'get-permissions-origins-global-domainType-domainId': { domainId: null },
+    'get-permissions-origins-global-group-roles-groupRoleId': {
+      groupRoleId: null,
+    },
     'get-permissions-origins-global-persons-personId': { personId: 'person' },
     'get-permissions-origins-internal-persons-personId': {
       personId: 'person',
@@ -476,9 +481,14 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
     with_deleted: true,
   },
   'get-permissions-assignment-targets': {
+    authorization: true,
+    cleanup: true,
     'domainTypes[]': true,
     groupId: true,
+    'include[]': { statistics: true },
     limit: true,
+    'order_directions[]': true,
+    'order_fields[]': true,
     page: true,
     query: true,
   },
@@ -496,6 +506,9 @@ export const sentQuery: Readonly<Record<string, SentQuery>> = frozenSentQuery({
   },
   'get-permissions-internal-groups-groupId-auths-authId-persons': {
     data_id: true,
+  },
+  'get-permissions-locked': {
+    groupId: true,
   },
   'get-permissions-origins-internal-persons-personId': {
     'group_ids[]': true,
@@ -661,8 +674,12 @@ export const classification: Readonly<Record<string, Classification>> =
       allowed('special'),
     'get-permissions-internal-persons-id': allowed('special'),
     'get-permissions-locked': allowed('special'),
+    'get-permissions-origins-global-domainType-domainId': allowed('special'),
+    'get-permissions-origins-global-group-roles-groupRoleId':
+      allowed('special'),
     'get-permissions-origins-global-persons-personId': allowed('special'),
     'get-permissions-origins-internal-persons-personId': allowed('special'),
+    'get-permissions-overview': allowed('special'),
     'get-permissions-permissionDomainType': allowed('special'),
     'get-permissions-permissionDomainType-permissionDomainId':
       allowed('special'),
@@ -684,8 +701,8 @@ export const classification: Readonly<Record<string, Classification>> =
     'get-events-id-agenda-songs': allowed('personal'),
     'get-events-eventId-facts': allowed('personal'),
     'get-events-eventId-facts-factId': allowed('personal'),
-    'get-events-eventId-services-serviceId-possiblepersons': allowed('special'),
-    'get-events-id-possiblepersonsforservice': allowed('special'),
+    'get-events-eventId-services-serviceId-candidates': allowed('special'),
+    'get-events-serviceId-candidates': allowed('special'),
     'get-eventtemplates': allowed('none'),
 
     // Allowed: Services and service groups.
@@ -745,6 +762,8 @@ export const classification: Readonly<Record<string, Classification>> =
     // something, such as the login token of a person or the hash of a
     // public page.
     'get-captcha': excluded('secret'),
+    'get-donation-receipt-access-token': excluded('secret'),
+    'get-donation-receipt-access-token-pdf': excluded('secret'),
     'get-externallogins': excluded('secret'),
     'get-externallogins-id': excluded('secret'),
     'get-externallogins-id-oidc-start': excluded('secret'),
@@ -827,6 +846,11 @@ export const classification: Readonly<Record<string, Classification>> =
     'get-finance-transactions': excluded('finance'),
     'get-finance-transactions-ids': excluded('finance'),
     'get-finance-transactions-summary': excluded('finance'),
+    'get-finance-bills-id-electronic-invoice': excluded('finance'),
+    'get-finance-donators-donatorCoupleId-receipts-delivery-preview':
+      excluded('finance'),
+    'get-finance-donators-donatorCoupleId-receipts-email-preview':
+      excluded('finance'),
     'get-finance-transactions-id': excluded('finance'),
 
     // Excluded, log: Logs and histories.
@@ -834,6 +858,7 @@ export const classification: Readonly<Record<string, Classification>> =
     'get-history': excluded('log'),
     'get-joblog': excluded('log'),
     'get-logs': excluded('log'),
+    'get-logs-domain-types': excluded('log'),
     'get-logs-statistics-login': excluded('log'),
     'get-logs-id': excluded('log'),
     'get-sync-logs': excluded('log'),
@@ -877,6 +902,7 @@ export const classification: Readonly<Record<string, Classification>> =
     'get-routines-routineId': excluded('system'),
     'get-routines-routineId-runs': excluded('system'),
     'get-securitylevels': excluded('system'),
+    'get-securitylevels-id': excluded('system'),
     'get-startpage': excluded('system'),
     'get-sync-adapters': excluded('system'),
     'get-sync-adapters-id': excluded('system'),
@@ -972,6 +998,8 @@ export const classification: Readonly<Record<string, Classification>> =
     'get-departments': excluded('scope'),
     'get-dynamicgroups': excluded('scope'),
     'get-dynamicgroups-id-ruleset': excluded('scope'),
+    'get-ccli-songs': excluded('scope'),
+    'get-ccli-songs-songNumber': excluded('scope'),
     'get-dynamicgroups-id-status': excluded('scope'),
     'get-facts': excluded('scope'),
     'get-facts-id': excluded('scope'),
@@ -984,6 +1012,7 @@ export const classification: Readonly<Record<string, Classification>> =
     'get-persons-duplicates': excluded('scope'),
     'get-persons-personid-merge-duplicateid': excluded('scope'),
     'get-persons-id-privacypolicy': excluded('scope'),
+    'get-persons-personId-consentstatus': excluded('scope'),
     'get-publicgroups-id': excluded('scope'),
     'get-publicgroups-groupId-form': excluded('scope'),
     'get-publicgroups-groupId-possiblerequesters': excluded('scope'),
@@ -1025,7 +1054,6 @@ export const classification: Readonly<Record<string, Classification>> =
     'get-publicgroups-signup-confirm-confirmationToken': excluded('media'),
     'get-saml-login': excluded('media'),
     'get-saml-metadata': excluded('media'),
-    'get-securitylevels-id': excluded('media'),
     'get-sync-adapters-proxy': excluded('media'),
     'get-sync-externalsystems-externalSystemId-adapterproxy-uri':
       excluded('media'),
@@ -1037,6 +1065,9 @@ export const classification: Readonly<Record<string, Classification>> =
 
     // Excluded, deprecated: Marked as deprecated in the OpenAPI document.
     'get-calendars-calendarId-meetingrequestpersons': excluded('deprecated'),
+    'get-events-eventId-services-serviceId-possiblepersons':
+      excluded('deprecated'),
+    'get-events-id-possiblepersonsforservice': excluded('deprecated'),
     'get-fields': excluded('deprecated'),
     'get-files-id-metadata': excluded('deprecated'),
     'get-finance-transactions-csv': excluded('deprecated'),
