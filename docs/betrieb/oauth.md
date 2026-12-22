@@ -1,6 +1,6 @@
 # OAuth-Modus mit Keycloak
 
-**In Entwicklung.** Es gibt noch keine veröffentlichte Version. Am 06. und 07.12.2026 haben sich claude.ai im Web und in der Mobile-App und ChatGPT im Web auf dem Weg dieser Seite mit Keycloak 26.8.2 angemeldet, gelesen und geschrieben ([Clients verbinden](clients.md)). Diese Seite beschreibt, wie Sie Ecclium im OAuth-Modus betreiben, damit sich claude.ai und ChatGPT anmelden, mit Keycloak 26.8 als Anmeldedienst. Die Schritte in Keycloak stehen von Hand und mit Platzhaltern da, eine fertige Datei für einen Realm gibt es nicht ([ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md)).
+**In Entwicklung.** Es gibt noch keine veröffentlichte Version. Am 06. und 07.12.2026 haben sich claude.ai im Web und in der Mobile-App und ChatGPT im Web auf dem Weg dieser Seite mit Keycloak 26.8.2 angemeldet, gelesen und geschrieben ([Clients verbinden](clients.md)). Diese Seite beschreibt, wie Sie Ecclium im OAuth-Modus betreiben, damit sich claude.ai und ChatGPT anmelden, mit Keycloak ab 26.8.4 als Anmeldedienst. Die Schritte in Keycloak stehen von Hand und mit Platzhaltern da, eine fertige Datei für einen Realm gibt es nicht ([ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md)).
 
 Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools, ebenso wenig zu Keycloak, Anthropic oder OpenAI.
 
@@ -28,7 +28,8 @@ Auf diesem Weg legen Sie für jeden Connector in Keycloak einen eigenen Client a
 
 ### Voraussetzungen
 
-- Keycloak 26.8 mit einer Datenbank, wie die Doku von Keycloak es für den Betrieb beschreibt, hinter einem Reverse-Proxy mit TLS und einem eigenen Namen im DNS, auf dieser Seite `login.example.org`. Der Server von Ecclium hat einen zweiten Namen, hier `mcp.example.org`.
+- Keycloak ab 26.8.4. Ältere Versionen haben Sicherheitslücken, die auch diesen Teil treffen: Eine umging PKCE, das der Client verlangt (CVE-2026-125652), eine andere die Prüfung der Domain einer Redirect-URI (CVE-2026-118425). Die Clients sind mit 26.8.2 geprüft, mit 26.8.4 noch nicht. Halten Sie Keycloak auf dem neuesten Stand seiner Reihe.
+- Keycloak läuft mit einer Datenbank, wie die Doku von Keycloak es für den Betrieb beschreibt, hinter einem Reverse-Proxy mit TLS und einem eigenen Namen im DNS, auf dieser Seite `login.example.org`. Der Server von Ecclium hat einen zweiten Namen, hier `mcp.example.org`.
 - Keycloak kennt seinen öffentlichen Namen: Setzen Sie die Option `hostname` auf die ganze Adresse, etwa `https://login.example.org`. Sie legt die Adressen fest, die Keycloak in Metadaten und Tokens nennt, auch für Anfragen, die ihn über ein internes Netz erreichen. Ohne sie nennt er die Adresse, unter der eine Anfrage ankam, und Aussteller und Adresse der Schlüssel passen nicht mehr zu dem, was Ecclium erwartet.
 - Ecclium erreicht Keycloak unter diesem Namen, über das DNS oder über den Reverse-Proxy, auch wenn beide auf demselben Rechner laufen. Aussteller und Adresse der Schlüssel brauchen einen Namen mit Punkt, keine IP-Adresse und nicht `localhost`. Ecclium liest die Schlüssel nur auf dem Origin des Ausstellers, bei Keycloak ist das immer so. Liegen die Schlüssel eines anderen Anmeldediensts bewusst auf einem anderen Origin, nennen Sie genau diesen in `ECCLIUM_OAUTH_KEYS_ORIGIN`.
 - Die Verwaltungskonsole von Keycloak ist nicht aus dem Internet erreichbar. Sperren Sie die Pfade der Verwaltung am Reverse-Proxy oder geben Sie ihnen mit der Option `hostname-admin` einen eigenen, nur intern erreichbaren Namen.
@@ -131,19 +132,65 @@ Lassen Sie den Schalter für OpenID Connect im Dialog aus. Mit ihm fragt ChatGPT
 
 ## Teil 2: der experimentelle Weg mit Client ID Metadata Documents
 
-Auf diesem Weg registrieren sich claude.ai und ChatGPT selbst, mit der Adresse eines Dokuments, das ihren Client beschreibt (Client ID Metadata Documents), und der Anmeldedienst setzt die Audience aus dem Parameter `resource` der Anfrage (Resource Indicators nach RFC 8707). Keycloak 26.8 führt beides als experimentelle Funktionen, die laut Hersteller mit einer späteren Version brechen können, und MCP insgesamt als experimentell. Am 07.12.2026 meldete sich claude.ai mit Keycloak 26.8.2 auf diesem Weg an, ChatGPT nicht (siehe unten). Ein Scheitern hält das Release nicht auf ([ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md)).
+Auf diesem Weg legen Sie keinen Client an und tragen kein Geheimnis ein. claude.ai und ChatGPT nennen Keycloak die Adresse eines Dokuments, das ihren Client beschreibt (Client ID Metadata Documents). Keycloak liest es und legt den Client bei der ersten Anmeldung selbst an, wenn die Adresse auf Ihrer Positivliste steht.
 
-Was dafür gilt:
+**Der Standard bleibt Teil 1.** Keycloak führt diesen Weg als experimentell. Lesen Sie vorher, was das heisst:
 
-- Ecclium braucht keine andere Einstellung: Es prüft `aud` gleich, ob Keycloak die Audience aus `resource` oder aus dem Mapper setzt.
-- Der Anmeldedienst lässt nur Clients aus einer Positivliste von Adressen zu, die Sie führen ([ADR 0037](../adr/0037-anmeldung-am-server.md)). Ein Client ausserhalb der Liste meldet sich nicht an.
-- claude.ai nimmt diesen Weg laut der Doku von Anthropic nur, wenn die Metadaten des Anmeldediensts `client_id_metadata_document_supported` nennen und öffentliche Clients ohne Geheimnis annehmen (`none` in `token_endpoint_auth_methods_supported`). Sonst versucht es Dynamic Client Registration, die Keycloak ohne Token abweist (siehe «Realm»), und die Anmeldung scheitert.
-- Die Rollen für Lesen und Schreiben, die Client-Scopes und alles unter «Konten» gelten unverändert.
+- Die Funktion kann mit jeder neuen Version von Keycloak brechen. Ein Mitwirkender von Keycloak schrieb am 16.12.2026, sie sei für den Betrieb nicht unterstützt, und eine Datenbank, mit der sie lief, lasse sich womöglich nicht mehr auf spätere Versionen bringen ([Kommentar](https://github.com/keycloak/keycloak/issues/51236#issuecomment-7772991345)). Nehmen Sie dafür ein Keycloak, das nur Ecclium dient, und sichern Sie seine Datenbank, bevor Sie die Funktion einschalten und vor jeder Aktualisierung.
+- Keycloak ruft Adressen ab, die ein Client ihm nennt. Mehrere Fehlerberichte dazu sind offen, etwa zu Namen, die auf eine private Adresse zeigen ([Threat Model](../threat-model.md), Restrisiken, «OAuth-Modus»). Die Positivliste unten ist deshalb Pflicht.
+- Wer Dokumente unter einer Domain der Positivliste ablegen kann, kann einen Client anmelden. Keycloak prüft die Domain, nicht die genaue Adresse.
 
-Die Schalter und Schritte dafür beschreibt die Doku von Keycloak im Leitfaden zu MCP. Im Test mit den Clients lief Keycloak 26.8.2 mit `--features=cimd,resource-indicators`, mit einer Richtlinie für Clients mit dem Executor `client-id-metadata-document`, einer Positivliste der Domains `claude.ai`, `chatgpt.com` und `openai.com` und der Bedingung `client-id-uri` ([Befunde](../research/mcp-clients-ueber-http.md#test-mit-den-clients)):
+Geprüft ist dieser Weg erst in Teilen. Am 07.12.2026 meldete sich claude.ai mit Keycloak 26.8.2 an, und die Tools liefen. ChatGPT wies Keycloak 26.8.2 ab, weil es ein Feld im Dokument von ChatGPT nicht kannte; ab 26.8.4 ist das behoben. Am 23.12.2026 kamen an Keycloak 26.8.4 beide Clients bis zum Anmeldeformular ([Befunde](../research/anmeldedienst-keycloak.md#client-id-metadata-documents-probe-vom-23122026)). Anmeldung, Token und Tools mit 26.8.4 und die Richtlinie für PKCE unten sind noch nicht geprüft. Die Schritte stehen nach der Doku von Keycloak da, [«Integrating with Model Context Protocol (MCP)»](https://www.keycloak.org/securing-apps/mcp-authz-server).
 
-- **claude.ai:** Im Dialog bleibt das Feld «OAuth-Client» auf «OAuth-Client von Claude (CIMD)», ohne Kennung und Geheimnis. Keycloak zeigte eine Seite, auf der die Person dem Client zustimmt, danach liefen die Tools.
-- **ChatGPT:** Keycloak antwortete mit 400 und der Meldung «Client Metadata fetch failed», auch ohne Tunnel. Das Dokument von ChatGPT war erreichbar und nennt als Anmeldung am Token-Endpunkt `private_key_jwt`; die Ursache ist nicht gefunden. Nehmen Sie für ChatGPT den Weg aus Teil 1.
+### Was aus Teil 1 gilt
+
+Richten Sie zuerst alles aus Teil 1 ein, ausser «Ein Client je Connector» und den beiden Abschnitten zu den Connectoren: Realm, Rollen, Client-Scopes mit ihrem Audience-Mapper, Konten und Ecclium. Clients aus Teil 1 dürfen daneben bestehen bleiben. Drei Dinge sind anders:
+
+- **Scopes für alle Clients:** Keycloak legt den Client selbst an und gibt ihm die Client-Scopes des Realms. Setzen Sie unter «Client scopes» des Realms `ecclium:read` und `ecclium:write` beide auf «Optional». Wer lesen und schreiben darf, entscheiden weiter die Rollen. Legen Sie in diesem Realm keine Client-Scopes für anderes an: Ein Dokument kann in seinem Feld `scope` jeden Client-Scope des Realms verlangen.
+- **Typ des Tokens:** Der Schalter für `at+jwt` sitzt im Client, den es vorher nicht gibt. Setzen Sie bei Ecclium `ECCLIUM_OAUTH_ALLOW_JWT_TYP=true`. Dann trennen nur Audience und Scope ein Zugriffstoken von einem ID-Token, auch für Clients aus Teil 1.
+- **Registrierung ohne Token:** Die Probe aus «Realm» muss weiter 403 ergeben. Client ID Metadata Documents brauchen Dynamic Client Registration nicht.
+
+### 1. PKCE erzwingen
+
+Beginnen Sie damit, denn die Richtlinie wirkt nur auf Clients, die Keycloak danach anlegt. Im Profil aus Schritt 3 wirkt der Executor `pkce-enforcer` nicht, er braucht eine eigene Richtlinie ([Fehlerbericht](https://github.com/keycloak/keycloak/issues/52795)):
+
+1. Legen Sie unter «Realm settings», «Client policies», «Profiles» das Profil `ecclium-pkce` an, mit dem Executor `pkce-enforcer` und «Auto-configure» an.
+2. Legen Sie unter «Policies» die Richtlinie `ecclium-pkce` an, mit der Bedingung `client-updater-context` und dem Wert `ByAnonymous`, und ordnen Sie ihr das Profil `ecclium-pkce` zu.
+
+Prüfen Sie nach der ersten Anmeldung unter «Clients», dass beim neuen Client PKCE verlangt ist, mit der Methode `S256`. Fehlt es, stellen Sie es dort von Hand ein.
+
+### 2. Keycloak mit der Funktion starten
+
+Starten Sie Keycloak ab 26.8.4 mit `--features=cimd`. Schalten Sie `resource-indicators` nicht dazu: Die Audience setzt der Mapper aus Teil 1, und mit dieser zweiten experimentellen Funktion weist Keycloak laut seiner Doku eine Anfrage mit `resource` ab, wenn der Server nicht zusätzlich als eigener Client mit seiner Adresse eingerichtet ist. Clients aus Teil 1, die `resource` senden, könnten sich dann nicht mehr anmelden.
+
+### 3. Positivliste
+
+Legen Sie unter «Realm settings», «Client policies», «Profiles» das Profil `ecclium-cimd` an, mit dem Executor `client-id-metadata-document`:
+
+| Einstellung                                               | Wert                                                                 | Warum                                                                          |
+| --------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| «Allow http scheme»                                       | aus                                                                  | Dokumente kommen nur über `https`.                                             |
+| «Trusted domains»                                         | `claude.ai`, `chatgpt.com`, `openai.com`, `persistent.oaistatic.com` | Gilt für jede Adresse im Dokument, auch für Logo und Bedingungen.              |
+| «Restrict same domain»                                    | aus                                                                  | Logo und Bedingungen von ChatGPT liegen auf anderen Domains als sein Dokument. |
+| «Only Allow Confidential Client»                          | aus                                                                  | claude.ai ist ein öffentlicher Client ohne Geheimnis.                          |
+| «Accept Public Client with Confidential-only Grant Types» | an                                                                   | Das Dokument von claude.ai nennt eine solche Art; Keycloak lässt sie dann weg. |
+
+Legen Sie dann unter «Policies» die Richtlinie `ecclium-cimd` an, mit der Bedingung `client-id-uri`, «URI scheme» `https` und «Trusted domains» `claude.ai` und `chatgpt.com`, und ordnen Sie ihr das Profil `ecclium-cimd` zu. Diese kürzere Liste entscheidet, wer überhaupt ein Dokument nennen darf.
+
+Nehmen Sie nur auf, was Sie brauchen: Für claude.ai allein genügt an beiden Stellen `claude.ai`. Tragen Sie die Domains einzeln ein, nie mit `*`; eine leere Liste lässt niemanden zu. Ändert ein Anbieter sein Dokument, kann eine Domain fehlen; dann meldet Keycloak «Invalid Client ID: domain not allowed.», und sein Log nennt den Host. Nehmen Sie ihn nur auf, wenn er dem Anbieter gehört.
+
+### 4. Prüfen und verbinden
+
+Rufen Sie `ecclium doctor --http` auf. Die Zeile zu Client ID Metadata Documents sagt, ob die Metadaten von Keycloak nennen, was claude.ai und ChatGPT suchen ([Prüfen mit `ecclium doctor`](doctor.md)). Fehlt es, versucht claude.ai laut der Doku von Anthropic Dynamic Client Registration, die Keycloak abweist.
+
+- **claude.ai:** Lassen Sie im Dialog aus Teil 1 das Feld «OAuth-Client» auf «OAuth-Client von Claude (CIMD)» stehen, ohne Kennung und Geheimnis.
+- **ChatGPT:** Wählen Sie beim Anlegen des Servers die Anmeldung über Client ID Metadata Documents, ohne Zugangsdaten. Der Schalter für OpenID Connect bleibt aus.
+
+Keycloak zeigt nach der Anmeldung eine Seite, auf der die Person dem Client zustimmt. Sagen Sie den Personen, dass dort nur claude.ai oder ChatGPT stehen darf und sie nur zustimmen, wenn sie die Verbindung selbst begonnen haben.
+
+### Den Weg wieder schliessen
+
+Schalten Sie unter «Policies» die Richtlinie `ecclium-cimd` aus und löschen Sie unter «Clients» die Clients, deren Kennung mit `https://` beginnt. Löschen allein genügt nicht: Solange die Richtlinie gilt, legt Keycloak den Client bei der nächsten Anmeldung neu an. Ein schon ausgestelltes Zugriffstoken gilt bis zu seinem Ablauf.
 
 ## Fehlersuche
 
@@ -173,11 +220,12 @@ Ein Aufruf eines Schreib-Tools ohne den Scope für das Schreiben ist kein Fehlve
 
 ### Meldungen der Clients
 
-Manche Fehler zeigen sich nur im Client oder in Keycloak, weil die Anfrage Ecclium nie erreicht. Diese sah der Test mit den Clients am 06. und 07.12.2026 ([Befunde](../research/mcp-clients-ueber-http.md#test-mit-den-clients)):
+Manche Fehler zeigen sich nur im Client oder in Keycloak, weil die Anfrage Ecclium nie erreicht. Diese sah der Test mit den Clients am 06. und 07.12.2026 ([Befunde](../research/mcp-clients-ueber-http.md#test-mit-den-clients)), die letzte Zeile die Probe vom 23.12.2026 ([Befunde](../research/anmeldedienst-keycloak.md#client-id-metadata-documents-probe-vom-23122026)):
 
-| Was Sie sehen                                                                                                                                                                                                                  | Ursache                                                                                                                                          | Was Sie tun                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| claude.ai meldet nach der Anmeldung, der Anmeldedienst habe die Verbindung abgelehnt und eine Person mit Verwaltungsrechten müsse sie zulassen. Das Log von Keycloak nennt beim Tausch des Codes `invalid_client_credentials`. | Das Geheimnis im Connector stimmt nicht, etwa weil beim Kopieren ein Teil fehlte. Ein Doppelklick markiert ein Geheimnis mit `-` oft nicht ganz. | Das Geheimnis ganz kopieren, den Connector trennen und neu verbinden.                  |
-| ChatGPT kehrt ohne Anmeldeformular zurück, Keycloak leitet mit `invalid_scope` zurück.                                                                                                                                         | Der Schalter für OpenID Connect ist an, ChatGPT fragt `email` an.                                                                                | Den Server in ChatGPT mit ausgeschaltetem Schalter neu anlegen.                        |
-| Keycloak zeigt eine Fehlerseite statt der Anmeldung, die Anfrage an `…/auth` endet mit 400.                                                                                                                                    | Der Client des Connectors fehlt im Realm, etwa nach einem neu angelegten Realm, oder die Redirect-URI passt nicht.                               | Kennung und Redirect-URI des Clients in Keycloak prüfen und den Connector neu anlegen. |
-| Keycloak meldet «Client Metadata fetch failed».                                                                                                                                                                                | ChatGPT auf dem Weg mit Client ID Metadata Documents (Teil 2).                                                                                   | Für ChatGPT den Weg aus Teil 1 nehmen.                                                 |
+| Was Sie sehen                                                                                                                                                                                                                  | Ursache                                                                                                                                          | Was Sie tun                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| claude.ai meldet nach der Anmeldung, der Anmeldedienst habe die Verbindung abgelehnt und eine Person mit Verwaltungsrechten müsse sie zulassen. Das Log von Keycloak nennt beim Tausch des Codes `invalid_client_credentials`. | Das Geheimnis im Connector stimmt nicht, etwa weil beim Kopieren ein Teil fehlte. Ein Doppelklick markiert ein Geheimnis mit `-` oft nicht ganz. | Das Geheimnis ganz kopieren, den Connector trennen und neu verbinden.                        |
+| ChatGPT kehrt ohne Anmeldeformular zurück, Keycloak leitet mit `invalid_scope` zurück.                                                                                                                                         | Der Schalter für OpenID Connect ist an, ChatGPT fragt `email` an.                                                                                | Den Server in ChatGPT mit ausgeschaltetem Schalter neu anlegen.                              |
+| Keycloak zeigt eine Fehlerseite statt der Anmeldung, die Anfrage an `…/auth` endet mit 400.                                                                                                                                    | Der Client des Connectors fehlt im Realm, etwa nach einem neu angelegten Realm, oder die Redirect-URI passt nicht.                               | Kennung und Redirect-URI des Clients in Keycloak prüfen und den Connector neu anlegen.       |
+| Keycloak meldet «Client Metadata fetch failed».                                                                                                                                                                                | ChatGPT auf dem Weg aus Teil 2 mit Keycloak vor 26.8.4, oder Keycloak erreicht das Dokument nicht.                                               | Keycloak auf 26.8.4 oder neuer bringen und prüfen, ob es das Internet über `https` erreicht. |
+| Keycloak meldet «Invalid Client ID: domain not allowed.».                                                                                                                                                                      | Eine Domain aus dem Dokument des Clients fehlt auf der Positivliste (Teil 2).                                                                    | Den Host im Log von Keycloak lesen und die Positivliste prüfen.                              |
