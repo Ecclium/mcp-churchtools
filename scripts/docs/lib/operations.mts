@@ -3,7 +3,8 @@
  * instance, in the format `ecclium.docs.operations.v1` of the docs index
  * (ADR 0066): per operation its ID, method, path, tags, texts, whether it
  * is deprecated, its parameters, the body of its request and its answers,
- * with schemas cut to {@link factDepth} steps.
+ * with schemas cut to {@link factDepth} steps. In an answer with an error
+ * a schema with a name stands with its name alone.
  *
  * Never taken: `servers`, `example`, `examples`, `default`,
  * `externalDocs`, `security` and any extension `x-…`, because they carry
@@ -343,6 +344,7 @@ function contentOf(
   value: unknown,
   where: string,
   context: Context,
+  isError = false,
 ): Record<string, unknown>[] {
   if (value === undefined) {
     return [];
@@ -365,7 +367,13 @@ function contentOf(
     const body = value[mediaType];
     const entry: Record<string, unknown> = { mediaType };
     if (isObject(body) && body['schema'] !== undefined) {
-      entry['schema'] = shapeOf(body['schema'], 0, `${at}.schema`, context);
+      const shape = shapeOf(body['schema'], 0, `${at}.schema`, context);
+      // From 3.140 on the document gives the same error object with nearly
+      // every operation, more than all other answers together (ADR 0066).
+      entry['schema'] =
+        isError && shape['ref'] !== undefined
+          ? shapeOf(body['schema'], factDepth, `${at}.schema`, context)
+          : shape;
     }
     return entry;
   });
@@ -597,7 +605,12 @@ function responsesOf(
     if (text !== undefined) {
       out['description'] = text;
     }
-    out['content'] = contentOf(response['content'], `${at}.content`, context);
+    out['content'] = contentOf(
+      response['content'],
+      `${at}.content`,
+      context,
+      /^[45]/.test(status),
+    );
     return out;
   });
 }
