@@ -188,12 +188,16 @@ const runnerSettings = new Map(assignmentsOf(bundle('runner.env.example')));
 const composeSettings = new Map(assignmentsOf(bundle('.env.example')));
 
 /** A value of the Compose file with the values of .env in it. */
-const interpolated = (value: string): string =>
+const interpolated = (
+  value: string,
+  settings: ReadonlyMap<string, string> = composeSettings,
+): string =>
   value.replace(
-    /\$\{([A-Z][A-Z0-9_]*)(?::([?-])([^}]*))?\}/g,
+    /\$\{([A-Z][A-Z0-9_]*)(?::([?+-])([^}]*))?\}/g,
     (_, name: string, kind: string | undefined, fallback: string) => {
-      const set = composeSettings.get(name);
-      if (set !== undefined && set !== '') return set;
+      const set = settings.get(name) ?? '';
+      if (kind === '+') return set === '' ? '' : fallback;
+      if (set !== '') return set;
       expect(kind, name).toBe('-');
       return fallback;
     },
@@ -372,11 +376,14 @@ describe('the services of the bundle', () => {
 describe('the images of the bundle', () => {
   const local = (image: string): string => image.replace(/:dev$/, ':local');
 
-  it('are the two images of Ecclium under the tag local, never pulled', () => {
+  it('are without a digest the two images of Ecclium under the tag local, never pulled', () => {
     expect(imageNames.server).toMatch(/:dev$/);
     expect(imageNames.runner).toMatch(/:dev$/);
     const images = Object.fromEntries(
-      ecclium.map((name) => [name, serviceOf(name).get('image')?.inline]),
+      ecclium.map((name) => [
+        name,
+        interpolated(serviceOf(name).get('image')?.inline ?? ''),
+      ]),
     );
     expect(images).toEqual({
       server: local(imageNames.server),
@@ -389,6 +396,34 @@ describe('the images of the bundle', () => {
     for (const name of ecclium) {
       expect(serviceOf(name).get('pull_policy')?.inline, name).toBe('never');
     }
+  });
+
+  it('are with a digest in .env the published ones, never by a tag alone', () => {
+    const digests = {
+      server: `sha256:${'a'.repeat(64)}`,
+      runner: `sha256:${'b'.repeat(64)}`,
+    };
+    const settings = new Map([
+      ['SERVER_DIGEST', digests.server],
+      ['RUNNER_DIGEST', digests.runner],
+    ]);
+    const published = (role: 'server' | 'runner'): string =>
+      `ghcr.io/ecclium/mcp-churchtools-${role}@${digests[role]}`;
+    expect(
+      Object.fromEntries(
+        ecclium.map((name) => [
+          name,
+          interpolated(serviceOf(name).get('image')?.inline ?? '', settings),
+        ]),
+      ),
+    ).toEqual({
+      server: published('server'),
+      runner: published('runner'),
+      cli: published('server'),
+      'runner-cli': published('runner'),
+      init: published('server'),
+      'fix-perms': published('runner'),
+    });
   });
 
   it('are built only by server and runner, from the context in image/ with the stages of the Dockerfile', () => {
@@ -833,10 +868,11 @@ describe('the files of ecclium init', () => {
 describe('the variables of .env', () => {
   it('are the ones the Compose file names, with its defaults', () => {
     const used = new Map(
-      [...compose.matchAll(/\$\{([A-Z][A-Z0-9_]*)(?::([?-])([^}]*))?\}/g)].map(
+      [...compose.matchAll(/\$\{([A-Z][A-Z0-9_]*)(?::([?+-])([^}]*))?\}/g)].map(
         ([, name = '', kind, fallback]) => [
           name,
-          kind === '-' ? fallback : undefined,
+          // Without a digest the bundle takes the images built locally.
+          name.endsWith('_DIGEST') ? '' : kind === '-' ? fallback : undefined,
         ],
       ),
     );
