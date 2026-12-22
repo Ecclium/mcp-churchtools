@@ -365,18 +365,16 @@ describe('ct_wiki_pages_list', () => {
     }
   });
 
-  it('names both rights when ChurchTools refuses the list', async () => {
+  it('names both rights as needed, and none as missing, when ChurchTools refuses the list', async () => {
     const { double, call } = setup();
     double.intercept({ path: atPages, method: 'GET' }).reply(403, '{}', json);
     const outcome = await call('ct_wiki_pages_list', { categoryId: 4 });
     expect(!outcome.ok && outcome.error).toEqual({
       code: 'permission',
       message: categoryRefused,
-      missingRights: [
-        { module: 'churchwiki', right: 'view' },
-        { module: 'churchwiki', right: 'view category' },
-      ],
     });
+    expect(categoryRefused).toContain('"view" in churchwiki');
+    expect(categoryRefused).toContain('"view category" for this category');
   });
 
   it.each([
@@ -483,10 +481,6 @@ describe('ct_wiki_page_get', () => {
       {
         code: 'permission',
         message: categoryRefused,
-        missingRights: [
-          { module: 'churchwiki', right: 'view' },
-          { module: 'churchwiki', right: 'view category' },
-        ],
       },
     ],
   ])(

@@ -95,11 +95,7 @@ const execute = async ({
       if (isEccliumError(error) && error.code === 'not_found') {
         throw new EccliumError('not_found', pageNotFound);
       }
-      return refusedFor(
-        error,
-        [wikiViewRight, wikiCategoryRight],
-        categoryRefused,
-      );
+      return refusedFor(error, [], categoryRefused);
     });
   // The parts come from the text as ChurchTools stores it, so the same
   // version always gives the same parts.

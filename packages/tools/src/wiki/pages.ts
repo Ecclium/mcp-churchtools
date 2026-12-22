@@ -97,9 +97,7 @@ const execute = async ({
 }: ToolCall<Input>): Promise<Output> => {
   const { pages, more } = await read
     .wikiPages(categoryId, page)
-    .catch((error: unknown) =>
-      refusedFor(error, [wikiViewRight, wikiCategoryRight], categoryRefused),
-    );
+    .catch((error: unknown) => refusedFor(error, [], categoryRefused));
   return {
     categoryId,
     page,
