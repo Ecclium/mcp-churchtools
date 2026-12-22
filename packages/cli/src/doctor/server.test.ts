@@ -355,7 +355,11 @@ const keysPath = '/realms/gemeinde/protocol/openid-connect/certs';
 // A double of the sign-in service for each transport the start builds,
 // and how often each was destroyed.
 const signInService = (
-  options: { readonly down?: boolean; readonly keys?: number } = {},
+  options: {
+    readonly down?: boolean;
+    readonly keys?: number;
+    readonly metadata?: Readonly<Record<string, unknown>>;
+  } = {},
 ) => {
   const ends: number[] = [];
   const jwks = {
@@ -387,6 +391,7 @@ const signInService = (
               : {
                   issuer: issuerUrl,
                   jwks_uri: `https://auth.example.net${keysPath}`,
+                  ...options.metadata,
                 },
           ),
           responseOptions: json,
@@ -895,6 +900,42 @@ describe('ecclium doctor for a server', () => {
     expect(two.stdout).toContain(
       'Anmeldedienst: Metadaten und Schlüssel sind lesbar. Der Anmeldedienst aus ‹ECCLIUM_OAUTH_ISSUER› nennt 2 Schlüssel, mit denen der Server ein JWT prüfen kann.',
     );
+  });
+
+  it('says whether the sign-in service announces client ID metadata documents, and never counts it', async () => {
+    const { doctor } = setup({
+      extra: {
+        ECCLIUM_OAUTH_ISSUER: issuerUrl,
+        ECCLIUM_OAUTH_RESOURCE: 'http://127.0.0.1:8765/mcp',
+      },
+    });
+    const lineWith = async (metadata: Record<string, unknown>) => {
+      const { code, stdout } = await doctor({
+        target: 'http',
+        createOAuthTransport: signInService({ metadata }).create,
+      });
+      expect(code).toBe(exitCodes.ok);
+      return stdout.filter((line) =>
+        line.includes('Client ID Metadata Documents'),
+      );
+    };
+    const announced = { client_id_metadata_document_supported: true };
+    const none = { token_endpoint_auth_methods_supported: ['none'] };
+    const s256 = { code_challenge_methods_supported: ['S256'] };
+    await expect(lineWith({ ...none, ...s256 })).resolves.toEqual([
+      'Client ID Metadata Documents: Der Anmeldedienst kündigt sie nicht an. claude.ai und ChatGPT brauchen dort je einen vorab registrierten Client.',
+    ]);
+    await expect(lineWith({ ...announced, ...none, ...s256 })).resolves.toEqual(
+      [
+        'Client ID Metadata Documents: Der Anmeldedienst kündigt sie an, mit den Angaben, die claude.ai und ChatGPT in den Metadaten suchen. Seine Positivliste und PKCE prüft ‹ecclium doctor› nicht.',
+      ],
+    );
+    await expect(lineWith({ ...announced, ...s256 })).resolves.toEqual([
+      'Hinweis: Der Anmeldedienst kündigt Client ID Metadata Documents an, in seinen Metadaten fehlt aber ‹none› in ‹token_endpoint_auth_methods_supported›. claude.ai oder ChatGPT melden sich so womöglich nicht auf diesem Weg an.',
+    ]);
+    await expect(lineWith(announced)).resolves.toEqual([
+      'Hinweis: Der Anmeldedienst kündigt Client ID Metadata Documents an, in seinen Metadaten fehlt aber ‹none› in ‹token_endpoint_auth_methods_supported› und ‹S256› in ‹code_challenge_methods_supported›. claude.ai oder ChatGPT melden sich so womöglich nicht auf diesem Weg an.',
+    ]);
   });
 
   it('counts a sign-in service the start cannot read', async () => {

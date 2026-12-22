@@ -11,6 +11,7 @@
  *
  * @packageDocumentation
  */
+import type { OAuthClientDocuments } from '@ecclium/mcp-churchtools-core';
 import type {
   DirectProbe,
   EgressTargetProbe,
@@ -886,13 +887,31 @@ export function httpTokensSection(
   return { lines, findings };
 }
 
+// What the metadata of the sign-in service say about Client ID Metadata
+// Documents. Never a finding: with clients registered before, the promised
+// way, the server works whatever they say (ADR 0074).
+const clientDocumentsLine = (documents: OAuthClientDocuments): string => {
+  if (!documents.announced) {
+    return 'Client ID Metadata Documents: Der Anmeldedienst kündigt sie nicht an. claude.ai und ChatGPT brauchen dort je einen vorab registrierten Client.';
+  }
+  const missing = [
+    ...(documents.publicClients
+      ? []
+      : ['‹none› in ‹token_endpoint_auth_methods_supported›']),
+    ...(documents.s256 ? [] : ['‹S256› in ‹code_challenge_methods_supported›']),
+  ];
+  return missing.length === 0
+    ? 'Client ID Metadata Documents: Der Anmeldedienst kündigt sie an, mit den Angaben, die claude.ai und ChatGPT in den Metadaten suchen. Seine Positivliste und PKCE prüft ‹ecclium doctor› nicht.'
+    : `Hinweis: Der Anmeldedienst kündigt Client ID Metadata Documents an, in seinen Metadaten fehlt aber ${missing.join(' und ')}. claude.ai oder ChatGPT melden sich so womöglich nicht auf diesem Weg an.`;
+};
+
 /**
- * The line of the sign-in service of the server over HTTP. Its issuer
+ * The lines of the sign-in service of the server over HTTP. Its issuer
  * names a host of the parish, so it shows only with `--show-values`.
  *
  * @param check - How the sign-in service came out.
  * @param showValues - Whether the issuer shows.
- * @returns The line and whether it is a finding.
+ * @returns The lines and whether one is a finding.
  * @example
  * ```ts
  * signInSection(await checkSignIn({ config, now }), false);
@@ -921,6 +940,7 @@ export function signInSection(
       return {
         lines: [
           `Anmeldedienst: Metadaten und Schlüssel sind lesbar. ${service} nennt ${held}.`,
+          clientDocumentsLine(check.clientDocuments),
         ],
         findings: 0,
       };

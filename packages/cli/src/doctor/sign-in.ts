@@ -10,7 +10,10 @@
  *
  * @packageDocumentation
  */
-import type { EccliumConfig } from '@ecclium/mcp-churchtools-core';
+import type {
+  EccliumConfig,
+  OAuthClientDocuments,
+} from '@ecclium/mcp-churchtools-core';
 import {
   createLogger,
   createStderrWriter,
@@ -28,7 +31,13 @@ export type SignInCheck =
   /** `ECCLIUM_OAUTH_ISSUER` is not set: only bearer tokens sign in. */
   | { readonly kind: 'unset' }
   /** Metadata and keys read; how many keys the server may use. */
-  | { readonly kind: 'ready'; readonly issuer: string; readonly keys: number }
+  | {
+      readonly kind: 'ready';
+      readonly issuer: string;
+      readonly keys: number;
+      /** What the metadata say about clients with a metadata document. */
+      readonly clientDocuments: OAuthClientDocuments;
+    }
   /** The start of the OAuth mode failed, with its text. */
   | { readonly kind: 'failed'; readonly issuer: string; readonly text: string };
 
@@ -96,5 +105,6 @@ export async function checkSignIn(
     kind: 'ready',
     issuer: oauth.issuer,
     keys: started.keys,
+    clientDocuments: started.clientDocuments,
   });
 }

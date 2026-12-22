@@ -82,6 +82,7 @@ describe('readOAuthMetadata', () => {
       ok: true,
       keysOrigin: 'https://login.example.org',
       keysPath: '/realms/ecclium/protocol/openid-connect/certs',
+      clientDocuments: { announced: false, publicClients: false, s256: false },
     });
     expect(asked).toEqual([places[0]]);
   });
@@ -95,6 +96,30 @@ describe('readOAuthMetadata', () => {
     const result = await readOAuthMetadata({ issuer, read });
     expect(result.ok).toBe(true);
     expect(asked).toEqual(places);
+  });
+
+  it('says what the metadata tell clients with a metadata document (ADR 0037)', async () => {
+    const said = async (members: Record<string, unknown>) => {
+      const { read } = reader(metadata(members));
+      const result = await readOAuthMetadata({ issuer, read });
+      return result.ok ? result.clientDocuments : result.problem;
+    };
+    await expect(
+      said({
+        client_id_metadata_document_supported: true,
+        token_endpoint_auth_methods_supported: ['private_key_jwt', 'none'],
+        code_challenge_methods_supported: ['plain', 'S256'],
+      }),
+    ).resolves.toEqual({ announced: true, publicClients: true, s256: true });
+    // Only the boolean true and an entry of a list count, never a text
+    // that contains the value.
+    await expect(
+      said({
+        client_id_metadata_document_supported: 'true',
+        token_endpoint_auth_methods_supported: 'none',
+        code_challenge_methods_supported: ['s256', ['S256']],
+      }),
+    ).resolves.toEqual({ announced: false, publicClients: false, s256: false });
   });
 
   it('refuses keys on another origin than the issuer (ADR 0074)', async () => {
@@ -122,6 +147,7 @@ describe('readOAuthMetadata', () => {
       ok: true,
       keysOrigin,
       keysPath: '/ecclium/jwks',
+      clientDocuments: { announced: false, publicClients: false, s256: false },
     });
     // The allowed origin replaces that of the issuer, it does not add one.
     const refused = reader(metadata());
@@ -269,7 +295,7 @@ describe('readOAuthMetadata', () => {
     });
   });
 
-  it('returns nothing of the answer but the checked origin and path', async () => {
+  it('returns nothing of the answer but the checked origin and path and three booleans', async () => {
     const { read } = reader(
       metadata({
         registration_endpoint: `${issuer}/clients`,
@@ -278,6 +304,7 @@ describe('readOAuthMetadata', () => {
     );
     const result = await readOAuthMetadata({ issuer, read });
     expect(Object.keys(result).sort()).toEqual([
+      'clientDocuments',
       'keysOrigin',
       'keysPath',
       'ok',

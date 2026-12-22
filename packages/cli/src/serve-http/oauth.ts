@@ -25,6 +25,7 @@ import {
   type OAuthKeysProblem,
   type OAuthMetadataProblem,
   type OAuthMetadataResult,
+  type OAuthClientDocuments,
   oauthMetadataPaths,
   type OAuthSettings,
   readOAuthMetadata,
@@ -68,6 +69,8 @@ export type OAuthStart =
       readonly transport: OAuthTransport;
       /** How many keys the first fetch brought that the server may use. */
       readonly keys: number;
+      /** What the metadata say about clients with a metadata document. */
+      readonly clientDocuments: OAuthClientDocuments;
     }
   | { readonly ok: false; readonly code: ExitCode; readonly text: string };
 
@@ -193,7 +196,13 @@ export async function startOAuth(
       clock,
       keys: cache,
     });
-    return Object.freeze({ ok: true, check, transport, keys: loaded.size });
+    return Object.freeze({
+      ok: true,
+      check,
+      transport,
+      keys: loaded.size,
+      clientDocuments: metadata.clientDocuments,
+    });
   } catch {
     await destroy(keysTransport);
     return Object.freeze({
