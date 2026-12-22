@@ -57,9 +57,16 @@
 //    0 and no finding; the server reads its rights with one line in its
 //    audit, the clock is measured, the token shows its last use, and both
 //    give the age of the image by the day of the context.
+// 11. update.sh: with both images by digest from a registry on loopback and
+//    a stand-in for gh, --check ends with 0 and with 10; without an
+//    attestation nothing changes; a version whose server never gets healthy
+//    ends with 20, the version before runs again with its state, and the
+//    state of the failed one lies beside the backup; the next version ends
+//    with 0, and --rollback --restore-state goes back.
 //
 // The project of Compose has a name of its own, and everything is removed
-// at the end: containers, networks, volumes, the work folder, and the tags
+// at the end: containers, networks, volumes, the work folder, the images of
+// the proof of update.sh, and the tags
 // :local of the images unless they were there before. The images of
 // image:build stay. Only under Linux: macOS does not show the owners of
 // mounted files as Linux does, and the strict check is the point.
@@ -157,6 +164,10 @@ const canaries = {
   runner: `canary-runner-${secret()}`,
   model: `canary-model-${secret()}`,
 } as const;
+// The registry and the images of the proof of update.sh.
+const registryProject = `${project}-registry`;
+const registryFile = join(repo, 'scripts/selfhost/compose.yaml');
+const updateImages = new Set<string>();
 // The image behind each tag :local before the run, if any.
 const previousLocal = new Map<string, string | undefined>();
 
@@ -370,6 +381,7 @@ const layOut = (): void => {
   copyExample('docker-compose.example.yml', 'docker-compose.yml');
   copyExample('Caddyfile.example', 'Caddyfile');
   copyExample('fix-perms.mjs', 'fix-perms.mjs');
+  copyExample('update.sh', 'update.sh');
   copyExample('.env.example', '.env', { MCP_HOST: mcpHost });
   mkdirSync(join(bundle, 'egress'), { mode: 0o755 });
   copyExample('egress/squid.conf', 'egress/squid.conf');
@@ -1122,6 +1134,206 @@ const proveDoctor = (): Promise<boolean> =>
     },
   );
 
+// --- update.sh --------------------------------------------------------------------
+
+type Role = 'server' | 'runner';
+type Release = Readonly<Record<Role, string>>;
+
+const registryCompose = (args: readonly string[]): SpawnSyncReturns<string> =>
+  docker([
+    'compose',
+    '--project-name',
+    registryProject,
+    '--file',
+    registryFile,
+    ...args,
+  ]);
+
+// The mark a version that never gets healthy leaves in its state.
+const failedMark = 'selfhost-check-failed';
+const neverHealthy = `HEALTHCHECK --interval=1s --timeout=5s --retries=2 CMD ["/nodejs/bin/node", "-e", "require('node:fs').writeFileSync('/data/${failedMark}', ''); process.exit(1)"]\n`;
+
+// Builds both images of a version from the ones of this run, with another
+// label only, pushes them and gives their digests.
+const release = (registry: string, name: string, extra = ''): Release => {
+  const digestOf = (role: Role): string => {
+    const repository = `${registry}/mcp-churchtools-${role}`;
+    const image = `${repository}:${name}`;
+    must(
+      docker(
+        ['build', '--quiet', '--tag', image, '-'],
+        `FROM ${localImages[role]}\nLABEL org.opencontainers.image.version=${name}\n${role === 'server' ? extra : ''}`,
+      ),
+      `Der Bau von ${image}`,
+    );
+    updateImages.add(imageId(image) ?? image);
+    must(docker(['push', '--quiet', image]), `Der Push von ${image}`);
+    const digests = must(
+      docker(['image', 'inspect', '-f', '{{json .RepoDigests}}', image]),
+      'docker image inspect',
+    );
+    const digest = (JSON.parse(digests.stdout) as string[])
+      .find((item) => item.startsWith(`${repository}@`))
+      ?.split('@')[1];
+    if (digest === undefined) throw new Error(`${image} hat keinen Digest.`);
+    return digest;
+  };
+  return { server: digestOf('server'), runner: digestOf('runner') };
+};
+
+const proveUpdate = (): Promise<boolean> =>
+  proof(
+    'update.sh: --check, kein Wechsel ohne Herkunft, Rückfall mit Zustand, Wechsel und --rollback',
+    async (failures) => {
+      must(
+        registryCompose(['up', '--detach', '--wait']),
+        'Der Start der Registry',
+      );
+      const port = registryCompose(['port', 'registry', '5000'])
+        .stdout.trim()
+        .split(':')
+        .at(-1);
+      const registry = `localhost:${String(port)}/ecclium`;
+      // Only the name of the registry differs from the files of the bundle.
+      for (const file of ['docker-compose.yml', 'update.sh']) {
+        const path = join(paths.bundle, file);
+        writeFileSync(
+          path,
+          readFileSync(path, 'utf8').replaceAll('ghcr.io/ecclium', registry),
+        );
+      }
+      const channel = (name: string): void => {
+        for (const role of ['server', 'runner']) {
+          const repository = `${registry}/mcp-churchtools-${role}`;
+          docker(['tag', `${repository}:${name}`, `${repository}:0.1`]);
+          must(
+            docker(['push', '--quiet', `${repository}:0.1`]),
+            'Der Push des Kanals',
+          );
+        }
+      };
+
+      const tools = join(paths.work, 'tools');
+      mkdirSync(tools);
+      const attested = (yes: boolean): void => {
+        writeFileSync(
+          join(tools, 'gh'),
+          `#!/bin/sh\nexit ${yes ? '0' : '1'}\n`,
+          { mode: 0o755 },
+        );
+      };
+      const update = (
+        what: string,
+        args: readonly string[],
+        status: number,
+        running: Release,
+      ): string => {
+        const result = spawnSync(
+          'bash',
+          [join(paths.bundle, 'update.sh'), ...args],
+          {
+            encoding: 'utf8',
+            maxBuffer: 64 * 1024 * 1024,
+            env: {
+              ...environment,
+              PATH: `${tools}:${environment['PATH'] ?? ''}`,
+              COMPOSE_PROJECT_NAME: project,
+              COMPOSE_FILE: `${join(paths.bundle, 'docker-compose.yml')}:${paths.override}`,
+            },
+          },
+        );
+        if (result.status !== status) {
+          failures.push(
+            `${what}: update.sh endete mit ${String(result.status)} statt ${String(status)}: ${tail(result)}`,
+          );
+        }
+        for (const role of ['server', 'runner'] as const) {
+          const image = docker([
+            'inspect',
+            '-f',
+            '{{.Config.Image}}',
+            containerOf(role),
+          ]).stdout.trim();
+          if (
+            image !== `${registry}/mcp-churchtools-${role}@${running[role]}` ||
+            stateOf(role) !== 'running healthy'
+          ) {
+            failures.push(
+              `${what}: ${role} läuft mit ${image} und ist «${stateOf(role)}».`,
+            );
+          }
+        }
+        return result.stdout;
+      };
+
+      const first = release(registry, '0.1.0');
+      channel('0.1.0');
+      const envFile = join(paths.bundle, '.env');
+      let env = readFileSync(envFile, 'utf8');
+      env = setting(env, 'SERVER_DIGEST', first.server);
+      env = setting(env, 'RUNNER_DIGEST', first.runner);
+      writeFileSync(envFile, env);
+      must(
+        compose(['up', '--detach', '--no-build']),
+        'Der Start mit Images per Digest',
+      );
+      failures.push(...(await waitForBundle(180)));
+      update('Ohne neuere Fassung', ['--check'], 0, first);
+
+      release(registry, '0.1.1', neverHealthy);
+      channel('0.1.1');
+      update('Mit neuerer Fassung', ['--check'], 10, first);
+      attested(false);
+      update('Ohne Herkunft', [], 1, first);
+      if (readFileSync(envFile, 'utf8') !== env) {
+        failures.push('Ohne Herkunft änderte update.sh .env.');
+      }
+      attested(true);
+      update('Rückfall', [], 20, first);
+      if (readFileSync(envFile, 'utf8') !== env) {
+        failures.push('Nach dem Rückfall ist .env nicht wie vorher.');
+      }
+      const backups = join(paths.bundle, 'backup');
+      const failed = join(
+        backups,
+        readdirSync(backups).sort().at(-1) ?? '',
+        'gescheitert/server-state.tar',
+      );
+      const kept = spawnSync('tar', ['-tf', failed], { encoding: 'utf8' });
+      if (!kept.stdout.includes(failedMark)) {
+        failures.push('Der Zustand der gescheiterten Fassung fehlt.');
+      }
+      const left = compose([
+        'run',
+        '--rm',
+        '-T',
+        '--entrypoint',
+        '/nodejs/bin/node',
+        'cli',
+        '-e',
+        `process.exit(require('node:fs').existsSync('/data/${failedMark}') ? 3 : 0)`,
+      ]);
+      if (left.status !== 0) {
+        failures.push(
+          `Der Zustand kam nicht aus der Sicherung zurück (${String(left.status)}).`,
+        );
+      }
+      const before = auditLines(failures);
+
+      const next = release(registry, '0.1.2');
+      channel('0.1.2');
+      update('Wechsel', [], 0, next);
+      update('Zurück', ['--rollback', '--restore-state'], 0, first);
+      // doctor at the end of a change reads the rights with one line.
+      const after = auditLines(failures);
+      if (before === undefined || after !== before + 1) {
+        failures.push(
+          `Nach dem Weg zurück hat das Audit ${String(after)} Zeilen, vorher ${String(before)}.`,
+        );
+      }
+    },
+  );
+
 // --- Run ------------------------------------------------------------------------
 
 const cleanup = (): void => {
@@ -1163,6 +1375,8 @@ const cleanup = (): void => {
     ]);
     rmSync(paths.work, { recursive: true, force: true });
   }
+  registryCompose(['down', '--volumes', '--timeout', '5']);
+  for (const id of updateImages) docker(['image', 'rm', '--force', id]);
   for (const [name, id] of previousLocal) {
     if (id === undefined) docker(['image', 'rm', name]);
     else docker(['tag', id, name]);
@@ -1236,6 +1450,8 @@ const main = async (): Promise<number> => {
     // After the audit, whose lines it would change, and after the run of
     // the runner, whose tunnels it would add to.
     await proveDoctor();
+    // Last, because it changes the images of the bundle.
+    await proveUpdate();
   } catch (error) {
     if (!(error instanceof Stop)) {
       const message = error instanceof Error ? error.message : String(error);

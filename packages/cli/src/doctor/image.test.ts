@@ -168,7 +168,7 @@ describe('imageAgeSection', () => {
     (days) => {
       expect(imageAgeSection({ kind: 'dated', day: built, days })).toEqual({
         lines: [
-          `Hinweis: Das Image ist ${String(days)} Tage alt, Kontext vom 06.12.2026. Prüfen Sie, ob es eine neuere Fassung von Ecclium gibt. Ab 91 Tagen ist das Alter ein Befund.`,
+          `Hinweis: Das Image ist ${String(days)} Tage alt, Kontext vom 06.12.2026. Prüfen Sie, ob es eine neuere Fassung von Ecclium gibt, beim Self-Hosting mit «./update.sh --check». Ab 91 Tagen ist das Alter ein Befund.`,
         ],
         findings: 0,
       });

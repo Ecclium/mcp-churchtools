@@ -41,7 +41,7 @@ Der Ordner der Installation sieht am Ende so aus:
 ```text
 ecclium/                   700, Ihr Benutzer
   docker-compose.yml       aus docker-compose.example.yml, unverändert
-  .env  Caddyfile  fix-perms.mjs
+  .env  Caddyfile  fix-perms.mjs  update.sh
   server.env  runner.env   aus ecclium init
   image/                   Kontext der Images, Kopie von dist/image/
   egress/squid.conf        Vorlage, unverändert
@@ -95,6 +95,7 @@ cp /pfad/zum/repository/deploy/selfhost/docker-compose.example.yml docker-compos
 cp /pfad/zum/repository/deploy/selfhost/.env.example .env
 cp /pfad/zum/repository/deploy/selfhost/Caddyfile.example Caddyfile
 cp /pfad/zum/repository/deploy/selfhost/fix-perms.mjs fix-perms.mjs
+cp /pfad/zum/repository/deploy/selfhost/update.sh update.sh
 mkdir -m 755 egress
 cp /pfad/zum/repository/deploy/selfhost/egress/squid.conf egress/squid.conf
 ```
@@ -275,6 +276,25 @@ Ein neues Bauen aus demselben Kontext macht die Images nicht jünger, weil ihre 
 
 Kommt mit einer neuen Version eine neue `docker-compose.example.yml`, ein neues `Caddyfile.example` oder eine neue Vorlage für Squid, ersetzen Sie Ihre Kopie und vergleichen Ihre Einstellungen mit den neuen Beispielen. Der Runner beendet einen begonnenen Schreibvorgang, bevor er anhält, und hat dafür bis zu fünf Minuten.
 
+### Mit `update.sh`
+
+`update.sh` wechselt zwischen veröffentlichten Images ([ADR 0082](../adr/0082-aktualisieren-im-self-hosting.md)). Noch gibt es keine: Solange `SERVER_DIGEST` und `RUNNER_DIGEST` in `.env` leer sind, endet das Skript mit einem Fehler und ändert nichts. Es läuft auf dem Rechner im Ordner der Installation, als Benutzer mit Zugriff auf Docker, und braucht Docker mit Compose und buildx, `flock` und `gh`.
+
+```sh
+./update.sh --check
+./update.sh
+./update.sh --minor 0.2
+./update.sh --rollback
+```
+
+- `--check` nennt die installierte und die neueste Fassung derselben Minor-Version und ändert nichts. Es endet mit 10, wenn eine neuere bereitsteht, sonst mit 0. So können Sie es selbst planen, etwa mit cron. Das Bundle wechselt nie von sich aus.
+- Ohne Option wechselt das Skript zur neuesten Patch-Version, mit `--minor` zu einer neueren Minor-Version. Lesen Sie davor im Changelog, was Sie als Betreiber tun müssen.
+- Vor jedem Wechsel prüft es die Herkunft beider Images. Ist sie nicht belegt oder fehlt `gh`, ändert es nichts. Eine Option, die das übergeht, gibt es nicht.
+- Dann hält es Runner und Server an und sichert `.env`, `config/` und beide Volumes mit dem Zustand nach `backup/<Zeitpunkt>/`, nie die Tagesschlüssel. Die Sicherung enthält das Audit. Alte Ordner löscht das Skript nicht; löschen Sie sie, wenn Sie sie nicht mehr brauchen.
+- Wird die neue Fassung nicht gesund oder lädt sie die Konfiguration nicht, kommt die vorige mit ihrem Zustand zurück, und das Skript endet mit 20. Den Zustand der gescheiterten Fassung samt Audit finden Sie in `backup/<Zeitpunkt>/gescheitert/`. Endet es mit 21, läuft auch die vorige nicht wieder; sehen Sie dann in den Logs nach.
+- `--rollback` kehrt zur vorigen Fassung zurück und behält den Zustand. Mit `--restore-state` spielt es auch den Zustand aus der Sicherung zurück; was seither geschah, liegt dann nur noch in der Sicherung dieses Aufrufs.
+- `config/` spielt es nie zurück, damit ein Kill-Switch, den Sie inzwischen gesetzt haben, stehen bleibt. Die gesicherte Fassung liegt als `config.tar` in der Sicherung.
+
 ## Sichern
 
 Docker legt die Volumes unter dem Namen des Projekts an, `ecclium_` und dem Namen aus `docker-compose.yml`:
@@ -304,3 +324,4 @@ Kann Ihr Rechner Dateien nicht dem Benutzer 65532 übergeben, etwa ein Ordner au
 8. Ein Lauf von Hand liest das Wiki, fragt das Modell und legt einen Entwurf ab, beides nur durch Squid.
 9. Das Audit des Servers übersteht `docker compose up --force-recreate`, und `audit verify` prüft danach eine Zeile mehr.
 10. `cli doctor --http` und `runner-cli doctor --runner` enden ohne Befund mit 0. Der Server liest die Rechte seines Kontos mit einer Zeile mehr im Audit, beide messen die Uhr am Stellvertreter von ChurchTools, das Token zeigt seinen letzten Gebrauch, und beide nennen das Alter des Images mit dem Tag aus `ecclium-image-date`.
+11. `update.sh` wechselt mit einer lokalen Registry und einem Stellvertreter für `gh` zwischen Images per Digest. `--check` endet mit 0 und mit 10, ohne belegte Herkunft ändert sich nichts. Eine Fassung, deren Server nie gesund wird, endet mit 20: Die vorige läuft wieder mit ihrem Zustand, und der Zustand der gescheiterten liegt daneben. Die nächste Fassung läuft, und `--rollback --restore-state` führt zurück. Die Prüfung der Herkunft gegen echte Images belegt das nicht.
