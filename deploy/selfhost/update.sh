@@ -164,7 +164,8 @@ state_volume() {
   printf '%s' "$volume"
 }
 
-# The images of Ecclium have no tar, the one of Squid in the bundle has.
+# Of the images in the bundle only the one of Caddy has tar and find; those
+# of Ecclium and Squid do not.
 in_tools() {
   docker run --rm --interactive --pull never --network none --read-only \
     --cap-drop ALL --security-opt no-new-privileges:true --user 0:0 "$@"
@@ -200,7 +201,7 @@ stop_services() {
 start_services() {
   docker compose up --detach --no-build --pull never --wait \
     --wait-timeout 300 server runner </dev/null &&
-    docker compose run --rm -T cli config check </dev/null &&
+    docker compose run --rm -T cli config check --http </dev/null &&
     docker compose run --rm -T runner-cli config check --runner </dev/null
 }
 
@@ -255,8 +256,12 @@ change_to() {
     fail 'Docker Compose liest docker-compose.yml nicht. Es wurde nichts geändert.'
   [[ $images == *"$server_image@$1"* && $images == *"$runner_image@$2"* ]] ||
     fail 'docker-compose.yml nimmt die Images nicht aus .env. Ersetzen Sie die Datei durch die aktuelle Fassung des Bundles.'
-  tools_image=$(docker compose config --images egress | grep '/squid:') ||
-    fail 'docker-compose.yml nennt kein Image von Squid.'
+  # Without the profile tls the image of Caddy may not be here yet.
+  tools_image=$(COMPOSE_PROFILES=tls docker compose config --images caddy | grep -E '(^|/)caddy:') ||
+    fail 'docker-compose.yml nennt kein Image von Caddy. Es wurde nichts geändert.'
+  docker image inspect "$tools_image" >/dev/null 2>&1 ||
+    docker pull --quiet "$tools_image" >/dev/null ||
+    fail "$tools_image liess sich nicht laden. Es wurde nichts geändert."
   server_volume=$(state_volume server) && runner_volume=$(state_volume runner) ||
     fail 'Server und Runner haben noch keinen Container. Starten Sie das Bundle zuerst.'
 

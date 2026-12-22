@@ -54,7 +54,7 @@ case "$1 $2" in
   'pull --quiet') touch "$S/local/\${3##*:}" ;;
   'compose config')
     case $4 in
-      egress) echo ubuntu/squid:1@sha256:0 ;;
+      caddy) echo caddy:1@sha256:0 ;;
       *) [ -e "$S/old-compose" ] || {
         echo "ghcr.io/ecclium/mcp-churchtools-server@\${SERVER_DIGEST}"
         echo "ghcr.io/ecclium/mcp-churchtools-runner@\${RUNNER_DIGEST}"; } ;;
@@ -204,7 +204,8 @@ beforeEach(() => {
       );
     }
   }
-  for (const image of v010) mark(join('local', image.slice(7)));
+  for (const image of [...v010, 'sha256:0'])
+    mark(join('local', image.slice(7)));
   mark('unhealthy');
   mark('volume-server', 'state of 0.1.0\n');
   mark('volume-runner', 'state of 0.1.0\n');
@@ -293,6 +294,15 @@ describe('update.sh', () => {
       'state of 0.1.0\n',
     );
     expect(log().join('\n')).not.toContain('keys');
+  });
+
+  it('fetches the image with tar before it stops a service, when Caddy does not run', () => {
+    rmSync(join(standIn, 'local', '0'));
+    expect(update().status).toBe(0);
+    const lines = log();
+    const fetched = lines.indexOf('docker pull --quiet caddy:1@sha256:0');
+    expect(fetched).toBeGreaterThan(-1);
+    expect(fetched).toBeLessThan(lines.indexOf('docker compose stop runner'));
   });
 
   it('takes the digests from .env, not from the environment', () => {
