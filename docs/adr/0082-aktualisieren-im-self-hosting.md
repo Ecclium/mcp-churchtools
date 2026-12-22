@@ -92,5 +92,5 @@ Erwogen und verworfen: das Bundle im Image des Servers, weil ein Image seinen ei
   - **Neue Container:** Ein Container behält eine ersetzte Datei, die er einbindet, und Netze können sich ändern. Darum entfernt das Skript nach geänderten Dateien Container und Netze, nie Volumes, und startet alle Dienste neu, die liefen. Ihre Images, auch die von Squid und Caddy, lädt es vorher.
   - **Zurück:** Die bisherigen Dateien liegen in `backup/<Zeitpunkt>/bundle/`. Der Rückfall und `--rollback` holen sie von dort, `--rollback` braucht darum jetzt immer eine Sicherung. Eine Datei, die erst die neue Fassung brachte, entfernt nur der Rückfall.
   - **Images beim Weg zurück:** Fehlt eines, lädt das Skript es per Digest, ohne neue Prüfung. Den Digest schrieb ein früherer Wechsel nach seiner Prüfung in `.env`.
-- **Offen vor dem ersten Release:** ein Lauf des Entwurfs auf `main`, der die Prüfung ohne Konto belegt.
+- **Prüfung ohne Konto, belegt am 22.12.2026:** Im Lauf des Entwurfs auf `main` mit dem Commit `f53d7af` prüfte `gh attestation verify` das Bundle mit der Attestation als Datei, ohne Token, gegen Repository, Workflow und Ref. Offen bis zum ersten Release sind das Hochladen beider Dateien und ein Wechsel mit ihnen.
 - **Offen danach:** ein Wechsel zwischen zwei echten Fassungen, die Abschnitte zu npm und `docker run` und zu Hinweisen auf Sicherheitslücken.
