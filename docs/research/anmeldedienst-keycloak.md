@@ -1,6 +1,6 @@
 # Keycloak als Anmeldedienst im OAuth-Modus: Befunde
 
-Stand: 04.12.2026, mit Keycloak 26.8.2
+Stand: 23.12.2026, mit Keycloak 26.8.2 und, für Client ID Metadata Documents, 26.8.4
 
 Dieses Dokument hält fest, was Keycloak im OAuth-Modus von Ecclium ausstellt und wo es seine Metadaten anbietet, und worauf sich jede Aussage stützt. Die Entscheide, die darauf aufbauen, stehen in [ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md), die Anleitung in [OAuth-Modus mit Keycloak](../betrieb/oauth.md).
 
@@ -62,6 +62,23 @@ Der Client-Scope für das Schreiben hat unter «Scope» eine Rolle des Realms zu
 
 Die Option `hostname` nimmt die ganze Adresse, etwa `https://login.example.org`, und legt damit die Adressen fest, die Keycloak in Metadaten und Tokens nennt. Die Adressen des Backchannels sind voreingestellt dieselben (`hostname-backchannel-dynamic=false`). Ohne die Option leitet Keycloak Schema, Host und Port aus der Anfrage ab.
 
+### Client ID Metadata Documents (Probe vom 23.12.2026)
+
+Anlass war ChatGPT, dessen Anmeldung Keycloak 26.8.2 im Test mit den Clients mit «Client Metadata fetch failed» abwies. Je ein lokaler Container mit `--features=cimd,resource-indicators` und demselben Realm erhielt die Anfrage an den Endpunkt der Autorisierung, die claude.ai und ChatGPT senden, mit der Adresse ihres echten Dokuments als `client_id`. Geprüft ist nur, ob das Anmeldeformular kommt:
+
+| Keycloak | «Trusted domains»                                                    | claude.ai            | ChatGPT                                       |
+| -------- | -------------------------------------------------------------------- | -------------------- | --------------------------------------------- |
+| 26.8.2   | `claude.ai`, `chatgpt.com`, `openai.com`                             | 200, Anmeldeformular | 400, «Client Metadata fetch failed»           |
+| 26.8.4   | `claude.ai`, `chatgpt.com`, `openai.com`                             | 200, Anmeldeformular | 400, «Invalid Client ID: domain not allowed.» |
+| 26.8.4   | `claude.ai`, `chatgpt.com`, `openai.com`, `persistent.oaistatic.com` | 200, Anmeldeformular | 200, Anmeldeformular                          |
+
+- **Ursache:** Keycloak bis 26.8.2 wies ein Dokument mit einem Feld ab, das es nicht kennt. Das von ChatGPT nennt `token_endpoint_auth_methods_supported` ([Issue 51236](https://github.com/keycloak/keycloak/issues/51236)). Behoben ist es in 26.8.4 vom 21.12.2026. Der Leitfaden von Keycloak sagte am 23.12.2026 noch, ChatGPT werde nicht unterstützt; die Probe zeigt für 26.8.4 bis zum Anmeldeformular das Gegenteil.
+- **Positivliste:** Keycloak prüft jede Adresse im Dokument gegen «Trusted domains», auch die des Logos. Das Logo von ChatGPT liegt auf `persistent.oaistatic.com`.
+- **Metadaten:** Mit `cimd` nennt Keycloak `client_id_metadata_document_supported`, `none` am Token-Endpunkt und `iss` in der Antwort.
+- **PKCE (nur gelesen):** Der Executor `pkce-enforcer` wirkt nicht im Profil mit `client-id-metadata-document`. Er braucht eine eigene Richtlinie mit der Bedingung `client-updater-context` und `ByAnonymous` ([Issue 52795](https://github.com/keycloak/keycloak/issues/52795), [Ergänzung der Doku](https://github.com/keycloak/keycloak/pull/53929)).
+- **`resource-indicators` (nur gelesen):** Mit dieser Funktion weist Keycloak laut seinem Leitfaden eine Anfrage mit `resource` ab, wenn die Adresse nicht an einem eigenen Client für den Server steht. Ohne sie beachtet Keycloak `resource` nicht, und die Audience kommt aus dem Mapper.
+- **Offene Fehlerberichte bei Keycloak am 23.12.2026:** Das Feld `scope` eines Dokuments verbindet beliebige Client-Scopes des Realms ([55130](https://github.com/keycloak/keycloak/issues/55130)); entzogene Fähigkeiten bleiben nach dem Auffrischen eines Dokuments bestehen ([55132](https://github.com/keycloak/keycloak/issues/55132)); ein Dokument einer zugelassenen Domain kann ohne Anmeldung einen Client mit Dienstkonto anlegen ([55106](https://github.com/keycloak/keycloak/issues/55106)); der Schutz vor privaten Adressen beim Abruf fehlt oder lässt sich umgehen ([50531](https://github.com/keycloak/keycloak/issues/50531), [56434](https://github.com/keycloak/keycloak/issues/56434)); so angelegte Clients räumt Keycloak nicht auf ([53143](https://github.com/keycloak/keycloak/issues/53143)).
+
 ## Folgen für Ecclium
 
 - Die Prüfung nimmt `aud` als Liste an, die die Adresse genau enthält, nicht nur als Text gleich der Adresse ([ADR 0074](../adr/0074-bearer-tokens-und-oauth-pruefung.md), Umsetzung).
@@ -72,3 +89,4 @@ Die Option `hostname` nimmt die ganze Adresse, etwa `https://login.example.org`,
 ## Offen
 
 - Der Ablauf mit Code von claude.ai und ChatGPT bis zum Token, darin die Zuordnung der Scopes zur Rolle, die Erneuerung mit `offline_access` und die experimentellen Funktionen für Client ID Metadata Documents und Resource Indicators prüft der Test mit den Clients.
+- Client ID Metadata Documents mit Keycloak 26.8.4 nach dem Anmeldeformular: Anmeldung, Tausch des Codes, bei ChatGPT mit `private_key_jwt`, Token, Tools, die Richtlinie für PKCE und die Einrichtung ohne `resource-indicators`. Das prüft ein Lauf mit beiden Clients vor v0.1.0.

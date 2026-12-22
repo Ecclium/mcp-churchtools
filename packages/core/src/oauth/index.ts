@@ -31,6 +31,7 @@ export {
   oauthKeysRetryMs,
 } from './key-cache.js';
 export {
+  type OAuthClientDocuments,
   oauthMetadataPaths,
   type OAuthMetadataOptions,
   type OAuthMetadataProblem,

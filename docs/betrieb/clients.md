@@ -49,5 +49,5 @@ ChatGPT im Web verbindet sich über einen eigenen MCP-Server im OAuth-Modus, ang
 
 ## Grenzen
 
-- Den Weg mit Client ID Metadata Documents, auf dem sich ein Client ohne vorab registrierten Client anmeldet, nimmt Keycloak nur mit experimentellen Schaltern an. Am 07.12.2026 meldete sich claude.ai so an, ChatGPT nicht ([OAuth-Modus mit Keycloak](oauth.md), «Teil 2»).
+- Den Weg mit Client ID Metadata Documents, auf dem sich ein Client ohne vorab registrierten Client anmeldet, nimmt Keycloak nur mit experimentellen Schaltern an. Am 07.12.2026 meldete sich claude.ai so an Keycloak 26.8.2 an, ChatGPT nicht. An Keycloak 26.8.4 kamen am 23.12.2026 beide bis zum Anmeldeformular; der ganze Weg bis zu den Tools ist damit noch nicht geprüft ([OAuth-Modus mit Keycloak](oauth.md), «Teil 2»). Standard bleibt der vorab registrierte Client.
 - Andere Clients sind nicht geprüft. Ein Client, der über HTTP noch eine Protokollversion vor 2026-07-28 spricht, liest wie jeder andere; ein Schreibvorgang wartet bei ihm in der Freigabe-Warteschlange ([Betrieb über HTTP](http.md), «Schreiben über HTTP»).

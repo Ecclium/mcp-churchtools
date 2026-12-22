@@ -255,6 +255,7 @@ export {
   maxOAuthSubjectLength,
   type OAuthAlgorithm,
   oauthAlgorithms,
+  type OAuthClientDocuments,
   type OAuthKeySet,
   type OAuthKeySetProblem,
   type OAuthKeySetResult,

@@ -37,7 +37,7 @@ Ohne Option und mit `--http`:
   - Ein Name läuft in höchstens 30 Tagen ab: Befund. Ersetzen Sie das Token rechtzeitig mit `ecclium token rotate`.
   - Ein Name ist seit über 90 Tagen nicht benutzt: Befund. Den letzten Gebrauch hält der Server im Zustandsordner fest; fehlt er, zählt der Tag der Erstellung. Lässt sich der Zustandsordner nicht lesen, ist der Gebrauch nicht geprüft.
   - Gelten alle Einträge eines Namens nicht mehr: Befund. Gelten alle erst ab einem späteren Tag: nicht geprüft.
-- **Anmeldedienst,** nur mit `--http`: Ist `ECCLIUM_OAUTH_ISSUER` gesetzt, liest `doctor` die Metadaten und die Schlüssel des Anmeldedienstes wie der Start von `ecclium serve-http` ([OAuth](oauth.md)). Scheitert das, ist es ein Befund: Der Server startet dann nicht.
+- **Anmeldedienst,** nur mit `--http`: Ist `ECCLIUM_OAUTH_ISSUER` gesetzt, liest `doctor` die Metadaten und die Schlüssel des Anmeldedienstes wie der Start von `ecclium serve-http` ([OAuth](oauth.md)). Scheitert das, ist es ein Befund: Der Server startet dann nicht. Eine zweite Zeile sagt, ob die Metadaten Client ID Metadata Documents ankündigen und dabei `none` und `S256` nennen, wie claude.ai und ChatGPT es für diesen Weg suchen ([OAuth](oauth.md), «Teil 2»). Sie ist nie ein Befund, weil der Server auch ohne diesen Weg läuft; fehlt eine der Angaben, beginnt sie mit «Hinweis». Positivliste und PKCE im Anmeldedienst sieht `doctor` nicht.
 
 ## Was `doctor --runner` prüft
 

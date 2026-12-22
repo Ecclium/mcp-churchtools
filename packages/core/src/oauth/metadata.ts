@@ -13,7 +13,9 @@
  * The places are read through a function the composition root builds from
  * the transport to the sign-in service, so that nothing here opens a
  * connection. Nothing here logs or returns a value of the answer but the
- * checked origin and path of the keys.
+ * checked origin and path of the keys, and whether three fixed values stand
+ * in it that a client with a metadata document looks for. Those three only
+ * inform the operator; the check of a token never reads them.
  *
  * @packageDocumentation
  */
@@ -100,6 +102,19 @@ export type OAuthMetadataProblem =
   | 'keys_origin'
   | 'internal';
 
+/**
+ * What the metadata say about clients that sign in with a Client ID
+ * Metadata Document instead of a client registered before (ADR 0037).
+ */
+export interface OAuthClientDocuments {
+  /** Whether `client_id_metadata_document_supported` is `true`. */
+  readonly announced: boolean;
+  /** Whether `token_endpoint_auth_methods_supported` names `none`. */
+  readonly publicClients: boolean;
+  /** Whether `code_challenge_methods_supported` names `S256` (PKCE). */
+  readonly s256: boolean;
+}
+
 /** The pinned address of the keys, or why the metadata cannot be used. */
 export type OAuthMetadataResult =
   | {
@@ -108,6 +123,8 @@ export type OAuthMetadataResult =
       readonly keysOrigin: string;
       /** The path of `jwks_uri`, the one path the keys are read from. */
       readonly keysPath: string;
+      /** What they say about clients with a metadata document. */
+      readonly clientDocuments: OAuthClientDocuments;
     }
   | { readonly ok: false; readonly problem: OAuthMetadataProblem };
 
@@ -161,6 +178,12 @@ const categoryOf = (error: unknown): FailureCategory | undefined => {
 const ownData = (object: object, key: string): unknown =>
   Object.getOwnPropertyDescriptor(object, key)?.value;
 
+// Whether a member of the metadata is a list that names a value.
+const names = (object: object, key: string, value: string): boolean => {
+  const list = ownData(object, key);
+  return Array.isArray(list) && list.includes(value);
+};
+
 // The answer 2xx of a place: a JSON object in UTF-8, its issuer and the
 // address of its keys.
 const judge = (
@@ -188,6 +211,16 @@ const judge = (
     ok: true,
     keysOrigin: checked.origin,
     keysPath: checked.path,
+    clientDocuments: Object.freeze({
+      announced:
+        ownData(parsed, 'client_id_metadata_document_supported') === true,
+      publicClients: names(
+        parsed,
+        'token_endpoint_auth_methods_supported',
+        'none',
+      ),
+      s256: names(parsed, 'code_challenge_methods_supported', 'S256'),
+    }),
   });
 };
 
