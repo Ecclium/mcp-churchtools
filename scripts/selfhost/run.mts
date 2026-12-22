@@ -5,8 +5,9 @@
 //   pnpm run selfhost:check     (after pnpm run image:build)
 //
 // It walks through docs/betrieb/selfhost.md in a work folder outside the
-// repository, as an operator would: copies the examples of deploy/selfhost/
-// and the context of the images from dist/image/, compares the copy with
+// repository, as an operator would: unpacks the bundle as
+// scripts/selfhost/pack.mts packs it, copies the context of the images from
+// dist/image/, compares the copy with
 // SHA256SUMS, builds both images with Docker Compose, sets the bundle up
 // with the service init as the user of the job, its answers piped in,
 // adds a routine and a target in the local network, hands config/ and
@@ -58,11 +59,14 @@
 //    audit, the clock is measured, the token shows its last use, and both
 //    give the age of the image by the day of the context.
 // 11. update.sh: with both images by digest from a registry on loopback and
-//    a stand-in for gh, --check ends with 0 and with 10; without an
-//    attestation nothing changes; a version whose server never gets healthy
-//    ends with 20, the version before runs again with its state, and the
-//    state of the failed one lies beside the backup; the next version ends
-//    with 0, and --rollback --restore-state goes back.
+//    stand-ins for gh and curl, --check ends with 0 and with 10; without an
+//    attestation, and without a terminal for the changed files of the
+//    bundle, nothing changes. With a yes in a terminal, a version with
+//    another Compose file and squid.conf whose server never gets healthy
+//    ends with 20: the version before runs again with its state and its
+//    files, and the state of the failed one lies beside the backup. The next
+//    version ends with 0 and runs with the changed files, and --rollback
+//    --restore-state goes back to the ones before.
 //
 // The project of Compose has a name of its own, and everything is removed
 // at the end: containers, networks, volumes, the work folder, the images of
@@ -70,9 +74,14 @@
 // :local of the images unless they were there before. The images of
 // image:build stay. Only under Linux: macOS does not show the owners of
 // mounted files as Linux does, and the strict check is the point.
-import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import {
+  execFileSync,
+  spawnSync,
+  type SpawnSyncReturns,
+} from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
+  appendFileSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -92,6 +101,7 @@ import { type MockConfig, type MockReport, readyLine } from '../e2e/mock.mts';
 import { makeCertificates, nodeImageOf, squidImageOf } from '../e2e/run.mts';
 import { imageNames, versionOf } from '../image/context.mts';
 import { ask, type ClientAnswer, type ClientRequest } from './client.mts';
+import { type BundleImages, packBundle } from './pack.mts';
 import {
   auditLinesOf,
   type Bindings,
@@ -291,16 +301,11 @@ const setting = (text: string, name: string, value: string): string => {
   return text.replace(line, `${name}=${value}`);
 };
 
-const copyExample = (
-  from: string,
-  to: string,
-  settings: Readonly<Record<string, string>> = {},
-): void => {
-  let text = readFileSync(join(examples, from), 'utf8');
-  for (const [name, value] of Object.entries(settings)) {
-    text = setting(text, name, value);
-  }
-  writeFileSync(join(paths.bundle, to), text, { mode: 0o644 });
+// Unpacks the bundle of a version into a folder, as an operator does.
+const unpackBundle = (images: BundleImages, folder: string): void => {
+  execFileSync('tar', ['-xzf', '-', '-C', folder], {
+    input: packBundle(images),
+  });
 };
 
 // A draft from the pages of one category, which the policy of the example
@@ -372,19 +377,22 @@ networks:
 `;
 };
 
-// Copies the bundle as docs/betrieb/selfhost.md says, as the user of the
+// Unpacks the bundle as docs/betrieb/selfhost.md says, as the user of the
 // job, and lays out the stand-ins beside it. The rest init writes.
 const layOut = (): void => {
   const bundle = join(paths.work, 'bundle');
   paths.bundle = bundle;
   mkdirSync(bundle, { mode: 0o700 });
-  copyExample('docker-compose.example.yml', 'docker-compose.yml');
-  copyExample('Caddyfile.example', 'Caddyfile');
-  copyExample('fix-perms.mjs', 'fix-perms.mjs');
-  copyExample('update.sh', 'update.sh');
-  copyExample('.env.example', '.env', { MCP_HOST: mcpHost });
-  mkdirSync(join(bundle, 'egress'), { mode: 0o755 });
-  copyExample('egress/squid.conf', 'egress/squid.conf');
+  unpackBundle({ version, serverDigest: '', runnerDigest: '' }, bundle);
+  writeFileSync(
+    join(bundle, '.env'),
+    setting(
+      readFileSync(join(bundle, '.env.example'), 'utf8'),
+      'MCP_HOST',
+      mcpHost,
+    ),
+    { mode: 0o644 },
+  );
   cpSync(builtContext, join(bundle, 'image'), { recursive: true });
 
   const standIns = join(paths.work, 'standins');
@@ -1181,9 +1189,13 @@ const release = (registry: string, name: string, extra = ''): Release => {
   return { server: digestOf('server'), runner: digestOf('runner') };
 };
 
+// What the later versions change in the bundle, seen in the containers.
+const pidsOfCaddy = { before: '64', after: '65' } as const;
+const squidMark = '# selfhost-check';
+
 const proveUpdate = (): Promise<boolean> =>
   proof(
-    'update.sh: --check, kein Wechsel ohne Herkunft, Rückfall mit Zustand, Wechsel und --rollback',
+    'update.sh: --check, kein Wechsel ohne Herkunft oder Terminal, Rückfall, Wechsel und --rollback mit geänderten Dateien',
     async (failures) => {
       must(
         registryCompose(['up', '--detach', '--wait']),
@@ -1195,13 +1207,43 @@ const proveUpdate = (): Promise<boolean> =>
         .at(-1);
       const registry = `localhost:${String(port)}/ecclium`;
       // Only the name of the registry differs from the files of the bundle.
-      for (const file of ['docker-compose.yml', 'update.sh']) {
-        const path = join(paths.bundle, file);
-        writeFileSync(
-          path,
-          readFileSync(path, 'utf8').replaceAll('ghcr.io/ecclium', registry),
+      const withRegistry = (folder: string): void => {
+        for (const file of ['docker-compose.yml', 'update.sh']) {
+          const path = join(folder, file);
+          writeFileSync(
+            path,
+            readFileSync(path, 'utf8').replaceAll('ghcr.io/ecclium', registry),
+          );
+        }
+      };
+      withRegistry(paths.bundle);
+      // The release of a version, with another Compose file and squid.conf.
+      const releases = join(paths.work, 'releases');
+      const publish = (name: string, digests: Release): void => {
+        const folder = join(releases, name);
+        mkdirSync(folder, { recursive: true });
+        unpackBundle(
+          {
+            version: name,
+            serverDigest: digests.server,
+            runnerDigest: digests.runner,
+          },
+          folder,
         );
-      }
+        withRegistry(folder);
+        const file = join(folder, 'docker-compose.yml');
+        writeFileSync(
+          file,
+          readFileSync(file, 'utf8').replace(
+            `pids_limit: ${pidsOfCaddy.before}`,
+            `pids_limit: ${pidsOfCaddy.after}`,
+          ),
+        );
+        appendFileSync(join(folder, 'egress/squid.conf'), `${squidMark}\n`);
+        const bundle = join(releases, `ecclium-selfhost-${name}`);
+        execFileSync('tar', ['-czf', `${bundle}.tar.gz`, '-C', folder, '.']);
+        writeFileSync(`${bundle}.attestation.json`, '{}');
+      };
       const channel = (name: string): void => {
         for (const role of ['server', 'runner']) {
           const repository = `${registry}/mcp-churchtools-${role}`;
@@ -1222,16 +1264,36 @@ const proveUpdate = (): Promise<boolean> =>
           { mode: 0o755 },
         );
       };
+      writeFileSync(
+        join(tools, 'curl'),
+        `#!/bin/sh
+while [ $# -gt 1 ]; do
+  if [ "$1" = --output ]; then out=$2; fi
+  shift
+done
+cp "${releases}/\${1##*/}" "$out"
+`,
+        { mode: 0o755 },
+      );
+      // With an answer in a terminal, which script of util-linux gives.
       const update = (
         what: string,
         args: readonly string[],
         status: number,
         running: Release,
-      ): string => {
+        {
+          answer,
+          changed = false,
+        }: { answer?: string; changed?: boolean } = {},
+      ): void => {
+        const call = ['bash', join(paths.bundle, 'update.sh'), ...args];
         const result = spawnSync(
-          'bash',
-          [join(paths.bundle, 'update.sh'), ...args],
+          answer === undefined ? 'bash' : 'script',
+          answer === undefined
+            ? call.slice(1)
+            : ['-qec', call.join(' '), '/dev/null'],
           {
+            input: answer ?? '',
             encoding: 'utf8',
             maxBuffer: 64 * 1024 * 1024,
             env: {
@@ -1263,7 +1325,30 @@ const proveUpdate = (): Promise<boolean> =>
             );
           }
         }
-        return result.stdout;
+        const pids = docker([
+          'inspect',
+          '-f',
+          '{{.HostConfig.PidsLimit}}',
+          containerOf('caddy'),
+        ]).stdout.trim();
+        const squid = compose([
+          'exec',
+          '-T',
+          'egress',
+          'perl',
+          '-pe',
+          '1',
+          '/etc/squid/squid.conf',
+        ]).stdout;
+        if (
+          pids !== (changed ? pidsOfCaddy.after : pidsOfCaddy.before) ||
+          !squid.includes('http_port') ||
+          squid.includes(squidMark) !== changed
+        ) {
+          failures.push(
+            `${what}: Caddy oder Squid läuft nicht mit den ${changed ? 'neuen' : 'bisherigen'} Dateien.`,
+          );
+        }
       };
 
       const first = release(registry, '0.1.0');
@@ -1280,7 +1365,7 @@ const proveUpdate = (): Promise<boolean> =>
       failures.push(...(await waitForBundle(180)));
       update('Ohne neuere Fassung', ['--check'], 0, first);
 
-      release(registry, '0.1.1', neverHealthy);
+      publish('0.1.1', release(registry, '0.1.1', neverHealthy));
       channel('0.1.1');
       update('Mit neuerer Fassung', ['--check'], 10, first);
       attested(false);
@@ -1289,7 +1374,11 @@ const proveUpdate = (): Promise<boolean> =>
         failures.push('Ohne Herkunft änderte update.sh .env.');
       }
       attested(true);
-      update('Rückfall', [], 20, first);
+      update('Ohne Terminal', [], 1, first);
+      if (readFileSync(envFile, 'utf8') !== env) {
+        failures.push('Ohne Terminal änderte update.sh .env.');
+      }
+      update('Rückfall', [], 20, first, { answer: 'j\n' });
       if (readFileSync(envFile, 'utf8') !== env) {
         failures.push('Nach dem Rückfall ist .env nicht wie vorher.');
       }
@@ -1321,9 +1410,12 @@ const proveUpdate = (): Promise<boolean> =>
       const before = auditLines(failures);
 
       const next = release(registry, '0.1.2');
+      publish('0.1.2', next);
       channel('0.1.2');
-      update('Wechsel', [], 0, next);
-      update('Zurück', ['--rollback', '--restore-state'], 0, first);
+      update('Wechsel', [], 0, next, { answer: 'j\n', changed: true });
+      update('Zurück', ['--rollback', '--restore-state'], 0, first, {
+        answer: 'j\n',
+      });
       // doctor at the end of a change reads the rights with one line.
       const after = auditLines(failures);
       if (before === undefined || after !== before + 1) {
