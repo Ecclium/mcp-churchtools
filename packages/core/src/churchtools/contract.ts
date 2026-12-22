@@ -43,6 +43,7 @@ import {
   serviceListSchema,
   songListSchema,
   songSchema,
+  visiblePersonsSchema,
   whoamiSchema,
   wikiCategoryListSchema,
   wikiPageCreateBodySchema,
@@ -176,6 +177,13 @@ export function describeContract() {
       path: '/api/events/{eventId}',
       query: [],
       response: schema(eventAssignmentsSchema),
+    },
+    // The persons of a page of assignments the account may see (ADR 0083).
+    visiblePersons: {
+      method: 'get',
+      path: '/api/persons',
+      query: ['ids[]', 'page', 'limit'],
+      response: schema(visiblePersonsSchema),
     },
     eventAgenda: {
       method: 'get',

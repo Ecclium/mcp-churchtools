@@ -1772,12 +1772,12 @@ describe.skipIf(process.getuid?.() === 0)(
       });
       // Per era: two for ct_whoami, one for each search with a term, each
       // read by ID and each list of events, calendars, appointments and
-      // bookings, none for the term of spaces, and two each for the
-      // assignments, the services and the resources; then one each for the
+      // bookings, none for the term of spaces, three for the assignments
+      // and two each for the services and the resources; then one each for the
       // songs, the first song, the categories and the pages of the wiki,
       // the search in it, its first page and the four types of the global
       // search.
-      expect(requests).toHaveLength(64);
+      expect(requests).toHaveLength(66);
       // Without a term of its own the songs take the term of the persons.
       expect(songTerms).toEqual(
         Array.from({ length: 2 }, () => [
@@ -1801,10 +1801,10 @@ describe.skipIf(process.getuid?.() === 0)(
         fehler: [],
         ergebnis: 'bestanden',
       });
-      // Per era the 32 of the run with the switch, then one each for the
+      // Per era the 33 of the run with the switch, then one each for the
       // categories of the wiki and the rights of the account; the three
       // refusals send nothing.
-      expect(requests).toHaveLength(68);
+      expect(requests).toHaveLength(70);
       expect(requests).not.toContain('/api/csrftoken');
       // Per era the categories once for the tool of the wiki and once for
       // the escape hatch, the rights once for ct_whoami and once for it.
@@ -1838,7 +1838,7 @@ describe.skipIf(process.getuid?.() === 0)(
         ergebnis: 'bestanden',
       });
       // As without strict: the number in place of a pseudonym sends nothing.
-      expect(requests).toHaveLength(64);
+      expect(requests).toHaveLength(66);
       expect(stateDirsLeft()).toEqual([]);
       expectClean(result);
     });

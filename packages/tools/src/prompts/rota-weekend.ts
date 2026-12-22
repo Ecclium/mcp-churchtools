@@ -12,7 +12,8 @@ import type { PromptDefinition } from '@ecclium/mcp-churchtools-plugin-api';
 // with all three. Each list may come in pages, so every step that reads
 // one asks for all of them. Steps 2 and 5 exist because an assignment has
 // no person both when the service hides the names and when ChurchTools
-// names nobody, because nobody is assigned or a name is missing; only the
+// names nobody, because nobody is assigned or a name is missing, or when
+// the account may not see the person (ADR 0083); only the
 // list of services tells the first case from the others, and the second
 // stays «keine Person genannt» rather than «offen». «Angenommen» rests on
 // isAccepted alone, because what agreed means is not proven. The times

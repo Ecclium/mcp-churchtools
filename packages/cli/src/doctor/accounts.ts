@@ -22,6 +22,7 @@
 import {
   type AccountRights,
   accountRightsOf,
+  type CatalogEntry,
   createStdioIdentity,
   createStdioTenantResolver,
   type EccliumConfig,
@@ -288,6 +289,47 @@ export function withCut<
   });
 }
 
+const assignmentsTool = 'ct_services_get_assignments';
+
+const isPersonArea = ({ module, right }: RightRef): boolean =>
+  module === 'churchdb' && right === 'view alldata';
+
+/**
+ * Takes in the setting of the names of assignments (ADR 0083). With `all`
+ * the assignments name every person without the right to see persons, so
+ * its lack is no finding when no other tool requires it.
+ *
+ * @param judged - The rights as the chain of the write guard judged them.
+ * @param config - The configuration with the setting.
+ * @param tools - The tools whose rights were judged.
+ * @returns The rights without that missing right, or as they were.
+ * @example
+ * ```ts
+ * withAssignmentNames(serverRightsOf(...), config, offered);
+ * ```
+ */
+export function withAssignmentNames<
+  T extends { readonly missing: readonly RightRef[] },
+>(
+  judged: T,
+  config: Pick<EccliumConfig, 'assignmentNames'>,
+  tools: readonly Pick<CatalogEntry, 'name' | 'meta'>[],
+): T {
+  if (
+    config.assignmentNames !== 'all' ||
+    tools.some(
+      ({ name, meta }) =>
+        name !== assignmentsTool && meta.requiredRights.some(isPersonArea),
+    )
+  ) {
+    return judged;
+  }
+  return Object.freeze({
+    ...judged,
+    missing: Object.freeze(judged.missing.filter((ref) => !isPersonArea(ref))),
+  });
+}
+
 // Reads the rights of one account with ct_whoami, through a pipeline that
 // only reads, with the token of the account and a line in the audit.
 const readRights = async (
@@ -346,18 +388,29 @@ export async function checkAccounts(
     const read = await readRights(options, credential);
     let rights: AccountRightsCheck;
     if (read.kind === 'read') {
+      const tools = accountToolsOf(routines, credential);
       const judged = accountRightsOf(
         catalog,
         config.policy,
         credential,
-        accountToolsOf(routines, credential),
+        tools,
         read.granted,
         day,
       );
       rights =
         judged === undefined
           ? Object.freeze({ kind: 'failed', code: 'internal' })
-          : Object.freeze({ kind: 'judged', ...withCut(judged, read.cut) });
+          : Object.freeze({
+              kind: 'judged',
+              ...withCut(
+                withAssignmentNames(
+                  judged,
+                  config,
+                  tools.flatMap((name) => catalog.get(name) ?? []),
+                ),
+                read.cut,
+              ),
+            });
     } else {
       rights = read;
     }

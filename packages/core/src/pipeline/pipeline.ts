@@ -86,7 +86,7 @@ import {
 } from '../audit/index.js';
 import { createChurchToolsClient } from '../churchtools/index.js';
 import type { RequestThrottle } from '../throttle/index.js';
-import type { WriteConfirmation } from '../config/index.js';
+import type { AssignmentNames, WriteConfirmation } from '../config/index.js';
 import {
   describeError,
   type ErrorDescription,
@@ -944,6 +944,12 @@ export interface ToolPipelineOptions {
    * 0034). Without it the client of this pipeline makes its own.
    */
   readonly throttle?: RequestThrottle | undefined;
+  /**
+   * Which persons the assignments to services name, from
+   * `ECCLIUM_ASSIGNMENT_NAMES` (ADR 0083); only those the account may see
+   * unless given.
+   */
+  readonly assignmentNames?: AssignmentNames | undefined;
   /** A frozen clock whose own method is frozen as well. */
   readonly clock: Clock;
   /** Where the log lines of each call go. */
@@ -1516,6 +1522,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     requestsPerMinute: options.requestsPerMinute,
     clock,
     throttle: options.throttle,
+    assignmentNames: options.assignmentNames,
   });
   // The write guard of this pipeline, the only code that writes, built
   // here like the client, so that the composition root never sees either
@@ -1933,6 +1940,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       entry.asSpecial,
       entry.meta.domain,
       adder(refs),
+      options.assignmentNames,
     );
     run.access = access;
     const aborted = new Promise<never>((_resolve, reject) => {

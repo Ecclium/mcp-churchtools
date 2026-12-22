@@ -676,6 +676,8 @@ const cases: Readonly<Record<string, Case>> = {
           },
         ]),
       ),
+      // Only persons the account may see are named (ADR 0083).
+      plain(at('/api/persons'), { data: [{ id: assigned.id }] }),
     ],
     ids: [assigned.id],
     names: [namesOf(assigned)],

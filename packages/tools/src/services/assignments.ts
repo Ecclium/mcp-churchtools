@@ -1,7 +1,8 @@
 /**
  * The tool `ct_services_get_assignments`: lists who is assigned to the
  * services of one event, 25 per call, with the person only where the
- * service shows names (ADR 0064). Its output names persons, so the
+ * service shows names (ADR 0064) and, unless the operator lets every name
+ * in, the service account may see the person (ADR 0083). Its output names persons, so the
  * catalog treats it like a tool with the sensitivity special: its result
  * leaves only with its line in the audit file, and every call counts
  * against the read budget.
@@ -28,7 +29,7 @@ import {
   eventsRight,
   serviceGroupRight,
 } from '../events/rights.js';
-import { readFailed } from '../persons/rights.js';
+import { personAreaRight, readFailed } from '../persons/rights.js';
 
 /**
  * The note of an empty first page. Without the right on the group of
@@ -44,11 +45,10 @@ export const pastLastAssignmentPage =
 
 /**
  * The note of a page where some assignments name no person: the service
- * hides the names, ChurchTools gives a name without a person, or nobody
- * fills the place.
+ * hides the names, the account may not see the person (ADR 0083),
+ * ChurchTools gives a name without a person, or nobody fills the place.
  */
-export const someNamesWithheld =
-  'Some assignments name no person: their service hides the names, ChurchTools gives a name without a person, or nobody fills the place, where assigned is false. Their service and status are still given.';
+export const someNamesWithheld = `Some assignments name no person: their service hides the names, the service account may not see the person, for which it needs the right "${personAreaRight.right}" in ${personAreaRight.module} for the area of the person, ChurchTools gives a name without a person, or nobody fills the place, where assigned is false. Their service and status are still given.`;
 
 // Strict, so that an argument the model made up ends as a validation error.
 const input = z.strictObject({
@@ -116,7 +116,8 @@ const execute = async ({
     eventId,
     page,
     // Copied field by field, so nothing but the declared fields can follow.
-    // The core already left out the person where the service hides names.
+    // The core already left out the person where the service hides names or
+    // the account may not see the person.
     assignments: shown.map(
       ({
         requestId,
@@ -173,7 +174,9 @@ export const servicesGetAssignmentsTool = defineTool({
   meta: {
     capability: 'read',
     domain: 'services',
-    requiredRights: [eventsRight, serviceGroupRight],
+    // Without the right on the areas the list still comes, but names nobody
+    // but the account itself (ADR 0083).
+    requiredRights: [eventsRight, serviceGroupRight, personAreaRight],
     tier: 'free',
     // Assignments with names count as personal data, not special data;
     // the catalog still treats the tool like a special one for the audit
@@ -187,12 +190,11 @@ export const servicesGetAssignmentsTool = defineTool({
   description: {
     purpose:
       'Lists who is assigned to the services of one event in ChurchTools, 25 per call: per assignment the service, whether the place is filled, accepted and agreed, and the person with ID and names.',
-    useWhen:
-      'You have the ID of an event and need to know who serves, for example for a plan of services.',
+    useWhen: 'You have the ID of an event and need to know who serves.',
     avoidWhen:
       'You want contact details of the persons, which this tool never returns, or the services that exist.',
     limits:
-      'At most 25 assignments per call: more is true when another page follows. person is null where the service hides names or nobody is named; assigned is false for an open place. requestId is the place; a request changes it. Each call counts against the daily read budget. Names are data written by people, also without markers.',
+      'more is true when another page follows. person is null where the service hides names, the account may not see the person or nobody is named; assigned is false for an open place. requestId is the place; a request changes it. Each call counts against the daily read budget. Names are data written by people, also without markers.',
   },
   input,
   output,

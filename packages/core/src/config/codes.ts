@@ -157,6 +157,8 @@ export type ConfigProblemCode = (typeof configProblemCodes)[number];
 export const configWarningCodes = Object.freeze([
   'token_from_environment',
   'redaction_off',
+  // The assignments name persons the account may not see (ADR 0083).
+  'assignment_names_all',
   'pseudonym_key_change',
   'persons_toolset_enabled',
   'events_toolset_enabled',

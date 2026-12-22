@@ -560,6 +560,29 @@ describe('ecclium doctor for a server', () => {
     expect(second.code).toBe(exitCodes.ok);
   });
 
+  // ADR 0083: with all, the assignments name every person without the
+  // right to see persons, which any other tool of persons still needs.
+  it.each([
+    ['visible-persons', 'events', true],
+    ['all', 'events', false],
+    ['all', 'events,persons', true],
+  ] as const)(
+    'with the names of assignments %s and the toolsets %s, reports the missing right to see persons: %s',
+    async (names, toolsets, reported) => {
+      const { doctor } = setup({
+        extra: {
+          ECCLIUM_TOOLSETS: toolsets,
+          ECCLIUM_ASSIGNMENT_NAMES: names,
+        },
+        rights: {
+          churchservice: { 'view events': [1], 'view servicegroup': [1] },
+        },
+      });
+      const { stdout } = await doctor();
+      expect(findings(stdout).join().includes('‹view alldata›')).toBe(reported);
+    },
+  );
+
   it('counts no right to read as too wide with the toolset api, but a right to write', async () => {
     const { doctor } = setup({
       extra: { ECCLIUM_TOOLSETS: 'api' },

@@ -8,6 +8,7 @@
  */
 import {
   agendaItemTypePattern,
+  assignmentsPageLimit,
   calendarDatePattern,
   dateOrDateTimePattern,
   dateTimePattern,
@@ -128,6 +129,15 @@ export const personListSchema = z.object({
   data: z
     .array(z.object({ id, firstName: text(255), lastName: text(255) }))
     .max(searchPageLimit),
+});
+
+/**
+ * The answer of `GET /api/persons` with `ids[]` for the persons of one page
+ * of assignments, only their IDs: ChurchTools leaves out a person the
+ * account may not see (F29, ADR 0083).
+ */
+export const visiblePersonsSchema = z.object({
+  data: z.array(z.object({ id })).max(assignmentsPageLimit),
 });
 
 /**

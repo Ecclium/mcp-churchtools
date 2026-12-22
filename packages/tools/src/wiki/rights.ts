@@ -47,16 +47,18 @@ export const wikiRefused = `ChurchTools refused the wiki. The service account ne
 
 /**
  * The message of a refused read in a category. Which of the two rights is
- * missing, ChurchTools does not say, so the message names both.
+ * missing, ChurchTools does not say, so the message names both as needed,
+ * and the error lists none as missing.
  */
-export const categoryRefused = `ChurchTools refused this read in the wiki. The service account needs the right "${wikiViewRight.right}" in ${wikiViewRight.module} and the right "${wikiCategoryRight.right}" for this category; ct_whoami shows the rights of the account.`;
+export const categoryRefused = `ChurchTools refused this read in the wiki and does not say which right is missing. The service account needs both the right "${wikiViewRight.right}" in ${wikiViewRight.module} and the right "${wikiCategoryRight.right}" for this category; ct_whoami shows the rights of the account.`;
 
 /**
  * Ends a call whose read ChurchTools refused with an error that names the
  * rights the read needs; every other error goes on as it is.
  *
  * @param error - What the read threw.
- * @param rights - The rights the read needs.
+ * @param rights - The rights that are missing; none when ChurchTools does
+ *   not say which of several it is.
  * @param message - The message that names them.
  * @throws {EccliumError} `permission` with the right, or the error as it was.
  * @example

@@ -268,9 +268,9 @@ describe('the contract check', () => {
     )
       .filter(([, entry]) => typeof entry.path === 'string')
       .map(([name]) => name);
-    // 37 entries on 35 operations: event and eventAssignments share one, as
-    // do appointment and appointmentState.
-    expect(operations).toHaveLength(37);
+    // 38 entries on 35 operations: event and eventAssignments share one, as
+    // do appointment and appointmentState, and persons and visiblePersons.
+    expect(operations).toHaveLength(38);
     expect(Object.keys(result.operationen)).toEqual(operations);
     expect(result.churchtoolsVersion).toBe('3.137');
     expect(result.operationen['whoami']).toMatchObject({

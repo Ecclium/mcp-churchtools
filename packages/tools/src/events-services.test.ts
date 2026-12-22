@@ -243,12 +243,24 @@ const replyServices = (
   return [...list.canaries, ...groups.canaries];
 };
 
+// The persons the account may see, only their IDs (ADR 0083).
+const replyPersons = (
+  double: ReturnType<typeof setup>['double'],
+  ids: readonly number[],
+) => {
+  double
+    .intercept({ path: at('/api/persons'), method: 'GET' })
+    .reply(200, JSON.stringify({ data: ids.map((id) => ({ id })) }), json);
+};
+
 const replyAssignments = (
   double: ReturnType<typeof setup>['double'],
   assignments: readonly AssignmentFixture[],
   services: readonly ServiceFixture[] = [service(11)],
+  visible: readonly number[] = [1, 3],
 ) => {
-  // The event, then the services; the groups of services are not read.
+  // The event, then the services and the persons the account may see; the
+  // groups of services are not read.
   const event = eventAssignmentsAnswer(assignments);
   const list = servicesAnswer(services);
   assertPlanted(JSON.parse(event.body), event.canaries, 'event');
@@ -259,6 +271,7 @@ const replyAssignments = (
   double
     .intercept({ path: '/api/services', method: 'GET' })
     .reply(200, list.body, json);
+  replyPersons(double, visible);
   return [...event.canaries, ...list.canaries];
 };
 
@@ -709,6 +722,27 @@ describe('ct_services_get_assignments', () => {
     ]);
     expect(outcome.ok && outcome.data.notice).toBe(someNamesWithheld);
     expect(JSON.stringify(outcome)).not.toContain('Platzhalter');
+  });
+
+  it('names no person the account may not see, and names the right', async () => {
+    const { double, call } = setup();
+    replyAssignments(
+      double,
+      [assignment(11), assignment(11, { personId: 3, lastName: 'Verborgen' })],
+      [service(11)],
+      [1],
+    );
+    const outcome = await call('ct_services_get_assignments', { eventId: 2 });
+    const shown = pageOf(outcome, 'assignments');
+    expect(
+      shown && shown.entries.map(({ person, assigned }) => [person, assigned]),
+    ).toEqual([
+      [{ personId: 1, firstName: 'Person', lastName: 'A' }, true],
+      [null, true],
+    ]);
+    expect(outcome.ok && outcome.data.notice).toBe(someNamesWithheld);
+    expect(someNamesWithheld).toContain('"view alldata" in churchdb');
+    expect(JSON.stringify(outcome)).not.toContain('Verborgen');
   });
 
   it('pages through 30 assignments, 25 per call', async () => {
@@ -1170,6 +1204,7 @@ describe('the largest results', () => {
         servicesAnswer([{ ...service(11), name: letters(255) }]).body,
         json,
       );
+    replyPersons(double, [1]);
     const outcome = await call('ct_services_get_assignments', { eventId: 2 });
     expect(outcome.ok && outcome.data.assignments).toHaveLength(25);
   });

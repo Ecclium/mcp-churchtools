@@ -713,8 +713,10 @@ export interface Assignment {
   /**
    * The assigned person, or `null`: when the service hides the names, when
    * it is missing in the list of services, when ChurchTools gives no whole
-   * number from 1 as the ID of the person, or no last name (ADR 0064). The
-   * person who requested the assignment is never read.
+   * number from 1 as the ID of the person, or no last name (ADR 0064), and,
+   * unless the operator lets every name in, when the account may not see
+   * the person (ADR 0083). The person who requested the assignment is never
+   * read.
    */
   readonly person: AssignedPerson | null;
 }

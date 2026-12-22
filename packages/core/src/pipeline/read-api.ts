@@ -50,6 +50,7 @@ import {
   tooLargeAnswer,
 } from '../churchtools/index.js';
 import type { ObjectDomain } from '../audit/index.js';
+import type { AssignmentNames } from '../config/index.js';
 import { renderForeignJson } from '../redaction/index.js';
 
 /** Read access of one call and the way to end it. */
@@ -79,6 +80,9 @@ export interface ReadAccess {
  *   before the request is sent, for the audit of the call (ADR 0028): the
  *   arguments of a read by ID and the checked values of a read of the
  *   escape hatch that name objects.
+ * @param assignmentNames - Which persons the assignments to services name
+ *   (ADR 0083). Unless it is `all`, an answer of the escape hatch hides
+ *   the assignments, whose persons the core cannot check there.
  * @returns The access, frozen and without prototype.
  * @example
  * ```ts
@@ -94,6 +98,7 @@ export function createReadAccess(
   asSpecial = false,
   domain?: ToolDomain,
   onObjectRef?: (domain: ObjectDomain, value: unknown) => void,
+  assignmentNames: AssignmentNames = 'visible-persons',
 ): ReadAccess {
   let revoked = false;
   // The IDs a read asks for, noted when it runs and before its request,
@@ -147,7 +152,11 @@ export function createReadAccess(
       );
       // The answer has no schema of its own; it leaves only through the
       // mask, which follows the level of redaction of the call.
-      const written = renderForeignJson(answer.root, ctx.redaction);
+      const written = renderForeignJson(
+        answer.root,
+        ctx.redaction,
+        assignmentNames !== 'all',
+      );
       if (!written.ok) {
         ctx.log.warn(
           written.reason === 'too_large'

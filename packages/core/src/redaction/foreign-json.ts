@@ -67,6 +67,13 @@ const secretNames: readonly string[] = Object.freeze([
 // the year of the birthday says whether it has passed (ADR 0081). The
 // name must match exactly, so that page or averageMemberAge stay.
 const wholeNames: readonly string[] = Object.freeze(['age']);
+// The fields that name who is assigned to a service: the assignments of an
+// event and who is responsible for an item of an agenda. ChurchTools names
+// there persons the account may not see (ADR 0083).
+const assignmentFields: readonly string[] = Object.freeze([
+  'eventservices',
+  'responsible',
+]);
 const endsInWordKey = /(?:[a-z0-9]Key|[a-z0-9][_-][Kk]ey)$/u;
 const secretParts: readonly string[] = Object.freeze([
   'token',
@@ -196,10 +203,12 @@ const maskByField = (mask: FieldMask, text: string): string => {
   return maskBirthdate(text);
 };
 
-// One walk of an answer: whether it masks, by the level of redaction, and
-// whether two keys of an object were the same after the mask.
+// One walk of an answer: whether it masks, by the level of redaction,
+// whether it hides the assignments to services, at every level, and whether
+// two keys of an object were the same after the mask.
 interface Walk {
   readonly masking: boolean;
+  readonly hidesAssignments: boolean;
   collided: boolean;
 }
 
@@ -252,8 +261,14 @@ const masked = (
     const name = outgoing(key, walk, maskForeignText);
     if (Object.hasOwn(copy, name)) walk.collided = true;
     const own = fieldMask(key);
+    const hidden =
+      walk.hidesAssignments &&
+      item !== null &&
+      assignmentFields.includes(plainName(key));
     Object.defineProperty(copy, name, {
-      value: masked(item, own ?? mask, own !== undefined, walk),
+      value: hidden
+        ? maskedValue
+        : masked(item, own ?? mask, own !== undefined, walk),
       enumerable: true,
       writable: true,
       configurable: true,
@@ -288,6 +303,9 @@ export function foreignJsonCost(text: string): number {
  *
  * @param root - The parsed answer, as the client read it.
  * @param level - The level of redaction of the call.
+ * @param hidesAssignments - Whether to hide the assignments of events and
+ *   who is responsible for an item of an agenda whole, at every level
+ *   (ADR 0083); true unless given.
  * @returns The text, or `too_large` when it costs more than
  *   {@link maxForeignJsonCost}, or `collision` when two keys of an object
  *   are the same after the mask.
@@ -300,8 +318,13 @@ export function foreignJsonCost(text: string): number {
 export function renderForeignJson(
   root: unknown,
   level: RedactionLevel,
+  hidesAssignments = true,
 ): ForeignJsonText {
-  const walk: Walk = { masking: level !== 'off', collided: false };
+  const walk: Walk = {
+    masking: level !== 'off',
+    hidesAssignments,
+    collided: false,
+  };
   const value = masked(root, undefined, false, walk);
   if (walk.collided) return Object.freeze({ ok: false, reason: 'collision' });
   const text = JSON.stringify(value);

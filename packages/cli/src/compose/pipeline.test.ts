@@ -155,6 +155,17 @@ describe('the build of the pipeline', () => {
     expect(Object.hasOwn(built.options[0] as object, 'keys')).toBe(false);
   });
 
+  // ADR 0083: server and runner build their pipelines here.
+  it('gives the pipeline which persons the assignments name', () => {
+    setup().build();
+    setup(configOf({ ECCLIUM_ASSIGNMENT_NAMES: 'all' })).build();
+    expect(
+      built.options.map(
+        (options) => (options as ToolPipelineOptions).assignmentNames,
+      ),
+    ).toEqual(['visible-persons', 'all']);
+  });
+
   // A server that writes asks the person before a write (ADR 0029): its
   // pipeline gets the setting and the stores of the questions, in memory;
   // one that only reads gets the setting alone and asks nobody.
