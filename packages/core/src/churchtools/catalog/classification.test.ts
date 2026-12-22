@@ -290,6 +290,7 @@ describe('the classification of the core', () => {
       'get-groups-groupId include[]': group,
       'get-groups-id-meetings include': 'not sent',
       'get-groups-id-members include': 'not sent',
+      'get-permissions-assignment-targets include[]': ['statistics'],
       'get-permissions-global-auths-authId-persons include': ['origins'],
       'get-persons include': 'not sent',
       'get-resource-masterdata include[]': 'not sent',

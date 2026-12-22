@@ -1,11 +1,11 @@
 {
   "format": "ecclium.contract.extract.v1",
-  "notice": "Auszug aus dem OpenAPI-Dokument «ChurchTools REST API» von ChurchTools, Version 0.1.0 des Dokuments, abgerufen von einer Instanz mit ChurchTools 3.138. Kontakt laut Dokument: German ChurchTools Forum. Das Dokument steht unter der Lizenz CC BY 4.0, ihr Text liegt in LICENSES/CC-BY-4.0.txt. Ecclium hat es bearbeitet: nur die Operationen, die der ChurchTools-Client von Ecclium nutzt, mit Methode, Pfad und Parametern ohne Texte, und die Schemas ihrer Anfragen und Antworten in voller Tiefe, nur mit den Schlüsseln, die der Vertragsabgleich liest, ohne Texte, Beispiele, Vorgaben, Erweiterungen und Server. Dieser Auszug ist bearbeitetes Material und steht ebenfalls unter CC BY 4.0, nicht unter der Elastic License 2.0. Für ihn gilt der Ausschluss der Gewährleistung und der Haftung in Abschnitt 5 der Lizenz. Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.",
+  "notice": "Auszug aus dem OpenAPI-Dokument «ChurchTools REST API» von ChurchTools, Version 0.1.0 des Dokuments, abgerufen von einer Instanz mit ChurchTools 3.140. Kontakt laut Dokument: German ChurchTools Forum. Das Dokument steht unter der Lizenz CC BY 4.0, ihr Text liegt in LICENSES/CC-BY-4.0.txt. Ecclium hat es bearbeitet: nur die Operationen, die der ChurchTools-Client von Ecclium nutzt, mit Methode, Pfad und Parametern ohne Texte, und die Schemas ihrer Anfragen und Antworten in voller Tiefe, nur mit den Schlüsseln, die der Vertragsabgleich liest, ohne Texte, Beispiele, Vorgaben, Erweiterungen und Server. Dieser Auszug ist bearbeitetes Material und steht ebenfalls unter CC BY 4.0, nicht unter der Elastic License 2.0. Für ihn gilt der Ausschluss der Gewährleistung und der Haftung in Abschnitt 5 der Lizenz. Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.",
   "source": {
-    "retrievedAt": "2026-11-17T00:56:04Z",
-    "sha256": "c391f2449fca24a0785ddddda4ef2268d76d2f3209f0358f1e19cf2f5cbb9dad",
+    "retrievedAt": "2026-12-22T13:05:47Z",
+    "sha256": "cc04229a3cf3d61ed55028671f0356e7ce6883aaff881def6c725e9449dbef71",
     "documentVersion": "0.1.0",
-    "churchToolsVersion": "3.138"
+    "churchToolsVersion": "3.140"
   },
   "operations": [
     {
@@ -1646,27 +1646,55 @@
               }
             },
             "geoLat": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/components/schemas/DomainType"
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "geoLng": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/components/schemas/DomainType"
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "latitudeLoose": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/components/schemas/DomainType"
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "longitudeLoose": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/components/schemas/DomainType"
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "markerColor": {
@@ -1779,15 +1807,29 @@
           ]
         },
         "latitude": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/components/schemas/DomainType"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "longitude": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/components/schemas/DomainType"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "name": {
@@ -1857,6 +1899,12 @@
         },
         "calendarId": {
           "type": "integer"
+        },
+        "eventIds": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
         },
         "eventStartPosition": {
           "type": "integer"
@@ -3987,7 +4035,8 @@
         "startDate",
         "endDate",
         "statusId",
-        "isAnonymized"
+        "isAnonymized",
+        "quantity"
       ],
       "properties": {
         "bookingId": {
@@ -3998,6 +4047,9 @@
         },
         "isAnonymized": {
           "type": "boolean"
+        },
+        "quantity": {
+          "type": "integer"
         },
         "startDate": {
           "type": "string"
@@ -6359,6 +6411,7 @@
             "externalPostSubscriptionsEnabled",
             "defaultPostNotificationScope",
             "defaultPostPlaceholderText",
+            "defaultPostSummaryWithoutAccount",
             "defaultPostVisibility",
             "dynamicGroupRuleSet",
             "dynamicGroupStatus",
@@ -6432,6 +6485,12 @@
             "defaultPostPlaceholderText": {
               "type": [
                 "string",
+                "null"
+              ]
+            },
+            "defaultPostSummaryWithoutAccount": {
+              "type": [
+                "boolean",
                 "null"
               ]
             },
@@ -7184,6 +7243,43 @@
         "type": {
           "type": "string"
         }
+      },
+      "allOf": [
+        {
+          "$ref": "#/components/schemas/ImageAttribution"
+        }
+      ]
+    },
+    "ImageAttribution": {
+      "type": "object",
+      "required": [
+        "aiGenerated",
+        "annotation",
+        "annotationLink",
+        "description"
+      ],
+      "properties": {
+        "aiGenerated": {
+          "type": "boolean"
+        },
+        "annotation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "annotationLink": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       }
     },
     "InvitationStatus": {
@@ -7604,7 +7700,10 @@
           "$ref": "#/components/schemas/DateStringNullable"
         },
         "addressAddition": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "age": {
           "type": [
@@ -7613,16 +7712,25 @@
           ]
         },
         "baptisedBy": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "birthName": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "birthday": {
           "$ref": "#/components/schemas/DateStringNullable"
         },
         "birthplace": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "campusId": {
           "type": "integer"
@@ -7634,13 +7742,19 @@
           "type": "boolean"
         },
         "city": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "cmsUserId": {
           "$ref": "#/components/schemas/DomainType"
         },
         "country": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "dateOfBaptism": {
           "$ref": "#/components/schemas/DateStringNullable"
@@ -7704,7 +7818,10 @@
           ]
         },
         "fax": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "firstContact": {
           "$ref": "#/components/schemas/DateStringNullable"
@@ -7747,7 +7864,10 @@
           "type": "boolean"
         },
         "job": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "lastEditedDate": {
           "$ref": "#/components/schemas/ZuluDateNullable"
@@ -7786,7 +7906,10 @@
           "$ref": "#/components/schemas/MetaDataEntityId"
         },
         "mobile": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "nationalityId": {
           "type": [
@@ -7795,19 +7918,34 @@
           ]
         },
         "nickname": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "optigemId": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "phonePrivate": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "phoneWork": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "placeOfBaptism": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "privacyPolicyAgreement": {
           "type": "object",
@@ -7850,10 +7988,16 @@
           ]
         },
         "referredBy": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "referredTo": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "securityLevelForPerson": {
           "type": "integer"
@@ -7868,7 +8012,10 @@
           "type": "integer"
         },
         "street": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "tags": {
           "type": "array",
@@ -7877,7 +8024,10 @@
           }
         },
         "title": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "visibility": {
           "$ref": "#/components/schemas/PersonVisibility"
@@ -7886,7 +8036,10 @@
           "$ref": "#/components/schemas/DateStringNullable"
         },
         "zip": {
-          "$ref": "#/components/schemas/DomainType"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": true
@@ -8669,6 +8822,12 @@
           "items": {
             "$ref": "#/components/schemas/TagWithCount"
           }
+        },
+        "usage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SongUsage"
+          }
         }
       }
     },
@@ -8736,6 +8895,29 @@
           ]
         },
         "sortKey": {
+          "type": "integer"
+        }
+      }
+    },
+    "SongUsage": {
+      "type": "object",
+      "required": [
+        "arrangementId",
+        "calendarCategoryId",
+        "date",
+        "eventId"
+      ],
+      "properties": {
+        "arrangementId": {
+          "type": "integer"
+        },
+        "calendarCategoryId": {
+          "type": "integer"
+        },
+        "date": {
+          "type": "string"
+        },
+        "eventId": {
           "type": "integer"
         }
       }
