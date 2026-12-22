@@ -1,6 +1,6 @@
 # ADR 0083: Namen im Dienstplan nur von sichtbaren Personen, ergänzt ADR 0055, ADR 0064 und ADR 0067
 
-- Status: Vorgeschlagen
+- Status: Angenommen am 22.12.2026
 - Datum: 22.12.2026
 - Fällt vor: Phase 8
 
