@@ -892,6 +892,54 @@ describe('operationFacts with the other forms of the document', () => {
   });
 });
 
+describe('operationFacts on answers with an error', () => {
+  const failure = {
+    type: 'object',
+    properties: { message: { type: 'string' } },
+  };
+  const json = (schema: unknown) => ({ 'application/json': { schema } });
+  const [entry] = operationFacts({
+    openapi: '3.1.0',
+    info: { title: 'Synthetic', version: '1' },
+    paths: {
+      '/things': {
+        get: {
+          operationId: 'get-things',
+          responses: {
+            200: {
+              content: json({ $ref: '#/components/schemas/SyntheticFailure' }),
+            },
+            400: {
+              content: json({ $ref: '#/components/schemas/SyntheticFailure' }),
+            },
+            409: {
+              content: json({
+                type: 'object',
+                properties: { deletable: { type: 'boolean' } },
+              }),
+            },
+          },
+        },
+      },
+    },
+    components: { schemas: { SyntheticFailure: failure } },
+  });
+
+  it('keeps only the name of a named schema, and the fields of any other', () => {
+    const responses = entry?.['responses'] as {
+      content: { schema?: Shape }[];
+    }[];
+    const [ok, named, plain] = responses.map(
+      (response) => response.content[0]?.schema,
+    );
+    expect(ok?.properties).toHaveLength(1);
+    expect(named).toEqual({ type: ['object'], ref: 'SyntheticFailure' });
+    expect(plain?.properties?.map((property) => property.name)).toEqual([
+      'deletable',
+    ]);
+  });
+});
+
 describe('readAcademy with an empty list', () => {
   it('reads a list for which WordPress reports 0 pages', async () => {
     const empty = (path: string): AcademyResponse => ({
