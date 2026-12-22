@@ -404,6 +404,8 @@ jobs:
         run: pnpm run build
       - name: Pack the product
         run: pnpm run product:pack
+      - name: Pack the bundle for self-hosting
+        run: pnpm run selfhost:pack
       - name: Build the images
         run: pnpm run image:build
       - name: Run the smoke test of the images
@@ -444,6 +446,8 @@ jobs:
         run: pnpm run build
       - name: Pack the product
         run: pnpm run product:pack
+      - name: Pack the bundle for self-hosting
+        run: pnpm run selfhost:pack
       - name: Build the images
         run: pnpm run image:build
       - name: Run the smoke test of the images
