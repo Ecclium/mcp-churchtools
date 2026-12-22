@@ -19,12 +19,13 @@ import { jobsOf, runCommand, runValues } from '../support/workflows.mts';
 // The draft of the release in release.yml (ADR 0040). A maintainer starts it
 // by hand. Its jobs images-amd64 and images-arm64 build, pack, prove and
 // scan the product exactly as the jobs image-smoke-* of ci.yml do, plus one
-// step that records the checksums of the two tarballs and their SBOMs. Only
-// when both pass, the job attest checks where the run comes from, what the
-// checksums name and that each tarball has its SBOM, and signs them. These
-// tests read the workflow as text and run the two scripts that carry the
-// checksums and SBOMs from one job to the other with bash, as the runner
-// does. Rights and secrets are checked for every workflow in
+// step that records the checksums of the two tarballs, their SBOMs and the
+// bundle for self-hosting (ADR 0082). Only when both pass, the job attest
+// checks where the run comes from, what the checksums name, that each
+// tarball has its SBOM and that the bundle fits its checksum, signs them and
+// verifies the bundle without an account. These tests read the workflow as
+// text and run the two scripts that carry the files from one job to the
+// other with bash, as the runner does. Rights and secrets are checked for every workflow in
 // permissions.test.mts, the pinned actions in toolchain.test.mts.
 
 const read = (name: string): string =>
@@ -35,8 +36,8 @@ const read = (name: string): string =>
 const release = read('release.yml');
 const ci = read('ci.yml');
 
-const sumsStep = 'Record the checksums of the tarballs';
-const checkStep = 'Check the ref, the checksums and the SBOMs';
+const sumsStep = 'Record the checksums of the tarballs and the bundle';
+const checkStep = 'Check the ref, the checksums, the SBOMs and the bundle';
 const architectures = ['amd64', 'arm64'] as const;
 
 const jobOf = (workflow: string, name: string): string =>
@@ -65,9 +66,14 @@ const asTwin = (job: string, architecture: string): string =>
   ).replaceAll(`images-${architecture}`, `image-smoke-${architecture}`);
 
 /** A step of attest that signs, exactly so. */
-const attestAction = (what: string, inputs: readonly string[]): string =>
+const attestAction = (
+  what: string,
+  inputs: readonly string[],
+  id?: string,
+): string =>
   [
     `      - name: Attest ${what}`,
+    ...(id === undefined ? [] : [`        id: ${id}`]),
     '        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2',
     '        with:',
     ...inputs.map(
@@ -78,7 +84,11 @@ const attestAction = (what: string, inputs: readonly string[]): string =>
 
 /** All that attest does after its check. */
 const attestActions = [
-  attestAction('the tarballs', ['subject-checksums: tarballs.sha256']),
+  attestAction(
+    'the tarballs and the bundle',
+    ['subject-checksums: tarballs.sha256'],
+    'attest',
+  ),
   attestAction('the SBOM of the product', [
     'subject-checksums: mcp-churchtools.sha256',
     'sbom-path: mcp-churchtools.cdx.json',
@@ -88,6 +98,23 @@ const attestActions = [
     'sbom-path: mcp-churchtools-plugin-api.cdx.json',
   ]),
 ].join('');
+
+/**
+ * The verification at the end, with the attestation as a file. It has no
+ * token, because an installation has none.
+ */
+const verifyStep = `      - name: Verify the bundle as an installation does
+        # With the attestation as a file and without a token: update.sh must
+        # not need an account at GitHub (ADR 0082).
+        env:
+          ATTESTATION: \${{ steps.attest.outputs.bundle-path }}
+        run: |
+          gh attestation verify "$RUNNER_TEMP"/ecclium-selfhost-*.tar.gz \\
+            --bundle "$ATTESTATION" \\
+            --repo Ecclium/mcp-churchtools \\
+            --signer-workflow Ecclium/mcp-churchtools/.github/workflows/release.yml \\
+            --source-ref refs/heads/main
+`;
 
 /**
  * Whatever would let the draft run on another trigger, sign without both
@@ -124,7 +151,8 @@ export function releaseViolations(workflow: string, twin: string): string[] {
     const at = steps.findIndex((step) => nameOf(step) === sumsStep);
     if (
       steps.filter((step) => nameOf(step) === sumsStep).length !== 1 ||
-      nameOf(steps[at - 1] ?? '') !== 'Pack the product'
+      nameOf(steps[at - 1] ?? '') !== 'Pack the bundle for self-hosting' ||
+      nameOf(steps[at - 2] ?? '') !== 'Pack the product'
     ) {
       found.push(`${name} records the checksums not right after packing.`);
     }
@@ -132,7 +160,7 @@ export function releaseViolations(workflow: string, twin: string): string[] {
     const outputs = /^ {4}outputs:\n((?: {6}.*\n)*)/m.exec(job)?.[1];
     const expected =
       architecture === 'amd64'
-        ? '      tarballs: ${{ steps.sums.outputs.tarballs }}\n      sboms: ${{ steps.sums.outputs.sboms }}\n'
+        ? '      tarballs: ${{ steps.sums.outputs.tarballs }}\n      sboms: ${{ steps.sums.outputs.sboms }}\n      bundle: ${{ steps.sums.outputs.bundle }}\n'
         : undefined;
     if (outputs !== expected) found.push(`${name} has other outputs.`);
   }
@@ -148,9 +176,11 @@ export function releaseViolations(workflow: string, twin: string): string[] {
   if (
     nameOf(check) !== checkStep ||
     /^ {8}uses:/m.test(check) ||
-    tidy(actions.join('')) !== attestActions
+    tidy(actions.join('')) !== attestActions + verifyStep
   ) {
-    found.push('attest runs more or less than its check and the action.');
+    found.push(
+      'attest runs more or less than its check, the action and the verification.',
+    );
   }
   if (runValues(check, 'attest').some((command) => command.includes('${{'))) {
     found.push('An expression is written into the script of attest.');
@@ -185,8 +215,8 @@ describe('the draft of the release', () => {
     [
       'a condition',
       release.replace(
-        '      - name: Attest the tarballs',
-        "      - name: Attest the tarballs\n        if: github.ref == 'refs/heads/main'",
+        '      - name: Attest the tarballs and the bundle',
+        "      - name: Attest the tarballs and the bundle\n        if: github.ref == 'refs/heads/main'",
       ),
     ],
     [
@@ -273,8 +303,19 @@ describe('the draft of the release', () => {
     [
       'a missing SBOM',
       release.replace(
-        / {6}- name: Attest the SBOM of the plugin API\n[^]*$/,
+        / {6}- name: Attest the SBOM of the plugin API\n[^]*?(?= {6}- name: Verify)/,
         '',
+      ),
+    ],
+    [
+      'a missing verification',
+      release.replace(/ {6}- name: Verify the bundle[^]*$/, ''),
+    ],
+    [
+      'a verification with a token',
+      release.replace(
+        '          ATTESTATION: ',
+        '          GH_TOKEN: ${{ github.token }}\n          ATTESTATION: ',
       ),
     ],
     [
@@ -353,6 +394,9 @@ describe('the checksums from images-amd64 to attest', () => {
     createHash('sha256').update(text).digest('hex');
   const product = 'ecclium-mcp-churchtools-0.0.0.tgz';
   const pluginApi = 'ecclium-mcp-churchtools-plugin-api-0.0.0.tgz';
+  const bundle = 'ecclium-selfhost-0.0.0.tar.gz';
+  const bundleText = 'the bundle\n'.repeat(20);
+  const bundleBase64 = Buffer.from(bundleText).toString('base64');
 
   const sbomOf = (sum: string, bomFormat = 'CycloneDX'): string =>
     JSON.stringify({
@@ -364,12 +408,13 @@ describe('the checksums from images-amd64 to attest', () => {
   // it, depending on the locale of the runner.
   const eitherOrder = [sboms.join('\n'), [...sboms].reverse().join('\n')];
 
-  /** Packs two tarballs as product:pack names them and records them. */
+  /** Packs the files as product:pack and selfhost:pack name them and records them. */
   const recorded = (): { output: string; summary: string } => {
     const workspace = freshDirectory();
     mkdirSync(join(workspace, 'dist/pack/stage'), { recursive: true });
     writeFileSync(join(workspace, 'dist/pack', product), 'product');
     writeFileSync(join(workspace, 'dist/pack', pluginApi), 'plugin api');
+    writeFileSync(join(workspace, 'dist/pack', bundle), bundleText);
     for (const [index, name] of [product, pluginApi].entries()) {
       writeFileSync(
         join(workspace, 'dist/pack', name.replace(/tgz$/, 'cdx.json')),
@@ -392,15 +437,16 @@ describe('the checksums from images-amd64 to attest', () => {
   const lines = [
     `${sha256('product')}  ${product}`,
     `${sha256('plugin api')}  ${pluginApi}`,
+    `${sha256(bundleText)}  ${bundle}`,
   ];
   const good = lines.join('\n');
 
-  it('records the SHA-256 of exactly the two tarballs as output and in the summary, and the SBOMs as output', () => {
+  it('records the SHA-256 of exactly the two tarballs and the bundle as output and in the summary, and the SBOMs and the bundle as output', () => {
     const { output, summary } = recorded();
     expect(
       eitherOrder.map(
         (both) =>
-          `tarballs<<END_OF_TARBALLS\n${good}\nEND_OF_TARBALLS\nsboms<<END_OF_SBOMS\n${both}\nEND_OF_SBOMS\n`,
+          `tarballs<<END_OF_TARBALLS\n${good}\nEND_OF_TARBALLS\nsboms<<END_OF_SBOMS\n${both}\nEND_OF_SBOMS\nbundle=${bundleBase64}\n`,
       ),
     ).toContain(output);
     for (const line of lines) expect(summary).toContain(`\n    ${line}\n`);
@@ -411,12 +457,14 @@ describe('the checksums from images-amd64 to attest', () => {
     tarballs: string,
     ref = 'refs/heads/main',
     given = sboms.join('\n'),
+    file = bundleBase64,
   ): { status: number | null; files: Record<string, string> } => {
     const temp = freshDirectory();
     const done = run(check, temp, {
       REF: ref,
       TARBALLS: tarballs,
       SBOMS: given,
+      BUNDLE: file,
       RUNNER_TEMP: temp,
     });
     const files = Object.fromEntries(
@@ -440,6 +488,7 @@ describe('the checksums from images-amd64 to attest', () => {
       'mcp-churchtools.cdx.json': `${sboms[0] ?? ''}\n`,
       'mcp-churchtools-plugin-api.sha256': `${lines[1] ?? ''}\n`,
       'mcp-churchtools-plugin-api.cdx.json': `${sboms[1] ?? ''}\n`,
+      [bundle]: bundleText,
     };
     for (const both of eitherOrder) {
       expect(checked(value ?? '', undefined, both)).toEqual({
@@ -456,17 +505,19 @@ describe('the checksums from images-amd64 to attest', () => {
     ['a tag', good, 'refs/tags/v0.0.0'],
     ['nothing', '', undefined],
     ['one tarball', lines[0] ?? '', undefined],
-    ['a third line', `${good}\n${other}  ${product}`, undefined],
-    ['a third file', `${good}\n${other}  other.tgz`, undefined],
-    ['an empty line', `${good}\n`, undefined],
+    ['no bundle', lines.slice(0, 2).join('\n'), undefined],
     [
-      'a foreign name',
-      `${lines[0] ?? ''}\n${other}  other-0.0.0.tgz`,
+      'a bundle of another version',
+      good.replace(bundle, 'ecclium-selfhost-0.0.1.tar.gz'),
       undefined,
     ],
+    ['a further line', `${good}\n${other}  ${product}`, undefined],
+    ['a further file', `${good}\n${other}  other.tgz`, undefined],
+    ['an empty line', `${good}\n`, undefined],
+    ['a foreign name', good.replace(pluginApi, 'other-0.0.0.tgz'), undefined],
     [
       'two versions',
-      `${lines[0] ?? ''}\n${other}  ecclium-mcp-churchtools-plugin-api-0.0.1.tgz`,
+      good.replace(pluginApi, 'ecclium-mcp-churchtools-plugin-api-0.0.1.tgz'),
       undefined,
     ],
     [
@@ -503,5 +554,13 @@ describe('the checksums from images-amd64 to attest', () => {
     ['no JSON', `${sboms.join('\n')}\n{`],
   ])('stops for %s', (_, given) => {
     expect(checked(good, undefined, given).status).not.toBe(0);
+  });
+
+  it.each([
+    ['no bundle', ''],
+    ['another bundle', Buffer.from('other').toString('base64')],
+    ['no Base64', '***'],
+  ])('stops for %s in the output', (_, file) => {
+    expect(checked(good, undefined, undefined, file).status).not.toBe(0);
   });
 });

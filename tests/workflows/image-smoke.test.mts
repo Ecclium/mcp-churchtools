@@ -75,6 +75,7 @@ export function imageSmokeViolations(
     'git diff --exit-code',
     'pnpm run build',
     'pnpm run product:pack',
+    'pnpm run selfhost:pack',
     'pnpm run image:build',
     'pnpm run image:smoke',
     'pnpm run selfhost:check',

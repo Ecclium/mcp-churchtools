@@ -147,6 +147,8 @@ Dabei gilt:
 
 `pnpm run product:pack` baut nach `pnpm run build` die beiden Tarballs in `dist/pack/`: das Produkt `@ecclium/mcp-churchtools` mit der gebündelten Kommandozeile und die Schnittstelle für Erweiterungen `@ecclium/mcp-churchtools-plugin-api` ([ADR 0075](docs/adr/0075-produktpaket.md)). Der Befehl entpackt beide wieder, prüft Dateien, Manifeste, jeden Import des Bündels, den Start über stdio, Pfade des Rechners, Rohquellen des Doku-Index und Geheimnisse mit gitleaks und startet das Bündel ohne Netz. Er veröffentlicht nichts, beide Manifeste bleiben `private`. CI führt ihn in `check`, `compat` und `minimum` aus.
 
+`pnpm run selfhost:pack` legt danach das Bundle für das Self-Hosting als `ecclium-selfhost-<Version>.tar.gz` daneben ([ADR 0082](docs/adr/0082-aktualisieren-im-self-hosting.md)). Eine neue Datei in `deploy/selfhost/` gehört auch in die Liste in `scripts/selfhost/pack.mts`; ein Test verlangt sie.
+
 Die Tarballs gehören zusammen: Das Produkt hängt nur von `zod` und genau der Version der Schnittstelle ab, die daneben liegt. Eine Installation beider Tarballs mit npm holt `zod` aus der Registry, braucht also Netz, und läuft deshalb nicht in CI. Von Hand prüfen Sie sie so in einem leeren Container, aus dem Ordner des Repositorys:
 
 ```sh
