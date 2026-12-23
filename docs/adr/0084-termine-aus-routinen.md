@@ -71,4 +71,7 @@ Gewählt sind neue Termine mit Texten allein aus der Routine und der Vergleich v
   - **Rücknahme:** `ecclium undo --run` löschte den unveränderten Termin, danach antwortete ChurchTools auf seine Adresse mit 404. Ein weiterer Lauf legte ihn wieder an und liess sich ebenso zurücknehmen.
   - **Grenzen:** Mit einem `until` in der Vergangenheit ging der Termin in die Freigabe-Warteschlange. Ein vergangener Termin beendete den Lauf mit `run_appointment_past`.
   - **Nicht Teil des Laufs:** die Rücknahme eines von Hand geänderten Termins und ein Konto mit zu weiten Rechten. Beides belegen Tests.
-- **Offen:** ein Lauf an der Testinstanz mit einer Buchungsanfrage, für eine Ressource mit und eine ohne `isAutoAccept`.
+- **Lauf an der Testinstanz, am 23.12.2026, für Buchungsanfragen:** Zwei Routinen fragten mit demselben Dienstkonto je eine eigene Ressource an, die eine ohne und die andere mit `isAutoAccept`.
+  - **Ohne `isAutoAccept`:** Der Lauf stellte die Anfrage, ein zweiter derselben Periode endete mit `unchanged`, und `ecclium undo --run` löschte sie.
+  - **Mit `isAutoAccept`:** Der Lauf schrieb nicht, die Anfrage kam mit dem Grund `resource_auto_accept` in die Freigabe-Warteschlange. Nach der Freigabe mit `ecclium queue approve --runner` zeigte ChurchTools die Buchung ohne Zutun eines Verwalters als genehmigt. `ecclium undo --run` löschte auch sie, weil sie seit dem Anlegen unverändert war.
+- **Offen:** wie ChurchTools eine Anfrage bei einer selbst genehmigenden Ressource behandelt, wenn die Zeit schon belegt oder die Ressource virtuell ist. Für einen Lauf ändert beides nichts, die Anfrage kommt in jedem Fall in die Warteschlange.
