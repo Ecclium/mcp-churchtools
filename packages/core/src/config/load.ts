@@ -17,6 +17,7 @@ import {
 
 import type { RedactionLevel } from '@ecclium/mcp-churchtools-plugin-api';
 
+import { systemClock } from '../clock.js';
 import {
   parseChurchToolsOrigin,
   parseEgressProxy,
@@ -39,6 +40,7 @@ import {
   type ProviderSettings,
   readProvidersFile,
 } from '../providers/index.js';
+import { isoDateOf } from '../quota/budget.js';
 import type { ToolsetName } from '../registry/toolsets.js';
 import {
   type AllowedHost,
@@ -1847,6 +1849,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     const fromFile = readPolicyFile(
       policyRead.value,
       tokenFiles as PolicyFileSystem | undefined,
+      isoDateOf(systemClock.now()),
     );
     if (fromFile.ok) {
       policy = fromFile.policy;

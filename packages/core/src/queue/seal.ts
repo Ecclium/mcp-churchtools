@@ -61,6 +61,7 @@ import { isTenantId, isUuid, toolNamePattern } from '../logger/index.js';
 export type QueueReason =
   | 'queue_only'
   | 'no_entry'
+  | 'entry_expired'
   | 'name_changed'
   | 'limit_reached'
   | 'count_unavailable'
@@ -74,6 +75,7 @@ export type QueueReason =
 export const queueReasons: readonly QueueReason[] = Object.freeze([
   'queue_only',
   'no_entry',
+  'entry_expired',
   'name_changed',
   'limit_reached',
   'count_unavailable',

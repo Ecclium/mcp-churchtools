@@ -158,6 +158,7 @@ const runOf = (): RunPlanRequest => ({
   needs: {
     rights: [{ module: 'churchwiki', right: 'edit category' }],
     editCategories: new Set([12]),
+    editCalendars: new Set(),
   },
   runWrites: createRunWrites(),
 });
@@ -320,7 +321,7 @@ describe('a plan of a run in the write guard', () => {
     expect(sent).toHaveLength(0);
   });
 
-  it('plans for a run only a section of the wiki with a tool of the core that may run unattended, in the mode of a run', async () => {
+  it('plans for a run no change of a page, and a section only with a tool of the core that may run unattended, in the mode of a run', async () => {
     const guard = guardOf();
     const update = {
       kind: 'wikiPageUpdate',

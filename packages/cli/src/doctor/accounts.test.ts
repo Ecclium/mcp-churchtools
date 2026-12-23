@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { grantedOf } from './accounts.js';
+import { grantedOf, withCut } from './accounts.js';
 
 // The rights as ct_whoami gives them, turned back into the rights of the
 // client for the chain of the write guard (ADR 0032).
@@ -61,6 +61,21 @@ describe('grantedOf', () => {
     expect(read?.kind === 'read' && [...read.cut]).toEqual([
       'churchwiki\u0000edit category',
     ]);
+  });
+
+  // A list of calendars cut short is no more judged whole than one of
+  // categories (ADR 0084).
+  it('takes in a list of calendars cut short', () => {
+    const calendarEdit = { module: 'churchcal', right: 'edit category' };
+    const wikiEdit = { module: 'churchwiki', right: 'edit category' };
+    const cut = new Set(['churchcal\u0000edit category']);
+    expect(
+      withCut({ beyond: [], missing: [calendarEdit, wikiEdit] }, cut),
+    ).toEqual({ rights: { beyond: [], missing: [wikiEdit] }, cut: true });
+    expect(withCut({ beyond: [calendarEdit], missing: [] }, cut).cut).toBe(
+      false,
+    );
+    expect(withCut({ beyond: [wikiEdit], missing: [] }, cut).cut).toBe(true);
   });
 
   it('keeps a name such as __proto__ as an own property', () => {

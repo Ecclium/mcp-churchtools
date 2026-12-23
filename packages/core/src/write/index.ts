@@ -59,6 +59,7 @@ export { approvalKeyOf, queueApprovalCheckOf } from './plan-hash.js';
 export type { AdoptionUnclear } from './adopt.js';
 export { checkRunKillSwitches, routineKillSwitchOf } from './kill-switch.js';
 export {
+  editCalendarsOf,
   editCategoriesOf,
   rightsBeyond,
   rightsDriftAccepted,

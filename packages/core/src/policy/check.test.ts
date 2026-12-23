@@ -1,3 +1,4 @@
+import type { IsoDate } from '@ecclium/mcp-churchtools-plugin-api';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -751,6 +752,52 @@ describe('checkPolicy with an exception for rights', () => {
         ],
       }).ok,
     ).toBe(true);
+  });
+});
+
+// The last day of an entry (ADR 0084).
+describe('checkPolicy with a last day', () => {
+  const today = '2026-11-10' as IsoDate;
+  const checked = (until: unknown, day?: IsoDate) =>
+    checkPolicy(
+      { schema: 'policy.v1', unattended: [routine(page, { until })] },
+      day,
+    );
+
+  it('keeps the day, and no key without one, so that the hash stays', () => {
+    const policy = policyOf({
+      schema: 'policy.v1',
+      unattended: [
+        routine(page, { until: '2026-11-30' }),
+        routine(page, { routine: 'wiki-hygiene' }),
+      ],
+    });
+    expect(policy.unattended[0]?.until).toBe('2026-11-30');
+    expect(Object.hasOwn(policy.unattended[1] ?? {}, 'until')).toBe(false);
+  });
+
+  it.each([
+    ['a day in the past', '2026-01-01'],
+    ['today', '2026-11-10'],
+    ['366 days ahead', '2027-11-11'],
+  ])('takes %s', (_name, until) => {
+    expect(checked(until, today).ok).toBe(true);
+  });
+
+  it.each([
+    ['367 days ahead', '2027-11-12'],
+    ['a day the calendar does not have', '2026-02-30'],
+    ['a day of another form', '30.11.2026'],
+  ])('refuses %s', (_name, until) => {
+    expect(checked(until, today)).toEqual({
+      ok: false,
+      code: 'policy_invalid',
+      field: 'unattended[0].until',
+    });
+  });
+
+  it('does not judge how far ahead the day lies without the day of today', () => {
+    expect(checked('2036-01-01').ok).toBe(true);
   });
 });
 

@@ -82,16 +82,19 @@ export const plainSentence = `Title on one line, description up to ${String(maxC
 
 // The metadata of both: what the core derives for an intent of an
 // appointment anyway (ADR 0029), here so that the registry and the
-// description name it. Not for routines yet: phase 6 decides which tool a
-// routine of the core relies on.
-const meta = (replayGuard: WriteToolMeta['replayGuard']): WriteToolMeta => ({
+// description name it. A routine relies only on the tool that creates one
+// (ADR 0084).
+const meta = (
+  replayGuard: WriteToolMeta['replayGuard'],
+  routineStable: boolean,
+): WriteToolMeta => ({
   capability: 'write',
   domain: 'appointments',
   requiredRights: [calendarEditRight, calendarRight],
   tier: 'free',
   sensitivity: 'personal',
   unattended: 'policy',
-  routineStable: false,
+  routineStable,
   reversible: 'snapshot',
   replayGuard,
 });
@@ -139,7 +142,7 @@ const updateDescription: ToolDescription = {
  */
 export const appointmentsCreateTool = defineWriteTool({
   name: 'ct_appointments_create',
-  meta: meta('nonce'),
+  meta: meta('nonce', true),
   description: createDescription,
   input: z.strictObject({
     calendarId,
@@ -175,7 +178,7 @@ export const appointmentsCreateTool = defineWriteTool({
  */
 export const appointmentsUpdateTool = defineWriteTool({
   name: 'ct_appointments_update',
-  meta: meta('baseVersion'),
+  meta: meta('baseVersion', false),
   description: updateDescription,
   input: z.strictObject({
     calendarId,
