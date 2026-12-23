@@ -210,7 +210,7 @@ Alle Zähler beginnen beim Start bei 0 und nennen weder Tokens noch Adressen, Pf
 
 ## Grenzen dieser Version
 
-- Im OAuth-Modus sind claude.ai im Web und in der Mobile-App und ChatGPT im Web geprüft, am 07.12.2026 mit Keycloak 26.8.2; ihre Versionen nennen beide Dienste nicht ([Clients verbinden](clients.md), [OAuth-Modus mit Keycloak](oauth.md)).
+- Im OAuth-Modus sind claude.ai im Web und in der Mobile-App und ChatGPT im Web geprüft, am 07.12.2026 mit Keycloak 26.8.2 und, ohne die Mobile-App, am 23.12.2026 mit 26.8.4; ihre Versionen nennen beide Dienste nicht ([Clients verbinden](clients.md), [OAuth-Modus mit Keycloak](oauth.md)).
 - Ein Mandant, `default`, wie über stdio.
 - Last: Jeder Aufruf eines Tools mit besonderen Personendaten, etwa `ct_persons_get`, hält den Server einige Millisekunden an, weil er den Zähler des Lesebudgets sicher auf die Platte schreibt, bevor er ChurchTools fragt. 20 Tokens, die je so viel senden, wie das Rate-Limit voreingestellt erlaubt, trug der Server in einer Messung mit grosser Reserve; ohne Pause war er bei etwa 116 solchen Aufrufen je Sekunde unter macOS und etwa 240 unter Linux ausgelastet, was mit den Voreinstellungen mehr als 58 Tokens zugleich verlangt ([ADR 0073](../adr/0073-betrieb-ueber-http.md), «Messung unter Last»). Das Rate-Limit gilt je Token. Wer `ECCLIUM_HTTP_REQUESTS_PER_MINUTE` hebt oder viele Tokens zugleich arbeiten lässt, beobachtet `ecclium_http_tool_calls_total` unter `/metrics`.
 

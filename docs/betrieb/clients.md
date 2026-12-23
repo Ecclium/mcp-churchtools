@@ -6,14 +6,14 @@ Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Herstel
 
 ## Überblick
 
-| Client                                 | Weg                               | Anleitung                                                  | Bestätigung eines Schreibvorgangs | Geprüft                                           |
-| -------------------------------------- | --------------------------------- | ---------------------------------------------------------- | --------------------------------- | ------------------------------------------------- |
-| Claude Desktop, Chat                   | stdio                             | [Betrieb über stdio](stdio.md#claude-desktop)              | Echo mit `ct_write_confirm`       | 07.12.2026 mit 18.44023.0, das Echo am 08.11.2026 |
-| Claude Code                            | HTTP mit Bearer-Token, oder stdio | [Betrieb über HTTP](http.md#claude-code)                   | Rückfrage im Client               | 06.12.2026 mit 2.1.337 über HTTP                  |
-| claude.ai im Web und in der Mobile-App | OAuth-Modus, eigener Connector    | [OAuth-Modus mit Keycloak](oauth.md#connector-in-claudeai) | Rückfrage im Client               | 07.12.2026, Version unbekannt                     |
-| ChatGPT im Web                         | OAuth-Modus, eigener MCP-Server   | [OAuth-Modus mit Keycloak](oauth.md#connector-in-chatgpt)  | Rückfrage im Client               | 07.12.2026, Version unbekannt                     |
+| Client                                  | Weg                               | Anleitung                                                  | Bestätigung eines Schreibvorgangs | Geprüft                                              |
+| --------------------------------------- | --------------------------------- | ---------------------------------------------------------- | --------------------------------- | ---------------------------------------------------- |
+| Claude Desktop, Chat                    | stdio                             | [Betrieb über stdio](stdio.md#claude-desktop)              | Echo mit `ct_write_confirm`       | 07.12.2026 mit 18.44023.0, das Echo am 08.11.2026    |
+| Claude Code                             | HTTP mit Bearer-Token, oder stdio | [Betrieb über HTTP](http.md#claude-code)                   | Rückfrage im Client               | 06.12.2026 mit 2.1.337 über HTTP                     |
+| claude.ai im Web und in der Mobile-App  | OAuth-Modus, eigener Connector    | [OAuth-Modus mit Keycloak](oauth.md#connector-in-claudeai) | Rückfrage im Client               | 23.12.2026, Mobile-App 07.12.2026, Version unbekannt |
+| ChatGPT im Web und in der App für macOS | OAuth-Modus, eigener MCP-Server   | [OAuth-Modus mit Keycloak](oauth.md#connector-in-chatgpt)  | Rückfrage im Client               | 23.12.2026, Version unbekannt                        |
 
-«Geprüft» heisst: Am genannten Tag hat sich der Client gegen einen Server von Ecclium aus dem Quellcode und die Testinstanz verbunden, gelesen und, wo die Spalte davor es nennt, mit der Bestätigung geschrieben, im OAuth-Modus mit Keycloak 26.8.2. claude.ai und ChatGPT ändern sich ohne Ankündigung und nennen keine Version; ein Ergebnis gilt für sie nur für den Tag des Tests. Die Einzelheiten stehen in [MCP-Clients über HTTP](../research/mcp-clients-ueber-http.md#test-mit-den-clients).
+«Geprüft» heisst: Am genannten Tag hat sich der Client gegen einen Server von Ecclium aus dem Quellcode und die Testinstanz verbunden, gelesen und, wo die Spalte davor es nennt, mit der Bestätigung geschrieben, im OAuth-Modus am 07.12.2026 mit Keycloak 26.8.2 und am 23.12.2026 mit 26.8.4. claude.ai und ChatGPT ändern sich ohne Ankündigung und nennen keine Version; ein Ergebnis gilt für sie nur für den Tag des Tests. Die Einzelheiten stehen in [MCP-Clients über HTTP](../research/mcp-clients-ueber-http.md#test-mit-den-clients), auch zum [Lauf vom 23.12.2026](../research/mcp-clients-ueber-http.md#lauf-mit-keycloak-2684).
 
 ## Bestätigen, bevor Ecclium schreibt
 
@@ -45,9 +45,13 @@ claude.ai zeigt vor jedem Schreibvorgang eine Rückfrage. Einen Connector ohne A
 
 ## ChatGPT
 
-ChatGPT im Web verbindet sich über einen eigenen MCP-Server im OAuth-Modus, angelegt unter `chatgpt.com/plugins` mit «Add custom MCP server» ([OAuth-Modus mit Keycloak](oauth.md#connector-in-chatgpt)). Lassen Sie dort den Schalter für OpenID Connect aus. ChatGPT zeigt vor jedem Schreibvorgang eine Rückfrage. Nicht geprüft sind eine Person ohne die Rolle für das Schreiben und die Apps von ChatGPT.
+ChatGPT im Web verbindet sich über einen eigenen MCP-Server im OAuth-Modus, angelegt unter `chatgpt.com/plugins` mit «Add custom MCP server» ([OAuth-Modus mit Keycloak](oauth.md#connector-in-chatgpt)). Lassen Sie dort den Schalter für OpenID Connect aus. ChatGPT zeigt vor jedem Schreibvorgang eine Rückfrage. Ein «Ja» im Chat genügt nicht, es zählt erst die Antwort in diesem Dialog. Fehlt einer Person die Rolle für das Schreiben, lehnt Ecclium das Schreiben ab. Derselbe Server steht auch in der App für macOS zur Verfügung; die Mobile-App von ChatGPT ist nicht geprüft.
+
+**Codex in der App von ChatGPT** benutzt denselben Server. Für das Schreiben stellen Sie die Berechtigung in Codex so ein, dass es vor Aktionen um Genehmigung fragt. Es zeigt dann zuerst seine eigene Frage, ob das Tool laufen darf, und danach die Rückfrage von Ecclium. Mit «Uneingeschränkter Zugriff» lehnt Codex die Rückfrage ab, ohne sie zu zeigen, und Ecclium schreibt nichts.
+
+Lassen Sie Codex mit «Uneingeschränkter Zugriff» nicht an einem Gerät arbeiten, auf dem Sie bei ChurchTools angemeldet sind. Nach einem abgelehnten Schreibvorgang wollte Codex am 23.12.2026 die Seite stattdessen im Browser anlegen. Was ein Client am Server vorbei tut, sieht Ecclium nicht: Es gibt dafür keine Rückfrage, keine Zeile im Audit und kein `ecclium undo`.
 
 ## Grenzen
 
-- Den Weg mit Client ID Metadata Documents, auf dem sich ein Client ohne vorab registrierten Client anmeldet, nimmt Keycloak nur mit experimentellen Schaltern an. Am 07.12.2026 meldete sich claude.ai so an Keycloak 26.8.2 an, ChatGPT nicht. An Keycloak 26.8.4 kamen am 23.12.2026 beide bis zum Anmeldeformular; der ganze Weg bis zu den Tools ist damit noch nicht geprüft ([OAuth-Modus mit Keycloak](oauth.md), «Teil 2»). Standard bleibt der vorab registrierte Client.
+- Den Weg mit Client ID Metadata Documents, auf dem sich ein Client ohne vorab registrierten Client anmeldet, nimmt Keycloak nur mit einem experimentellen Schalter an. Am 23.12.2026 lasen und schrieben claude.ai und ChatGPT so mit Keycloak 26.8.4; mit einer anderen Version kann das anders sein ([OAuth-Modus mit Keycloak](oauth.md), «Teil 2»). Standard bleibt der vorab registrierte Client.
 - Andere Clients sind nicht geprüft. Ein Client, der über HTTP noch eine Protokollversion vor 2026-07-28 spricht, liest wie jeder andere; ein Schreibvorgang wartet bei ihm in der Freigabe-Warteschlange ([Betrieb über HTTP](http.md), «Schreiben über HTTP»).
