@@ -131,6 +131,14 @@ const policy = {
       maxPerRun: 1,
       maxPerDay: 2,
     },
+    {
+      routine: 'redaktionsschluss-gemeindebrief',
+      credential: 'redaktion',
+      target: { kind: 'calendar', id: 5, name: 'Redaktion' },
+      tools: ['ct_appointments_create'],
+      maxPerRun: 1,
+      maxPerDay: 1,
+    },
   ],
 } as unknown as Policy;
 
@@ -240,6 +248,7 @@ describe('the shipped routines', () => {
   it('load with their prompts and templates and leave the guide aside', () => {
     expect(loadShipped().map(({ routine }) => routine.id)).toEqual([
       'dienstplan-report',
+      'redaktionsschluss-gemeindebrief',
       'termin-vorschau',
       'wiki-hygiene',
     ]);
@@ -353,6 +362,44 @@ describe('the shipped routine dienstplan-report', () => {
     );
     expect(text).not.toContain('Beispiel');
     expect(text).not.toContain('Muster');
+  });
+});
+
+describe('the shipped routine redaktionsschluss-gemeindebrief', () => {
+  it('makes the appointment of the month from the routine alone, and reads nothing', async () => {
+    const prepared = prepareRun(routineOf('redaktionsschluss-gemeindebrief'), {
+      tool: (name) => describeRunTool(catalog, name),
+      policy,
+      models: new Set(),
+    });
+    if (!prepared.ok) throw new Error(`not prepared: ${prepared.code}`);
+    expect(prepared.run.credential).toBe('redaktion');
+    const result = await executeRun(
+      prepared.run,
+      trigger,
+      {
+        read: () => Promise.reject(new Error('a read')),
+        checks: {
+          timeZone: 'Europe/Zurich',
+          origin: 'https://example.church.tools',
+        },
+        policy,
+        log: silent,
+        // The first of November, 06:00, before the day of the appointment.
+        clock: { now: () => Date.UTC(2026, 10, 1, 5) },
+      },
+      new AbortController().signal,
+    );
+    expect(result).toMatchObject({
+      kind: 'rendered',
+      period: '2026-11',
+      appointment: {
+        title: 'Redaktionsschluss Gemeindebrief November 2026',
+        startDate: '2026-11-15T17:00:00Z',
+        endDate: '2026-11-15T17:30:00Z',
+        description: 'Bitte bis dann alle Texte abgeben.',
+      },
+    });
   });
 });
 

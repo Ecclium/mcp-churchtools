@@ -30,8 +30,8 @@ interactive:
       tools: [ct_wiki_page_create, ct_wiki_page_append_section]
       maxPerDay: 10
 
-# Was die Routinen des Runners schreiben dürfen. Eine Routine, die ins Wiki
-# schreibt, braucht hier einen Eintrag; den Vorschlag dafür gibt
+# Was die Routinen des Runners schreiben dürfen. Eine Routine, die in
+# ChurchTools schreibt, braucht hier einen Eintrag; den Vorschlag dafür gibt
 #   docker compose run --rm -T runner-cli policy init --routine <Kennung> --credential <Konto>
 # Die Routine termin-vorschau schreibt nur Entwürfe als Datei und braucht
 # keinen Eintrag.
