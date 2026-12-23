@@ -118,6 +118,8 @@ const pageTitle = 'Dienstplan-Auswertung';
 const guid = '00000000-0000-4000-8000-0000000000c1';
 const calendarRoutine = 'redaktionsschluss';
 const calendarTool = 'ct_appointments_create';
+const bookingRoutine = 'saal-reservation';
+const bookingTool = 'ct_bookings_create';
 
 // The template of every routine of the tests, with the one block.
 const template = [
@@ -134,7 +136,7 @@ const template = [
 
 /** What a routine of a test differs in. */
 interface RoutineOptions {
-  readonly target?: 'wiki' | 'draft' | 'calendar';
+  readonly target?: 'wiki' | 'draft' | 'calendar' | 'resource';
   readonly schedule?: string;
   /** The inputs, by default the two read tools of the routine plugin. */
   readonly inputs?: readonly Record<string, unknown>[];
@@ -196,6 +198,21 @@ const calendarValueOf = (id: string, options: RoutineOptions) => ({
   },
   notify: (options.notify ?? ['stdout']).map((channel) => ({ channel })),
 });
+
+// The same as a request for a booking of a resource.
+const bookingValueOf = (id: string, options: RoutineOptions) => {
+  const { output, ...routine } = calendarValueOf(id, options);
+  return {
+    ...routine,
+    output: {
+      target: 'resource',
+      tool: bookingTool,
+      scope: { resource: 'Saal' },
+      booking: output.appointment,
+      idempotencyKey: output.idempotencyKey,
+    },
+  };
+};
 
 const routineValueOf = (id: string, options: RoutineOptions = {}) => ({
   schema: 'routine.v1',
@@ -293,6 +310,20 @@ const calendarEntry = (
 });
 const calendarRights = {
   churchcal: { 'view category': [8], 'edit category': [8] },
+};
+
+// The entry and the rights of the routine with a booking, and nothing more.
+const bookingEntry = (
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> =>
+  calendarEntry({
+    routine: bookingRoutine,
+    target: { kind: 'resource', id: 13, name: 'Saal' },
+    tools: [bookingTool],
+    ...extra,
+  });
+const bookingRights = {
+  churchresource: { 'view resource': [13], 'create bookings': [13] },
 };
 
 /** One open service, as the model answers by default. */
@@ -420,6 +451,105 @@ const serveCalendar = (
       const item = found(opts.path);
       if (item === undefined) return answer(null, 404);
       appointments.delete(item.id);
+      return { statusCode: 204, data: '', responseOptions: json };
+    })
+    .persist();
+};
+
+const bookingPath = /^\/api\/bookings\/(\d+)$/u;
+
+// Answers the reads and writes of the one resource from the state. A
+// resource that approves by itself stores a request as approved.
+const serveResource = (
+  double: MockedHttpTransport,
+  bookings: Map<number, FakeAppointment>,
+  isAutoAccept: () => boolean | undefined,
+): void => {
+  const pathOf = (path: string): string => path.split('?')[0] ?? '';
+  const answer = (data: unknown, statusCode = 200) => ({
+    statusCode,
+    data: JSON.stringify({ data }),
+    responseOptions: json,
+  });
+  const full = (item: FakeAppointment) => ({
+    ...item,
+    resourceId: 13,
+    statusId: isAutoAccept() === true ? 2 : 1,
+    repeatId: 0,
+    appointmentId: null,
+  });
+  const found = (path: string): FakeAppointment | undefined =>
+    bookings.get(Number(bookingPath.exec(pathOf(path))?.[1]));
+  double
+    .intercept({ path: '/api/resources', method: 'GET' })
+    .reply(() =>
+      answer([
+        {
+          id: 13,
+          name: 'Saal',
+          resourceTypeId: 1,
+          isAutoAccept: isAutoAccept(),
+        },
+      ]),
+    )
+    .persist();
+  double
+    .intercept({
+      path: (path: string) => pathOf(path) === '/api/bookings',
+      method: 'GET',
+    })
+    .reply(() =>
+      answer(
+        [...bookings.values()].map((item) => ({
+          booking: {
+            base: full(item),
+            calculated: { startDate: item.startDate, endDate: item.endDate },
+          },
+        })),
+      ),
+    )
+    .persist();
+  double
+    .intercept({ path: '/api/bookings', method: 'POST' })
+    .reply((opts) => {
+      const body = JSON.parse(
+        typeof opts.body === 'string'
+          ? opts.body
+          : Buffer.from(opts.body as Uint8Array).toString('utf8'),
+      ) as Omit<FakeAppointment, 'id' | 'version'>;
+      const item: FakeAppointment = {
+        id: 51 + bookings.size,
+        title: body.title,
+        description: body.description,
+        startDate: body.startDate,
+        endDate: body.endDate,
+        version: 0,
+      };
+      bookings.set(item.id, item);
+      return answer(full(item), 201);
+    })
+    .persist();
+  double
+    .intercept({
+      path: (path: string) => bookingPath.test(pathOf(path)),
+      method: 'GET',
+    })
+    .reply((opts) => {
+      const item = found(opts.path);
+      return item === undefined
+        ? answer(null, 404)
+        : answer({ booking: full(item) });
+    })
+    .persist();
+  double
+    .intercept({
+      path: (path: string) => bookingPath.test(pathOf(path)),
+      method: 'DELETE',
+    })
+    .reply((opts) => {
+      const item = found(opts.path);
+      if (item === undefined) return answer(null, 404);
+      bookings.delete(item.id);
       return { statusCode: 204, data: '', responseOptions: json };
     })
     .persist();
@@ -752,7 +882,9 @@ const setup = (options: SetupOptions = {}) => {
       JSON.stringify(
         routine.target === 'calendar'
           ? calendarValueOf(id, routine)
-          : routineValueOf(id, routine),
+          : routine.target === 'resource'
+            ? bookingValueOf(id, routine)
+            : routineValueOf(id, routine),
       ),
     );
     privateFile(
@@ -817,7 +949,10 @@ const setup = (options: SetupOptions = {}) => {
     ],
   ]);
   const appointments = new Map<number, FakeAppointment>();
+  const bookings = new Map<number, FakeAppointment>();
   const state = {
+    // Whether the resource approves requests by itself.
+    autoAccept: false as boolean | undefined,
     unavailable: false,
     answer: openService as unknown,
     rights: wikiRights as Readonly<Record<string, unknown>>,
@@ -861,7 +996,10 @@ const setup = (options: SetupOptions = {}) => {
     serve(double, pages, state.unavailable, state.rights, () => {
       state.onPatch();
     });
-    if (!state.unavailable) serveCalendar(double, appointments);
+    if (!state.unavailable) {
+      serveCalendar(double, appointments);
+      serveResource(double, bookings, () => state.autoAccept);
+    }
     return Object.freeze({
       ...double.transport,
       close: async () => {
@@ -1183,6 +1321,7 @@ const setup = (options: SetupOptions = {}) => {
     state,
     pages,
     appointments,
+    bookings,
     undoRun,
     plugin,
     churchtoolsCalls,
@@ -1839,7 +1978,7 @@ describe('a routine with an appointment', () => {
     const again = await t.call(byHand(calendarRoutine));
     expect(again.code).toBe(exitCodes.ok);
     expect(again.stderr.join('\n')).toContain(
-      'der Abschnitt oder Termin steht schon so in ChurchTools',
+      'der Termin oder die Buchung steht schon so in ChurchTools',
     );
     expect([...t.appointments.values()]).toEqual([written]);
     expect(notGet(t)).toHaveLength(1);
@@ -1944,6 +2083,121 @@ describe('a routine with an appointment', () => {
     expect(code).toBe(exitCodes.invalidConfig);
     expect(stderr).toEqual([text(calendarRoutine)]);
     expect(t.churchtoolsCalls).toEqual([]);
+  });
+});
+
+// A routine that requests a booking, over the same way. The managers of
+// the resource decide about the request, so it never goes to a resource
+// that approves by itself (ADR 0084).
+describe('a routine with a booking', () => {
+  const setupBooking = (options: SetupOptions = {}) => {
+    const t = setup({
+      routines: { [bookingRoutine]: { target: 'resource' } },
+      entries: [bookingEntry()],
+      ...options,
+    });
+    t.state.rights = bookingRights;
+    return t;
+  };
+  const notGet = (t: ReturnType<typeof setup>) =>
+    t.churchtoolsCalls.filter(({ method }) => method !== 'GET');
+
+  it('requests it once, and a second run of the period requests none', async () => {
+    const t = setupBooking();
+    const first = await t.call(due);
+    expect(first.code).toBe(exitCodes.ok);
+    expect(jsonLines(first.stdout)).toEqual([
+      expect.objectContaining({ result: 'written', period: '2026-11' }),
+    ]);
+    const booked = [
+      {
+        id: 51,
+        title: 'Redaktionsschluss Gemeindebrief November 2026',
+        description: 'Texte bitte bis dann abgeben.',
+        startDate: '2026-11-15T17:00:00Z',
+        endDate: '2026-11-15T17:30:00Z',
+        version: 0,
+      },
+    ];
+    expect([...t.bookings.values()]).toEqual(booked);
+    // As many as an appointment, which a stopping container waits for
+    // (ADR 0036, ADR 0084).
+    expect(
+      t.churchtoolsCalls.map(
+        ({ method, path }) => `${method} ${path.split('?')[0] ?? ''}`,
+      ),
+    ).toEqual([
+      'GET /api/permissions/global',
+      'GET /api/bookings',
+      'GET /api/resources',
+      'GET /api/bookings',
+      'GET /api/resources',
+      'POST /api/bookings',
+      'GET /api/bookings/51',
+    ]);
+    expect(notGet(t)[0]?.headers['authorization']).toBe(
+      `Login ${t.accountToken.value}`,
+    );
+    expect(t.modelCalls).toEqual([]);
+
+    const again = await t.call(byHand(bookingRoutine));
+    expect(again.code).toBe(exitCodes.ok);
+    expect(again.stderr.join('\n')).toContain('die Buchung steht schon so');
+    expect([...t.bookings.values()]).toEqual(booked);
+    expect(notGet(t)).toHaveLength(1);
+    t.assertNothingLeaked();
+  });
+
+  it.each([
+    ['approves by itself', true],
+    ['does not say whether it does', undefined],
+  ])(
+    'waits for the operator when the resource %s',
+    async (_case, autoAccept) => {
+      const t = setupBooking();
+      t.state.autoAccept = autoAccept;
+      const { code, stdout } = await t.call(due);
+      expect(code).toBe(exitCodes.ok);
+      expect(jsonLines(stdout)).toEqual([
+        expect.objectContaining({ result: 'queued' }),
+      ]);
+      expect(readdirSync(join(t.stateDir, 'queue'))).toHaveLength(1);
+      expect(notGet(t)).toEqual([]);
+      t.assertNothingLeaked();
+    },
+  );
+
+  it('waits when its account may request bookings of a second resource', async () => {
+    const t = setupBooking();
+    t.state.rights = {
+      churchresource: { 'view resource': [13], 'create bookings': [13, 14] },
+    };
+    expect(jsonLines((await t.call(due)).stdout)).toEqual([
+      expect.objectContaining({ result: 'queued' }),
+    ]);
+    expect(notGet(t)).toEqual([]);
+  });
+
+  it('does not start without an entry for its resource, with 78', async () => {
+    const t = setupBooking({
+      entries: [
+        bookingEntry({ target: { kind: 'resource', id: 14, name: 'Beamer' } }),
+      ],
+    });
+    const { code, stderr } = await t.call(due);
+    expect(code).toBe(exitCodes.invalidConfig);
+    expect(stderr.join('\n')).toContain('run_target_unlisted');
+    expect(t.churchtoolsCalls).toEqual([]);
+  });
+
+  it('goes with ecclium undo --run', async () => {
+    const t = setupBooking();
+    await t.call(due);
+    expect(t.bookings.size).toBe(1);
+    const undone = await t.undoRun(String(t.runLines()[0]?.['runId']));
+    expect(undone.code).toBe(exitCodes.ok);
+    expect(t.bookings.size).toBe(0);
+    t.assertNothingLeaked();
   });
 });
 

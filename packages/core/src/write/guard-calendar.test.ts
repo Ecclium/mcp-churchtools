@@ -99,6 +99,8 @@ interface Fake {
   facts?: { readonly name: string; readonly isPublic: boolean } | null;
   /** The name of the resource, none when null. */
   resource?: string | null;
+  /** Whether the resource approves by itself, read anew for each plan. */
+  autoAccept?: () => boolean | undefined;
 }
 
 const stored = (data: Partial<StoredAppointment> = {}): StoredAppointment => ({
@@ -230,9 +232,14 @@ const writesOf = (fake: Fake): ChurchToolsWrites => {
           ? undefined
           : (fake.facts ?? { name: 'Gottesdienste', isPublic: true }),
       ),
-    resourceName: () =>
+    resourceFacts: () =>
       Promise.resolve(
-        fake.resource === null ? undefined : (fake.resource ?? 'Saal'),
+        fake.resource === null
+          ? undefined
+          : {
+              name: fake.resource ?? 'Saal',
+              isAutoAccept: fake.autoAccept?.(),
+            },
       ),
   };
 };
@@ -1437,82 +1444,84 @@ describe('times in the zone of the operator', () => {
   });
 });
 
-// A run of a routine creates an appointment, and nothing else of calendars
-// and resources (ADR 0084).
-describe('an appointment of a run', () => {
-  const routine = 'redaktionsschluss';
-  const tool = 'ct_appointments_create';
-  const runSetup = (
-    options: {
-      fake?: Fake;
-      entry?: Record<string, unknown>;
-      policyContacts?: readonly string[];
-    } = {},
-  ) => {
-    const fake = options.fake ?? fakeOf();
-    const checked = checkPolicy({
-      schema: 'policy.v1',
-      interactive: { contacts: options.policyContacts ?? [] },
-      unattended: [
-        {
-          routine,
-          credential: 'termine',
-          target: { kind: 'calendar', id: 8, name: 'Gottesdienste' },
-          tools: [tool],
-          maxPerRun: 1,
-          maxPerDay: 2,
-          ...options.entry,
-        },
-      ],
-    });
-    if (!checked.ok) throw new Error(checked.code);
-    const { snapshots, saved } = keeper();
-    const guard = createWriteGuard({
-      client: clientOf(fake),
-      clock: createTestClock(now),
-      killSwitchDir: dir,
-      policy: checked.policy,
-      quota: createMemoryQuotaStore(),
-      snapshots,
-    });
-    const ctx = {
-      ...contextOf(logged),
-      actor: { kind: 'runner', id: `runner:${routine}` },
-      mode: 'unattended',
-    } as unknown as TenantContext;
-    const runWrites = createRunWrites();
-    const request: PlanRequest = {
-      ctx,
-      tool,
-      origin: 'core',
-      meta,
-      run: {
-        routine,
-        period: '2026-11',
-        contacts: new Set(['info@example.org']),
-        needs: {
-          rights: [
-            { module: 'churchcal', right: 'edit category' },
-            { module: 'churchcal', right: 'view category' },
-            { module: 'churchresource', right: 'create bookings' },
-            { module: 'churchresource', right: 'view resource' },
-          ],
-          editCategories: new Set(),
-          editCalendars: new Set([8]),
-        },
-        runWrites,
+const runRoutine = 'redaktionsschluss';
+const runSetup = (
+  options: {
+    fake?: Fake;
+    tool?: string;
+    entry?: Record<string, unknown>;
+    policyContacts?: readonly string[];
+  } = {},
+) => {
+  const fake = options.fake ?? fakeOf();
+  const tool = options.tool ?? 'ct_appointments_create';
+  const checked = checkPolicy({
+    schema: 'policy.v1',
+    interactive: { contacts: options.policyContacts ?? [] },
+    unattended: [
+      {
+        routine: runRoutine,
+        credential: 'termine',
+        target: { kind: 'calendar', id: 8, name: 'Gottesdienste' },
+        tools: [tool],
+        maxPerRun: 1,
+        maxPerDay: 2,
+        ...options.entry,
       },
-    };
-    const commit = (plan: PlannedWrite) =>
-      guard.commitForRun(
-        ctx,
-        plan,
-        runWrites,
-        '00000000-0000-4000-8000-000000000001',
-      );
-    return { fake, guard, request, commit, saved };
+    ],
+  });
+  if (!checked.ok) throw new Error(checked.code);
+  const { snapshots, saved } = keeper();
+  const guard = createWriteGuard({
+    client: clientOf(fake),
+    clock: createTestClock(now),
+    killSwitchDir: dir,
+    policy: checked.policy,
+    quota: createMemoryQuotaStore(),
+    snapshots,
+  });
+  const ctx = {
+    ...contextOf(logged),
+    actor: { kind: 'runner', id: `runner:${runRoutine}` },
+    mode: 'unattended',
+  } as unknown as TenantContext;
+  const runWrites = createRunWrites();
+  const request: PlanRequest = {
+    ctx,
+    tool,
+    origin: 'core',
+    meta,
+    run: {
+      routine: runRoutine,
+      period: '2026-11',
+      contacts: new Set(['info@example.org']),
+      needs: {
+        rights: [
+          { module: 'churchcal', right: 'edit category' },
+          { module: 'churchcal', right: 'view category' },
+          { module: 'churchresource', right: 'create bookings' },
+          { module: 'churchresource', right: 'view resource' },
+        ],
+        editCategories: new Set(),
+        editCalendars: new Set([8]),
+        bookResources: new Set([13]),
+      },
+      runWrites,
+    },
   };
+  const commit = (plan: PlannedWrite) =>
+    guard.commitForRun(
+      ctx,
+      plan,
+      runWrites,
+      '00000000-0000-4000-8000-000000000001',
+    );
+  return { fake, guard, request, commit, saved };
+};
 
+// A run of a routine creates an appointment or requests a booking, and
+// changes nothing (ADR 0084).
+describe('an appointment of a run', () => {
   it('is created with the proof of the policy, and a snapshot to take it back', async () => {
     const { fake, guard, request, commit, saved } = runSetup();
     const result = await guard.plan(request, create);
@@ -1615,7 +1624,6 @@ describe('an appointment of a run', () => {
 
   it.each([
     ['a change of an appointment', update, writeSentences.notForRun],
-    ['a booking', booking, writeSentences.notForRun],
     [
       'a member of a group',
       { kind: 'groupMemberAdd', groupId: 7, personId: 5 },
@@ -1627,7 +1635,7 @@ describe('an appointment of a run', () => {
       writeSentences.notRun,
     ],
   ])(
-    'is the only write: %s ends before it reads',
+    'and a booking are the only writes: %s ends before it reads',
     async (_, intent, message) => {
       const { fake, guard, request } = runSetup();
       await expect(
@@ -1640,4 +1648,111 @@ describe('an appointment of a run', () => {
       expect(fake.sent).toEqual([]);
     },
   );
+});
+
+// The managers of the resource are the person who decides about a request
+// of a run, so it goes out only where ChurchTools surely asks them.
+describe('a booking of a run', () => {
+  const bookingSetup = (
+    autoAccept: () => boolean | undefined,
+    more: { fake?: Partial<Fake>; entry?: Record<string, unknown> } = {},
+  ) =>
+    runSetup({
+      fake: { ...fakeOf(), autoAccept, ...more.fake },
+      tool: 'ct_bookings_create',
+      entry: {
+        target: { kind: 'resource', id: 13, name: 'Saal' },
+        tools: ['ct_bookings_create'],
+        ...more.entry,
+      },
+    });
+
+  it('is requested with the proof of the policy, and a snapshot to take it back', async () => {
+    const { fake, guard, request, commit, saved } = bookingSetup(() => false);
+    const result = await guard.plan(request, booking);
+    expect(result.queue).toBeUndefined();
+    expect(await commit(planOf(result))).toMatchObject({
+      ok: true,
+      state: 'verified',
+      path: 'policy',
+    });
+    expect(fake.sent).toEqual(['POST booking 13']);
+    expect(saved.map((part) => part.content.kind)).toEqual([
+      'bookingCreate',
+      'bookingCreated',
+    ]);
+    expect(logged).not.toContain('run_resource_auto_accept');
+  });
+
+  it.each([
+    ['approves by itself', true],
+    ['does not say whether it does', undefined],
+  ])('waits when the resource %s, and is not sent', async (_, value) => {
+    const { fake, guard, request, commit } = bookingSetup(() => value);
+    const result = await guard.plan(request, booking);
+    expect(result.queue).toBe('resource_auto_accept');
+    expect(logged).toContain('run_resource_auto_accept');
+    // Even a plan that did not wait is not sent.
+    expect(await commit(planOf(result))).toMatchObject({
+      ok: false,
+      sent: false,
+    });
+    expect(fake.sent).toEqual([]);
+  });
+
+  it('waits when the list no longer names the resource', async () => {
+    const { guard, request } = bookingSetup(() => false, {
+      fake: { resource: null },
+    });
+    expect((await guard.plan(request, booking)).queue).toBeDefined();
+  });
+
+  it('is not sent when the resource approves by itself since the plan', async () => {
+    let approves = false;
+    const { fake, guard, request, commit } = bookingSetup(() => approves);
+    const plan = planOf(await guard.plan(request, booking));
+    approves = true;
+    expect(await commit(plan)).toMatchObject({
+      ok: false,
+      sent: false,
+      error: { code: 'conflict' },
+    });
+    expect(fake.sent).toEqual([]);
+    // The next try plans anew and waits.
+    expect((await guard.plan(request, booking)).queue).toBe(
+      'resource_auto_accept',
+    );
+  });
+
+  it('is planned as before for a person, who confirms it, whatever the resource does', async () => {
+    const { guard, request } = setup({ ...fakeOf(), autoAccept: () => true });
+    const result = await guard.plan(request('ct_bookings_create'), booking);
+    expect(result.queue).toBeUndefined();
+    expect(logged).not.toContain('run_resource_auto_accept');
+  });
+
+  it('names the reason of the policy and of the rights first', async () => {
+    const expired = bookingSetup(() => true, {
+      entry: { until: '2026-11-05' },
+    });
+    expect((await expired.guard.plan(expired.request, booking)).queue).toBe(
+      'entry_expired',
+    );
+    const wide = bookingSetup(() => true, {
+      fake: {
+        permissions: {
+          kind: 'known',
+          granted: {
+            churchresource: {
+              'create bookings': [13, 14],
+              'view resource': [13],
+            },
+          },
+        } as unknown as Permissions,
+      },
+    });
+    expect((await wide.guard.plan(wide.request, booking)).queue).toBe(
+      'rights_drift',
+    );
+  });
 });

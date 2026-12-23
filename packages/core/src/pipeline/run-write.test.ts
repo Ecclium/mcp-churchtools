@@ -700,6 +700,28 @@ describe('the rights of the account of the server', () => {
     expect(rightsOf(withoutTargets, true).beyond).toEqual([]);
   });
 
+  it('takes the resources of the targets for a server that requests bookings', () => {
+    const request: RightRef = {
+      module: 'churchresource',
+      right: 'create bookings',
+    };
+    const offered = [write(request)] as unknown as CatalogEntry[];
+    const onResource = policyOf([
+      {
+        target: { kind: 'resource', id: 13, name: 'Saal' },
+        tools: ['ct_bookings_create'],
+        maxPerDay: 5,
+      },
+    ]);
+    const rightsOf = (value: number[]) =>
+      serverRightsOf(offered, offered, onResource, {
+        churchresource: { 'create bookings': value },
+      });
+    expect(rightsOf([13])).toEqual({ beyond: [], missing: [], writing: [] });
+    expect(rightsOf([13, 14]).beyond).toEqual([request]);
+    expect(rightsOf([14]).missing).toEqual([request]);
+  });
+
   it('counts a right that a tool to read also needs as no right to write', () => {
     const shared = [
       read(wikiView),

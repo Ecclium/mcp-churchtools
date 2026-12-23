@@ -192,6 +192,16 @@ export interface CalendarFacts {
 }
 
 /**
+ * What a write needs of a resource: its name, and whether ChurchTools
+ * approves requests for it without its managers, undefined when the answer
+ * does not say so (ADR 0084).
+ */
+export interface ResourceFacts {
+  readonly name: string;
+  readonly isAutoAccept?: boolean | undefined;
+}
+
+/**
  * The writes of the client for calendars and resources and the reads a
  * plan needs (ADR 0072). Only the write guard of the core is to call them.
  */
@@ -321,16 +331,17 @@ export interface CalendarWrites {
     calendarId: number,
   ): Promise<CalendarFacts | undefined>;
   /**
-   * Reads the name of a resource from `GET /api/resources`, for the policy.
+   * Reads name and approval of a resource from `GET /api/resources`, for
+   * the policy and the write guard.
    *
-   * @returns The name, or undefined when the list holds no resource with
+   * @returns The facts, or undefined when the list holds no resource with
    *   this ID.
    * @throws {EccliumError} As the read of the resources.
    */
-  resourceName(
+  resourceFacts(
     ctx: TenantContext,
     resourceId: number,
-  ): Promise<string | undefined>;
+  ): Promise<ResourceFacts | undefined>;
 }
 
 /** How the client reads a span of appointments or bookings, with its `date`. */
@@ -356,12 +367,9 @@ export interface CalendarWritesOptions {
     ctx: TenantContext,
   ) => Promise<readonly ({ readonly id: number } & CalendarFacts)[]>;
   /** The read of the resources that the client uses itself. */
-  readonly readResources: (ctx: TenantContext) => Promise<{
-    readonly resources: readonly {
-      readonly id: number;
-      readonly name: string;
-    }[];
-  }>;
+  readonly readResources: (
+    ctx: TenantContext,
+  ) => Promise<readonly ({ readonly id: number } & ResourceFacts)[]>;
 }
 
 // One appointment or booking with every date of a series of 500, as for a
@@ -1010,13 +1018,21 @@ export function createCalendarWrites(
         });
   };
 
-  const resourceName = async (
+  const resourceFacts = async (
     ctx: TenantContext,
     resourceId: number,
-  ): Promise<string | undefined> => {
+  ): Promise<ResourceFacts | undefined> => {
     checkInput(ctx, isWholeFromOne(resourceId));
-    const { resources } = await options.readResources(ctx);
-    return resources.find((resource) => resource.id === resourceId)?.name;
+    const found = (await options.readResources(ctx)).find(
+      (resource) => resource.id === resourceId,
+    );
+    return found === undefined
+      ? undefined
+      : Object.freeze({
+          __proto__: null,
+          name: found.name,
+          isAutoAccept: found.isAutoAccept,
+        });
   };
 
   return Object.freeze({
@@ -1030,6 +1046,6 @@ export function createCalendarWrites(
     createBooking,
     deleteBooking,
     calendarFacts,
-    resourceName,
+    resourceFacts,
   });
 }

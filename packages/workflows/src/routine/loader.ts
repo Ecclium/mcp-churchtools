@@ -78,7 +78,7 @@ export interface LoadedRoutine {
   readonly routine: Routine;
   /** The text of the prompt, for a routine with a model. */
   readonly prompt?: string;
-  /** The parsed template; none for an appointment (ADR 0084). */
+  /** The parsed template; none for an appointment or a booking (ADR 0084). */
   readonly template?: Template;
 }
 
@@ -192,7 +192,8 @@ const loadOne = (
     prompt = text.text;
   }
 
-  // An appointment has its texts in the routine itself (ADR 0084).
+  // An appointment or a booking has its texts in the routine itself
+  // (ADR 0084).
   if (routine.template === undefined) return Object.freeze({ routine });
   const text = readReferenced(
     dir,

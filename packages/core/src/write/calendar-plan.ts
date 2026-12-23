@@ -168,6 +168,11 @@ export interface CalendarPlan {
   readonly serverTime: number | null;
   /** The name of the calendar or the resource, for the policy. */
   readonly placeName?: string;
+  /**
+   * For a booking, that ChurchTools may approve it without the managers of
+   * the resource, or does not say that it will not (ADR 0084).
+   */
+  readonly approvesItself?: true;
   /** Why nothing needs to be written, if so. */
   readonly skip?: SkipReason;
   /** What a person sees to confirm the write. */
@@ -665,7 +670,8 @@ const planBookingCreate = async (
     to,
   );
   complete(bookings.more);
-  const name = await writes.resourceName(ctx, intent.resourceId);
+  const facts = await writes.resourceFacts(ctx, intent.resourceId);
+  const name = facts?.name;
   const same = (booking: StoredBookingLike): boolean =>
     holds(booking) &&
     booking.title === fields.title &&
@@ -682,6 +688,7 @@ const planBookingCreate = async (
     contentHash,
     serverTime,
     ...(name === undefined ? {} : { placeName: name }),
+    ...(facts?.isAutoAccept === false ? {} : { approvesItself: true as const }),
     ...(done ? { skip: 'already_written' as const } : {}),
     text: datedConfirmationTextOf({
       kind: 'bookingCreate',

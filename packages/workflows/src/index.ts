@@ -124,6 +124,7 @@ export { accountToolsOf } from './run/account.js';
 export {
   type RenderedRun,
   type RunAppointmentCall,
+  type RunBookingCall,
   type RunSectionCall,
   type RunWrite,
   type RunWriteCall,

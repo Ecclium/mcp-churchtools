@@ -102,6 +102,25 @@ const withAppointment = (): Record<string, unknown> => ({
   },
 });
 
+// The same as a request for a booking of a resource.
+const withBooking = (): Record<string, unknown> => {
+  const routine = withAppointment();
+  const { appointment, ...output } = routine['output'] as Record<
+    string,
+    unknown
+  >;
+  return {
+    ...routine,
+    output: {
+      ...output,
+      target: 'resource',
+      tool: 'ct_bookings_create',
+      scope: { resource: 'Saal' },
+      booking: appointment,
+    },
+  };
+};
+
 // A plain object at a path of the routine, to change it in place.
 const at = (
   value: Record<string, unknown>,
@@ -419,6 +438,42 @@ describe('checkRoutine with an appointment', () => {
       ).toMatchObject({ ok: false, field: 'output.tool' });
     },
   );
+
+  it('takes a booking of a resource the same way', () => {
+    const result = checkRoutine(
+      changed(withBooking, (r) => {
+        at(r, 'output.scope')['resource'] = 'Bu\u0308ro';
+      }),
+    );
+    if (!result.ok) throw new Error(result.code);
+    const { output } = result.routine;
+    expect(output).toEqual({
+      ...(withBooking()['output'] as object),
+      scope: { resource: 'B\u00fcro' },
+      period: 'month',
+    });
+    if (output.target !== 'resource') throw new Error('no booking');
+    expect(Object.isFrozen(output)).toBe(true);
+    expect(Object.isFrozen(output.booking)).toBe(true);
+    expect(routineBlocks(result.routine)).toEqual({});
+  });
+
+  it.each([
+    ['the end before the start', 'output.booking', 'end', '17:00'],
+    ['the tool of appointments', 'output', 'tool', 'ct_appointments_create'],
+    ['a state of the booking', 'output.booking', 'statusId', 2],
+    ['the scope of a calendar', 'output', 'scope', { calendar: 'Redaktion' }],
+    ['an appointment beside it', 'output', 'appointment', {}],
+    ['a template', '', 'template', 'templates/buchung.md'],
+  ])('refuses a booking with %s', (_name, path, name, value) => {
+    expect(
+      checkRoutine(
+        changed(withBooking, (r) => {
+          (path === '' ? r : at(r, path))[name] = value;
+        }),
+      ).ok,
+    ).toBe(false);
+  });
 
   it.each([
     ['a model', withModel],

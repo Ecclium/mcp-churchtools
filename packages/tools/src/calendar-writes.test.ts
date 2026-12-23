@@ -125,7 +125,7 @@ const withoutDescription = (
 const cases = [
   {
     tool: appointmentsCreateTool,
-    // The only one a routine relies on (ADR 0084).
+    // A routine relies on it, as on the request for a booking (ADR 0084).
     routineStable: true,
     input: createInput,
     intent: { kind: 'appointmentCreate', ...createInput },
@@ -150,7 +150,7 @@ const cases = [
   },
   {
     tool: bookingsCreateTool,
-    routineStable: false,
+    routineStable: true,
     input: bookingInput,
     intent: { kind: 'bookingCreate', ...bookingInput },
     domain: 'bookings',

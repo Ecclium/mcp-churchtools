@@ -57,6 +57,7 @@ interface RoutineOptions {
   readonly checks?: boolean;
   /** An appointment in place of everything else (ADR 0084). */
   readonly appointment?: boolean;
+  readonly booking?: boolean;
 }
 
 const checksTemplate = [
@@ -89,6 +90,21 @@ const appointmentValueOf = (id: string) => ({
     idempotencyKey: `${id}:{month}`,
   },
 });
+
+// The same as a request for a booking.
+const bookingValueOf = (id: string) => {
+  const { output, ...routine } = appointmentValueOf(id);
+  return {
+    ...routine,
+    output: {
+      target: 'resource',
+      tool: 'ct_bookings_create',
+      scope: { resource: 'Saal' },
+      booking: output.appointment,
+      idempotencyKey: output.idempotencyKey,
+    },
+  };
+};
 
 // A routine that reads the events with the read tool of the core.
 const routineValueOf = (id: string, options: RoutineOptions = {}) => ({
@@ -262,7 +278,9 @@ const setup = (options: SetupOptions = {}) => {
       JSON.stringify(
         routine.appointment === true
           ? appointmentValueOf(id)
-          : routineValueOf(id, routine),
+          : routine.booking === true
+            ? bookingValueOf(id)
+            : routineValueOf(id, routine),
       ),
     );
     privateFile(join(routinesDir, 'prompts', `${id}.md`), 'Fasse zusammen.\n');
@@ -445,6 +463,31 @@ describe('ecclium config check --runner', () => {
       '  - ‹termin-test›: Zeitplan ‹0 6 1 * *›, Termin im Kalender, Konto ‹berichte›, ohne Modell, mit den Texten aus der Routine',
     );
     expect(stdout.at(-1)).toBe(validText);
+  });
+
+  it('names a request for a booking by its kind', () => {
+    const { check } = setup({
+      routines: { 'saal-test': { booking: true } },
+      entries: [
+        {
+          routine: 'saal-test',
+          credential: 'berichte',
+          target: { kind: 'resource', id: 13, name: 'Saal' },
+          tools: ['ct_bookings_create'],
+          maxPerRun: 1,
+          maxPerDay: 2,
+        },
+      ],
+      extra: {
+        ECCLIUM_PSEUDONYM_KEY_FILE: undefined,
+        ECCLIUM_PROVIDERS_FILE: undefined,
+      },
+    });
+    const { code, stdout } = check();
+    expect(code).toBe(exitCodes.ok);
+    expect(stdout).toContain(
+      '  - ‹saal-test›: Zeitplan ‹0 6 1 * *›, Buchungsanfrage für eine Ressource, Konto ‹berichte›, ohne Modell, mit den Texten aus der Routine',
+    );
   });
 
   it('names a routine at the level strict without the key of the pseudonyms', () => {

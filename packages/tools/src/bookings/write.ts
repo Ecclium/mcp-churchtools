@@ -72,7 +72,7 @@ export const bookingsCreateTool = defineWriteTool({
     tier: 'free',
     sensitivity: 'personal',
     unattended: 'policy',
-    routineStable: false,
+    routineStable: true,
     reversible: 'snapshot',
     replayGuard: 'nonce',
   },

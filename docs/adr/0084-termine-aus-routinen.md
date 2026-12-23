@@ -1,4 +1,4 @@
-# ADR 0084: Neue Termine aus Routinen, ergänzt ADR 0029, ADR 0032 und ADR 0071
+# ADR 0084: Neue Termine und Buchungsanfragen aus Routinen, ergänzt ADR 0029, ADR 0032 und ADR 0071
 
 - Status: Vorgeschlagen
 - Datum: 23.12.2026
@@ -10,6 +10,8 @@
 Eine Routine schreibt bisher nur einen Abschnitt ins Wiki. Viele wiederkehrende Aufgaben einer Gemeinde sind aber Termine, etwa jeden Monat der Redaktionsschluss des Gemeindebriefs. Wer sie im Gespräch anlegt, bestätigt jeden einzeln. Der Betreiber will eine solche Aufgabe einmal freigeben und danach laufen lassen.
 
 Eine Freigabe für alle Zukunft trägt drei Risiken: Ein Text aus fremden Daten steht unbesehen in einem Kalender, ein zweiter Lauf legt denselben Termin noch einmal an, und eine vergessene Freigabe gilt weiter, wenn sie niemand mehr braucht.
+
+Eine Buchungsanfrage gleicht einem Termin, wirkt aber sofort nach aussen: ChurchTools schickt den Verwaltern der Ressource eine Mail (F48). Das OpenAPI-Dokument 3.140 beschreibt dazu `isAutoAccept` einer Ressource: Damit genehmigt ChurchTools eine offene Anfrage selbst, wenn nichts dagegensteht, bei einer virtuellen Ressource auch ohne diese Prüfung, und `POST /api/bookings` kann deshalb einen anderen `statusId` zurückgeben als den gesendeten. An einer Instanz ist das nicht geprüft.
 
 Die Schutzstufen dafür gibt es schon: Richtlinie mit Zielen und Grenzen, Beweis der Bestätigung, Kill-Switches, Snapshot, Lesen danach und Audit ([ADR 0029](0029-write-guard.md), [ADR 0032](0032-richtlinie-und-pruefcode.md)).
 
@@ -29,14 +31,15 @@ Gegen doppelte Termine:
 
 Gewählt sind neue Termine mit Texten allein aus der Routine und der Vergleich von Titel, Beginn und Ende.
 
-- **Was ein Lauf schreiben darf:** einen Abschnitt im Wiki oder einen neuen einzelnen Termin mit Beginn und Ende, mit `ct_appointments_create`. Ändern und Löschen eines Termins, Buchungsanfragen, Gruppen, Dienstanfragen und die Escape Hatch weist der Write-Guard für einen Lauf ab, bevor er etwas liest.
-- **Freigabe:** ein Eintrag der Routine in `unattended` mit dem Ziel `calendar`, wie bei einer Seite mit `maxPerRun` und `maxPerDay`. Ohne Eintrag schreibt kein Lauf in einen Kalender.
+- **Was ein Lauf schreiben darf:** einen Abschnitt im Wiki, einen neuen einzelnen Termin mit Beginn und Ende, mit `ct_appointments_create`, oder eine neue Buchungsanfrage, mit `ct_bookings_create`. Ändern und Löschen eines Termins oder einer Buchung, Gruppen, Dienstanfragen und die Escape Hatch weist der Write-Guard für einen Lauf ab, bevor er etwas liest.
+- **Buchungsanfragen:** Über eine Anfrage entscheiden die Verwalter der Ressource in ChurchTools. Dieser Mensch fehlt, wenn die Ressource Anfragen selbst genehmigt. Der Write-Guard liest deshalb vor jeder Anfrage eines Laufs `isAutoAccept` der Ressource, beim Planen und noch einmal unmittelbar vor dem Senden. Ist das Feld wahr, fehlt es oder hat es eine andere Form, geht die Anfrage mit dem Grund `resource_auto_accept` in die Freigabe-Warteschlange, und der Betreiber entscheidet. Eine Person im Gespräch bestätigt jede Anfrage selbst, für sie ändert sich nichts.
+- **Freigabe:** ein Eintrag der Routine in `unattended` mit dem Ziel `calendar` oder `resource`, wie bei einer Seite mit `maxPerRun` und `maxPerDay`. Ohne Eintrag schreibt kein Lauf in einen Kalender und fragt keine Buchung an.
 - **Ende der Freigabe:** Ein Eintrag kann mit `until` den letzten UTC-Tag nennen, höchstens 366 Tage nach dem Tag des Starts. Danach läuft die Routine weiter, und der Schreibvorgang geht mit dem Grund `entry_expired` in die Freigabe-Warteschlange. Das Feld gilt für jedes Ziel und ist freiwillig. Eine Richtlinie ohne `until` behält ihren Hash. Ohne lesbare Uhr gilt ein Eintrag mit `until` als abgelaufen. Ein Tag in der Vergangenheit verhindert den Start nicht, sonst hielte eine abgelaufene Freigabe alle anderen Routinen an.
 - **Kontaktangaben:** Titel und Beschreibung dürfen nur Kontaktangaben aus `interactive.contacts` enthalten. Die Ausnahme für Kontaktangaben aus den gelesenen Daten gilt nur für einen Abschnitt im Wiki ([ADR 0030](0030-contentpolicy.md)).
-- **Wiederholung:** Steht im Kalender ein Termin mit gleichem Titel, Beginn und Ende, endet der Schreibvorgang in `skipped`. Der Termin trägt keine Kennzeichnung.
-- **Rechte des Kontos:** Darf das Konto eines Laufs in Kalender schreiben, die kein Eintrag seines Alias nennt, geht jeder Schreibvorgang des Laufs in die Warteschlange, wie bei den Kategorien des Wikis. `ecclium doctor` vergleicht die Kalender auch für das Konto eines Servers, sobald der interaktive Teil Ziele nennt. Ein abgelaufener Eintrag zählt beim Vergleich weiter mit, damit der Ablauf als Grund erscheint und nicht ein zu weites Recht.
-- **Dauer beim Stoppen:** Der Name des Kalenders für die Richtlinie kommt aus der Lesung, die der Plan ohnehin macht. Ein Termin braucht so sieben Anfragen, gleich viele wie der längste Schreibvorgang im Wiki, und die Frist beim Stoppen aus [ADR 0036](0036-runner-container-vertrag.md) bleibt. Eine Suche davor gibt es nicht, der Schreibvorgang beginnt sofort.
-- **Rücknahme:** Jeder Termin eines Laufs hat einen Snapshot. `ecclium undo` löscht ihn, solange ihn niemand geändert hat.
+- **Wiederholung:** Steht im Kalender ein Termin oder an der Ressource eine Buchung mit gleichem Titel, Beginn und Ende, endet der Schreibvorgang in `skipped`. Termin und Buchung tragen keine Kennzeichnung.
+- **Rechte des Kontos:** Darf das Konto eines Laufs in Kalender schreiben oder Buchungen für Ressourcen anfragen (`create bookings`), die kein Eintrag seines Alias nennt, geht jeder Schreibvorgang des Laufs in die Warteschlange, wie bei den Kategorien des Wikis. `ecclium doctor` vergleicht Kalender und Ressourcen auch für das Konto eines Servers, sobald der interaktive Teil Ziele nennt. Ein abgelaufener Eintrag zählt beim Vergleich weiter mit, damit der Ablauf als Grund erscheint und nicht ein zu weites Recht.
+- **Dauer beim Stoppen:** Der Name des Kalenders oder der Ressource für die Richtlinie kommt aus der Lesung, die der Plan ohnehin macht, ebenso `isAutoAccept`. Ein Termin und eine Buchungsanfrage brauchen so je sieben Anfragen, gleich viele wie der längste Schreibvorgang im Wiki, und die Frist beim Stoppen aus [ADR 0036](0036-runner-container-vertrag.md) bleibt. Eine Suche davor gibt es nicht, der Schreibvorgang beginnt sofort.
+- **Rücknahme:** Jeder Termin und jede Anfrage eines Laufs hat einen Snapshot. `ecclium undo` löscht sie, solange sie niemand geändert hat. Die Mail an die Verwalter holt das nicht zurück.
 
 ## Konsequenzen
 
@@ -48,6 +51,8 @@ Gewählt sind neue Termine mit Texten allein aus der Routine und der Vergleich v
   - Verschiebt, benennt oder löscht jemand den Termin und startet danach jemand die Routine für dieselbe Periode von Hand, legt sie ihn ein zweites Mal an. Nach Zeitplan läuft eine erledigte Periode nicht noch einmal ([ADR 0034](0034-zeitplan-semantik.md)).
   - Hat der Kalender um den Termin mehr als 50 Einträge, schreibt Ecclium nicht, weil es einen gleichen Termin nicht ausschliessen kann ([ADR 0029](0029-write-guard.md)).
   - Steht ein öffentlicher Kalender in der Richtlinie, sehen den Termin sofort auch Menschen ohne Anmeldung.
+  - Jede Anfrage eines Laufs schickt den Verwaltern sofort eine Mail, die niemand zurückholt. `maxPerDay` begrenzt ihre Zahl.
+  - Schaltet jemand die Genehmigung zwischen dem letzten Lesen und dem Senden ein, gilt die Buchung sofort. Das Fenster ist so kurz wie das jedes Schreibvorgangs ([ADR 0029](0029-write-guard.md)).
 
 ## Umsetzung
 
@@ -59,4 +64,5 @@ Gewählt sind neue Termine mit Texten allein aus der Routine und der Vergleich v
   - **Vergangenes:** Ein Termin, der schon geendet hat, beendet den Lauf mit `run_appointment_past`. Eine Vorschau zeigt ihn und sagt das dazu.
   - **Betrieb:** `ecclium policy init --routine` schlägt den Eintrag für den Kalender vor und nennt einen öffentlichen Kalender. `ecclium doctor --runner` meldet jeden Eintrag nach seinem letzten Tag als Befund. Mit `ECCLIUM_READ_ONLY=true` oder `ECCLIUM_SNAPSHOTS=off` startet ein Runner mit einer solchen Routine nicht, wie bei einer Seite im Wiki.
 - **Beispiel, seit dem 23.12.2026:** `routines/redaktionsschluss-gemeindebrief.yaml`, ein Termin je Monat in einem internen Kalender.
-- **Offen:** ein Lauf an der Testinstanz. Buchungsanfragen sind nicht Teil dieses Entscheids, solange nicht geprüft ist, ob eine Ressource sie von selbst genehmigt ([ADR 0072](0072-schreibende-anfragen.md)).
+- **Buchungsanfragen, seit dem 23.12.2026:** Das Ziel `resource` in `routine.v1` nimmt genau `ct_bookings_create`, den Namen der Ressource und unter `booking` dieselben Felder wie ein Termin. Tag, Ortszeit, Platzhalter und Vergangenes gelten gleich. Tests belegen Anfragen, Wiederholung, beide Fälle der Warteschlange, den Wechsel der Genehmigung zwischen Plan und Senden, zu weite Rechte, die Zahl der Anfragen und die Rücknahme.
+- **Offen:** ein Lauf an der Testinstanz, für einen Termin und für eine Ressource mit und ohne `isAutoAccept`.

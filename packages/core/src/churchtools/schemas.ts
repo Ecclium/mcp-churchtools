@@ -529,12 +529,21 @@ export const appointmentSchema = z.object({
 
 /**
  * The answer of `GET /api/resources`, only ID, name and type of each
- * resource (ADR 0064, F37). The IDs of persons in `adminIds` and
- * `randomString` are not read.
+ * resource (ADR 0064, F37) and whether it approves requests by itself
+ * (ADR 0084). The IDs of persons in `adminIds` and `randomString` are not
+ * read. Without a clear `isAutoAccept` the list still reads, and the write
+ * guard takes the resource as one that may approve by itself.
  */
 export const resourceListSchema = z.object({
   data: z
-    .array(z.object({ id, name: text(maxNameLength), resourceTypeId: id }))
+    .array(
+      z.object({
+        id,
+        name: text(maxNameLength),
+        resourceTypeId: id,
+        isAutoAccept: z.boolean().optional().catch(undefined),
+      }),
+    )
     .max(maxResources),
 });
 

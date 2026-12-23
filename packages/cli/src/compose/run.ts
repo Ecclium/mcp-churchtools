@@ -97,24 +97,24 @@ const plainPage = (page: RunPageRef): RunPageRef =>
 
 // What the run writes, as plain records like the page.
 const plainOutput = (call: RunWriteCall, data: readonly unknown[]) => {
-  if (!('appointment' in call)) {
+  if ('section' in call) {
     return {
       section: call.section,
       page: plainPage(call.page),
       data: [...data],
     };
   }
-  const { calendarId, title, startDate, endDate, description } =
-    call.appointment;
-  return {
-    appointment: {
-      calendarId,
-      title,
-      startDate,
-      endDate,
-      ...(description === undefined ? {} : { description }),
-    },
+  const { title, startDate, endDate, description } =
+    'booking' in call ? call.booking : call.appointment;
+  const dated = {
+    title,
+    startDate,
+    endDate,
+    ...(description === undefined ? {} : { description }),
   };
+  return 'booking' in call
+    ? { booking: { resourceId: call.booking.resourceId, ...dated } }
+    : { appointment: { calendarId: call.appointment.calendarId, ...dated } };
 };
 
 /**

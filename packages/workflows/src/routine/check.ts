@@ -6,9 +6,9 @@
  * checks the plain values against the schema of `routine.v1`, then
  * refuses what the schema cannot see: a schedule that cron reads in more
  * than one way, may fire more than once an hour or never fires, a routine
- * with both a model and checks or with neither, an appointment with either,
- * an input that names an input it cannot use, a range of numbers that is
- * empty, a key of another routine and a channel the core does not know.
+ * with both a model and checks or with neither, an appointment or a booking
+ * with either, an input that names an input it cannot use, a range of numbers
+ * that is empty, a key of another routine and a channel the core does not know.
  * A routine that contradicts itself would leave it to chance what a run
  * does, so the runner does not start it.
  *
@@ -34,6 +34,7 @@ import {
   isParamList,
   type Routine,
   type RoutineBlock,
+  type RoutineAppointment,
   type RoutineCheck,
   type RoutineCheckName,
   type RoutineFile,
@@ -292,6 +293,24 @@ const periodOf = (key: string): RoutinePeriod =>
       ? 'month'
       : 'date';
 
+const freezeAppointment = ({
+  title,
+  day,
+  start,
+  end,
+  description,
+}: Extract<
+  RoutineFile['output'],
+  { target: 'calendar' }
+>['appointment']): RoutineAppointment =>
+  Object.freeze({
+    title,
+    day,
+    start,
+    end,
+    ...(description === undefined ? {} : { description }),
+  });
+
 const freezeOutput = (output: RoutineFile['output']): RoutineOutput => {
   const { idempotencyKey } = output;
   const period = periodOf(idempotencyKey);
@@ -314,25 +333,28 @@ const freezeOutput = (output: RoutineFile['output']): RoutineOutput => {
         idempotencyKey,
         period,
       });
-    case 'calendar': {
-      const { title, day, start, end, description } = output.appointment;
+    case 'calendar':
       return Object.freeze({
         target: 'calendar',
         tool: output.tool,
         scope: Object.freeze({
           calendar: output.scope.calendar.normalize('NFC'),
         }),
-        appointment: Object.freeze({
-          title,
-          day,
-          start,
-          end,
-          ...(description === undefined ? {} : { description }),
-        }),
+        appointment: freezeAppointment(output.appointment),
         idempotencyKey,
         period,
       });
-    }
+    case 'resource':
+      return Object.freeze({
+        target: 'resource',
+        tool: output.tool,
+        scope: Object.freeze({
+          resource: output.scope.resource.normalize('NFC'),
+        }),
+        booking: freezeAppointment(output.booking),
+        idempotencyKey,
+        period,
+      });
   }
 };
 
@@ -410,16 +432,21 @@ export function checkRoutine(value: unknown): RoutineCheckResult {
     return refuse(scheduleCodes[schedule.reason], 'schedule');
   }
 
-  if (file.output.target === 'calendar') {
-    // The texts of an appointment come from the routine alone, so nothing
-    // a run reads and no model can reach a calendar (ADR 0084).
+  if (file.output.target === 'calendar' || file.output.target === 'resource') {
+    // The texts of an appointment and a booking come from the routine
+    // alone, so nothing a run reads and no model can reach a calendar or the
+    // mail to the managers of a resource (ADR 0084).
     const extra = (['inputs', 'generate', 'checks', 'template'] as const).find(
       (name) => file[name] !== undefined,
     );
     if (extra !== undefined) return refuse('routine_contradiction', extra);
     // Both have two digits for each part, so the texts compare as times.
-    if (file.output.appointment.start >= file.output.appointment.end) {
-      return refuse('routine_contradiction', 'output.appointment.end');
+    const [field, { start, end }] =
+      file.output.target === 'calendar'
+        ? (['appointment', file.output.appointment] as const)
+        : (['booking', file.output.booking] as const);
+    if (start >= end) {
+      return refuse('routine_contradiction', `output.${field}.end`);
     }
   } else {
     // A run is filled either by a model or by fixed checks of the core,

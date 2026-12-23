@@ -185,6 +185,8 @@ export const reasonTexts: Readonly<Record<QueueReason, string>> = Object.freeze(
       'Auf der Seite steht ein Abschnitt mit derselben Kennzeichnung, den jemand geändert hat. Ob es eine Wiederholung ist, entscheiden Sie.',
     rights_drift:
       'Das Konto des Laufs hat Rechte, die keine seiner Routinen braucht. Prüfen Sie die Rechte des Kontos in ChurchTools, bevor Sie freigeben.',
+    resource_auto_accept:
+      'ChurchTools genehmigt Anfragen für diese Ressource selbst oder sagt nicht, dass es das nicht tut. Ein Lauf fragt sie darum nicht ohne Sie an. Mit Ihrer Freigabe kann die Buchung sofort gelten.',
   },
 );
 

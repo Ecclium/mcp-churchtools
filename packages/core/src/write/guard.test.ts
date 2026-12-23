@@ -152,7 +152,7 @@ const calendarUnused = {
   createBooking: unused,
   deleteBooking: unused,
   calendarFacts: unused,
-  resourceName: unused,
+  resourceFacts: unused,
 };
 
 // ChurchTools removes white space at both ends of a text before it stores

@@ -160,10 +160,10 @@ describe('the page of the routines', () => {
       "| `generate.output.blocks.<Block>.fields.<Feld>.maxLength` | ganze Zahl von 1 bis 1'000 | nein |",
     );
     expect(page).toContain(
-      '| `output.target` | `wiki`, `draft` oder `calendar` | ja |',
+      '| `output.target` | `wiki`, `draft`, `calendar` oder `resource` | ja |',
     );
     expect(page).toContain(
-      '| `output.tool` | `ct_wiki_page_append_section` oder `ct_appointments_create` | nein |',
+      '| `output.tool` | `ct_wiki_page_append_section`, `ct_appointments_create` oder `ct_bookings_create` | nein |',
     );
     // A field of one kind of target alone, and one of the appointment.
     expect(page).toMatch(/\| `output\.scope\.calendar` \| [^|]+ \| nein \|/u);

@@ -393,6 +393,17 @@ export interface RunAppointmentRequest extends RunWriteBase {
 }
 
 /**
+ * A request of a run for a booking (ADR 0084), with texts from the routine
+ * alone like an appointment.
+ */
+export interface RunBookingRequest extends RunWriteBase {
+  /** The booking, its times in UTC on the full minute. */
+  readonly booking: Omit<RunAppointmentRequest['appointment'], 'calendarId'> & {
+    readonly resourceId: number;
+  };
+}
+
+/**
  * How a write of a run ended: written, skipped as written already, queued
  * for the operator, or failed with its code, whether it may have reached
  * ChurchTools and whether a later try may pass (ADR 0034).
@@ -846,7 +857,7 @@ export interface ToolPipeline {
    * @returns The outcome. It never rejects.
    */
   writeForRun(
-    request: RunWriteRequest | RunAppointmentRequest,
+    request: RunWriteRequest | RunAppointmentRequest | RunBookingRequest,
   ): Promise<RunWriteOutcome>;
   /**
    * Writes the line of the type `run` that ends a run of a routine
@@ -1326,29 +1337,54 @@ interface RunWrite {
         readonly page: RunPageRef;
         readonly data: readonly unknown[];
       }
-    | Pick<RunAppointmentRequest, 'appointment'>;
+    | Pick<RunAppointmentRequest, 'appointment'>
+    | Pick<RunBookingRequest, 'booking'>;
   readonly accountTools: readonly string[];
   readonly runWrites: RunWrites;
 }
 
-// What a run writes, copied from its request: an appointment, or a section
-// with its page and data. Undefined for a request with both or neither.
+// The fields an appointment and a booking of a run share, copied. The
+// schema of the write tool checks the form of every field.
+const datedOf = (value: object) => {
+  const description = ownData(value, 'description');
+  return {
+    title: ownData(value, 'title') as string,
+    startDate: ownData(value, 'startDate') as string,
+    endDate: ownData(value, 'endDate') as string,
+    ...(description === undefined
+      ? {}
+      : { description: description as string }),
+  };
+};
+
+// What a run writes, copied from its request: an appointment, a booking, or
+// a section with its page and data. Undefined for a request with more than
+// one of them or none.
 const runOutputOf = (request: object): RunWrite['output'] | undefined => {
   const appointment = ownData(request, 'appointment');
+  const booking = ownData(request, 'booking');
   const page = ownData(request, 'page');
+  if (
+    [appointment, booking, page].filter((part) => part !== undefined).length !==
+    1
+  ) {
+    return undefined;
+  }
   if (appointment !== undefined) {
-    if (page !== undefined || !isPlainTarget(appointment)) return undefined;
-    const description = ownData(appointment, 'description');
-    // The schema of the write tool checks the form of every field.
+    if (!isPlainTarget(appointment)) return undefined;
     return Object.freeze({
       appointment: Object.freeze({
         calendarId: ownData(appointment, 'calendarId') as number,
-        title: ownData(appointment, 'title') as string,
-        startDate: ownData(appointment, 'startDate') as string,
-        endDate: ownData(appointment, 'endDate') as string,
-        ...(description === undefined
-          ? {}
-          : { description: description as string }),
+        ...datedOf(appointment),
+      }),
+    });
+  }
+  if (booking !== undefined) {
+    if (!isPlainTarget(booking)) return undefined;
+    return Object.freeze({
+      booking: Object.freeze({
+        resourceId: ownData(booking, 'resourceId') as number,
+        ...datedOf(booking),
       }),
     });
   }
@@ -2538,6 +2574,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     if ('appointment' in output) {
       return { ok: true, input: output.appointment, plan: planOf(new Set()) };
     }
+    if ('booking' in output) {
+      return { ok: true, input: output.booking, plan: planOf(new Set()) };
+    }
     if (!output.data.every(isRedacted)) {
       return { ok: false, failure: failed('internal') };
     }
@@ -3082,12 +3121,12 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
 
   // A write of a run (ADR 0032): the stages of every call, in the mode
   // unattended, with the write tool of the routine and an input the core
-  // builds itself: a section for the page it finds, or a new appointment
-  // (ADR 0084). The request is copied through
+  // builds itself: a section for the page it finds, a new appointment or a
+  // request of a booking (ADR 0084). The request is copied through
   // own data properties, so that no getter of the composition root's
   // object answers twice.
   const writeForRun = async (
-    request: RunWriteRequest | RunAppointmentRequest,
+    request: RunWriteRequest | RunAppointmentRequest | RunBookingRequest,
   ): Promise<RunWriteOutcome> => {
     const fault = Object.freeze({
       ok: false,

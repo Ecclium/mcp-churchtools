@@ -18,6 +18,7 @@ export {
   type RejectOutcome,
   type RunCallOutcome,
   type RunAppointmentRequest,
+  type RunBookingRequest,
   type RunCallRequest,
   type RunEndRequest,
   type RunTag,

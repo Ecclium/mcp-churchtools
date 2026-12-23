@@ -209,9 +209,9 @@ const paramProblem = (
 };
 
 // Whether an entry of the policy allows the target of the routine: the
-// tool of the output and the page, its category or the calendar by name,
-// in NFC, as the loader keeps the names of a routine. An entry past its
-// `until` counts as well: the run starts, and the core puts its write in
+// tool of the output and the page, its category, the calendar or the resource
+// by name, in NFC, as the loader keeps the names of a routine. An entry past
+// its `until` counts as well: the run starts, and the core puts its write in
 // the queue of approvals (ADR 0084).
 const allows = (
   entry: UnattendedEntry,
@@ -221,6 +221,9 @@ const allows = (
   const name = entry.target.name.normalize('NFC');
   if (output.target === 'calendar') {
     return entry.target.kind === 'calendar' && name === output.scope.calendar;
+  }
+  if (output.target === 'resource') {
+    return entry.target.kind === 'resource' && name === output.scope.resource;
   }
   return (
     (entry.target.kind === 'wiki_page' && name === output.scope.page) ||
@@ -302,7 +305,7 @@ export function prepareRun(
   }
 
   // The loader holds that a routine has a step with a model, checks of the
-  // core or an appointment, and only one of them.
+  // core, an appointment or a booking, and only one of them.
   const { generate } = routine;
   if (generate !== undefined && !context.models.has(generate.model)) {
     return refuse('run_model_unknown', 'generate.model');

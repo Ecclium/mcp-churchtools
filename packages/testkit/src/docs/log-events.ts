@@ -299,6 +299,8 @@ export const logEventMeanings: Readonly<Record<string, string>> = Object.freeze(
       'Auf der Seite steht ein Abschnitt mit der Kennzeichnung des Abschnitts, den Ecclium anhängen soll, aber jemand hat ihn seither geändert. Ob es eine Wiederholung ist, entscheidet der Betreiber: Der Schreibvorgang kommt in die Freigabe-Warteschlange, ohne Warteschlange endet er mit `confirmation_required`.',
     run_rights_drift:
       'Das Konto eines Laufs hat Rechte, die keine seiner Routinen braucht, und die Richtlinie nennt heute keine Ausnahme dafür. `count` nennt die Zahl dieser Rechte, nie ihre Namen. Der Schreibvorgang kommt in die Freigabe-Warteschlange, ausser er wiederholt einen eigenen Abschnitt, und der Lauf endet nicht.',
+    run_resource_auto_accept:
+      'Die Ressource, für die ein Lauf eine Buchung anfragen soll, genehmigt Anfragen selbst, oder ChurchTools sagt nicht, dass sie es nicht tut. Dann entschiede kein Mensch. Der Schreibvorgang kommt in die Freigabe-Warteschlange, und der Lauf endet nicht.',
     run_page_missing:
       'Die Seite, auf die ein Lauf schreiben soll, steht nicht in ihrer Kategorie, das Konto des Laufs sieht sie nicht, oder die Kategorie hat mehr als 1000 Seiten, mehr als ein Lauf durchsucht. Ein Lauf legt keine Seite an, er schreibt nichts, und Ecclium versucht diese Auslösung nicht noch einmal. Legen Sie die Seite an, oder nennen Sie sie in der Richtlinie mit ihrer GUID.',
     run_page_ambiguous:

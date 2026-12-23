@@ -60,12 +60,15 @@ const routineLine = (run: PreparedRun): string => {
       ? 'Abschnitt im Wiki'
       : output.target === 'calendar'
         ? 'Termin im Kalender'
-        : `Entwurf über den Kanal ${quote(output.channel)}`;
+        : output.target === 'resource'
+          ? 'Buchungsanfrage für eine Ressource'
+          : `Entwurf über den Kanal ${quote(output.channel)}`;
   const account =
     run.credential === undefined
       ? 'eigenes Konto des Runners'
       : `Konto ${quote(run.credential)}`;
-  // Checks of the core and an appointment have no model and no level to it.
+  // Checks of the core, an appointment and a booking have no model and no
+  // level to it.
   const filled =
     run.model === undefined
       ? routine.checks === undefined

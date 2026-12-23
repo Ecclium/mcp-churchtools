@@ -1307,22 +1307,36 @@ describe('the names of calendars and resources for the policy', () => {
     assertNoCanary(facts, canaries, 'facts');
   });
 
-  it('gives the name of a resource, or nothing for one not listed', async () => {
+  it('gives name and approval of a resource with one request, or nothing for one not listed', async () => {
     const { double, writes, ctx } = setup();
+    const resource = { name: 'Saal', resourceTypeId: 2 };
     double
       .intercept({ path: '/api/resources', method: 'GET' })
       .reply(
         200,
-        JSON.stringify({ data: [{ id: 13, name: 'Saal', resourceTypeId: 2 }] }),
+        JSON.stringify({
+          data: [
+            { id: 13, ...resource, isAutoAccept: false },
+            { id: 15, ...resource, isAutoAccept: true },
+            { id: 16, ...resource },
+            // Anything but a boolean counts as not said (ADR 0084).
+            { id: 17, ...resource, isAutoAccept: 'false' },
+          ],
+        }),
         json,
       )
-      .times(2);
-    double
-      .intercept({ path: '/api/resourcetypes', method: 'GET' })
-      .reply(200, JSON.stringify({ data: [{ id: 2, name: 'Räume' }] }), json)
-      .times(2);
-    expect(await writes.resourceName(ctx(), 13)).toBe('Saal');
-    expect(await writes.resourceName(ctx(), 14)).toBeUndefined();
+      .times(5);
+    const approvalOf = async (id: number) =>
+      (await writes.resourceFacts(ctx(), id))?.isAutoAccept;
+    expect(await writes.resourceFacts(ctx(), 13)).toEqual({
+      name: 'Saal',
+      isAutoAccept: false,
+    });
+    expect(await approvalOf(15)).toBe(true);
+    expect(await approvalOf(16)).toBeUndefined();
+    expect(await approvalOf(17)).toBeUndefined();
+    expect(await writes.resourceFacts(ctx(), 14)).toBeUndefined();
+    expect(double.calls()).toHaveLength(5);
   });
 
   it('refuses an ID 0 before it asks ChurchTools', async () => {
@@ -1330,7 +1344,7 @@ describe('the names of calendars and resources for the policy', () => {
     expect((await errorOf(writes.calendarFacts(ctx(), 0))).code).toBe(
       'validation',
     );
-    expect((await errorOf(writes.resourceName(ctx(), 0))).code).toBe(
+    expect((await errorOf(writes.resourceFacts(ctx(), 0))).code).toBe(
       'validation',
     );
     expect(double.calls()).toEqual([]);

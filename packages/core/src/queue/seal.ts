@@ -55,8 +55,10 @@ import { isTenantId, isUuid, toolNamePattern } from '../logger/index.js';
  * The other three come from the way of the confirmation: the setting
  * `queue`, a client that cannot be asked while the echo does not confirm
  * the plan, and a diff too long for a question. `marker_changed` is an own
- * section a person changed, and `rights_drift` a write of a run whose
- * account has rights its routines do not need (ADR 0032).
+ * section a person changed, `rights_drift` a write of a run whose account
+ * has rights its routines do not need (ADR 0032), and
+ * `resource_auto_accept` a request of a run for a resource that may approve
+ * it without its managers (ADR 0084).
  */
 export type QueueReason =
   | 'queue_only'
@@ -69,7 +71,8 @@ export type QueueReason =
   | 'no_question'
   | 'too_long'
   | 'marker_changed'
-  | 'rights_drift';
+  | 'rights_drift'
+  | 'resource_auto_accept';
 
 /** Every {@link QueueReason}, frozen, the policy first. */
 export const queueReasons: readonly QueueReason[] = Object.freeze([
@@ -84,6 +87,7 @@ export const queueReasons: readonly QueueReason[] = Object.freeze([
   'too_long',
   'marker_changed',
   'rights_drift',
+  'resource_auto_accept',
 ]);
 
 /** What an entry of the queue holds, as the write guard made it. */

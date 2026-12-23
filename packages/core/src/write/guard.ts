@@ -257,7 +257,7 @@ export const writeSentences = Object.freeze({
   pageOpen:
     'The page ends in a block that would take in the section and its marking, such as an open block of code or an open comment. Ask a person to close it in ChurchTools.',
   notForRun:
-    'A run of a routine writes only a section of a page of the wiki or a new appointment, with a tool of the core that may run unattended.',
+    'A run of a routine writes only a section of a page of the wiki, a new appointment or a request of a booking, with a tool of the core that may run unattended.',
   ...calendarSentences,
 } as const);
 
@@ -618,10 +618,14 @@ export type AdoptResult =
  * a reason of the policy (ADR 0032), an own section on the page with the
  * marking of this write that a person changed since (`marker_changed`), or
  * an account of a run with rights its routines do not need
- * (`rights_drift`).
+ * (`rights_drift`), or a request of a run for a resource that may approve it
+ * by itself (`resource_auto_accept`, ADR 0084).
  */
 export type PlanQueueReason =
-  PolicyQueueReason | 'marker_changed' | 'rights_drift';
+  | PolicyQueueReason
+  | 'marker_changed'
+  | 'rights_drift'
+  | 'resource_auto_accept';
 
 /**
  * What a write of a run of a routine brings to its plan (ADR 0032), set by
@@ -938,6 +942,8 @@ interface Prepared {
   readonly facts: WriteFacts;
   /** Why nothing is left to write, if so. */
   readonly skip?: SkipReason;
+  /** For a booking, that no person may stand between it and its approval. */
+  readonly approvesItself?: true;
   /** What the snapshot keeps before the send. */
   readonly before: SnapshotState;
   /** Sends the write once and reads it back. */
@@ -961,6 +967,7 @@ type SectionIntent = Extract<WriteIntent, { kind: 'wikiSectionAppend' }>;
 const runIntents: readonly WriteIntent['kind'][] = Object.freeze([
   'wikiSectionAppend',
   'appointmentCreate',
+  'bookingCreate',
 ]);
 
 // What a person sees to confirm a write of the wiki: the page as read
@@ -1569,9 +1576,16 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         target: rules.target,
       });
     }
+    // A request of a run counts on the managers of the resource as the
+    // person who decides. Where ChurchTools may approve it by itself, the
+    // operator takes their place (ADR 0084).
+    const unseen = run !== undefined && plan.approvesItself === true;
+    if (unseen) ctx.log.warn('run_resource_auto_accept');
     // The rights first, as for a section.
     const queue: PlanQueueReason | undefined =
-      drift === 'queue' ? 'rights_drift' : policyQueue;
+      (drift === 'queue' ? 'rights_drift' : undefined) ??
+      policyQueue ??
+      (unseen ? 'resource_auto_accept' : undefined);
     const sealed = sealPlan({
       tenantId: ctx.tenantId,
       actor: ctx.actor,
@@ -1725,8 +1739,13 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       );
     }
     // What the write would add stands there since the plan, written by
-    // someone else: nothing is left to write.
-    if (derived.skip !== undefined) {
+    // someone else: nothing is left to write. Or the resource of a run
+    // approves by itself since the plan, which a new plan puts in the queue
+    // (ADR 0084); an approval of the operator has no counter of a run.
+    if (
+      derived.skip !== undefined ||
+      (runWrites !== undefined && derived.approvesItself === true)
+    ) {
       useProof(proof, view, clock.now());
       ctx.log.warn('write_conflict', { code: 'conflict' });
       return denied(
@@ -1921,6 +1940,9 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         serverTime: plan.serverTime,
         facts: placeOf(plan),
         ...(plan.skip === undefined ? {} : { skip: plan.skip }),
+        ...(plan.approvesItself === undefined
+          ? {}
+          : { approvesItself: plan.approvesItself }),
         before: plan.before,
         send: async (path, undo) =>
           commitOf(

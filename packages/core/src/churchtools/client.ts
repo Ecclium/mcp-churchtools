@@ -64,6 +64,7 @@ import {
   type Person,
   type PersonGroupList,
   type PersonHit,
+  type Resource,
   type ResourceList,
   type SearchDomainType,
   type SearchHits,
@@ -113,7 +114,7 @@ import {
   reserveWrite,
 } from './request.js';
 import { toPermissions } from './rights.js';
-import { createCalendarWrites } from './calendar-writes.js';
+import { createCalendarWrites, type ResourceFacts } from './calendar-writes.js';
 import { createWikiWrites } from './wiki-writes.js';
 import type { ChurchToolsWrites } from './writes.js';
 import {
@@ -1753,7 +1754,11 @@ export function createChurchToolsClient(
     });
   };
 
-  const resources = async (ctx: TenantContext): Promise<ResourceList> => {
+  // The resources alone, sorted by ID, for the write guard as well, which
+  // needs no types and whose requests are counted (ADR 0036, ADR 0084).
+  const readResources = async (
+    ctx: TenantContext,
+  ): Promise<readonly (Resource & ResourceFacts)[]> => {
     const resourcesRoot = await fetchAnswer(
       ctx,
       path,
@@ -1769,6 +1774,11 @@ export function createChurchToolsClient(
       ctx.log.warn('churchtools_resources_refused', { code: 'upstream' });
       throw new EccliumError('upstream');
     }
+    return parsedResources.data.data.sort((a, b) => a.id - b.id);
+  };
+
+  const resources = async (ctx: TenantContext): Promise<ResourceList> => {
+    const found = await readResources(ctx);
     const typesRoot = await fetchAnswer(
       ctx,
       path,
@@ -1787,16 +1797,14 @@ export function createChurchToolsClient(
     return Object.freeze({
       __proto__: null,
       resources: Object.freeze(
-        [...parsedResources.data.data]
-          .sort((a, b) => a.id - b.id)
-          .map((entry) =>
-            Object.freeze({
-              __proto__: null,
-              id: entry.id,
-              name: entry.name,
-              resourceTypeId: entry.resourceTypeId,
-            }),
-          ),
+        found.map((entry) =>
+          Object.freeze({
+            __proto__: null,
+            id: entry.id,
+            name: entry.name,
+            resourceTypeId: entry.resourceTypeId,
+          }),
+        ),
       ),
       resourceTypes: Object.freeze(
         [...parsedTypes.data.data]
@@ -2150,7 +2158,7 @@ export function createChurchToolsClient(
         readAppointments,
         readBookings,
         readCalendars: calendars,
-        readResources: resources,
+        readResources,
       }),
       reserve: (ctx: TenantContext): void => {
         reserveWrite(ctx, path);

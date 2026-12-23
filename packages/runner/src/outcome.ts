@@ -98,8 +98,8 @@ export function worseOf(
 // The codes of the engine, which say that the data or the answer of the
 // model did not fit: limits of the reads, data too large for the request
 // to the model, a person who is not one of the data, a page without the
-// date of its last change for the checks of the core, an appointment that
-// has ended already, a breach of the content policy.
+// date of its last change for the checks of the core, an appointment or a
+// booking that has ended already, a breach of the content policy.
 const engineCodes: readonly string[] = Object.freeze([
   'run_calls_exhausted',
   'run_items_exhausted',
