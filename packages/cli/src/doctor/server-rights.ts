@@ -28,7 +28,6 @@ import type {
   HttpTransport,
   HttpTransportOptions,
 } from '@ecclium/mcp-churchtools-core/http';
-import type { RightRef } from '@ecclium/mcp-churchtools-plugin-api';
 
 import { composeToolPipeline } from '../compose/pipeline.js';
 import type { Reading } from '../policy/names.js';
@@ -47,8 +46,9 @@ export type ServerRightsCheck =
       readonly kind: 'judged';
       readonly rights: ServerRights;
       /**
-       * Whether the list of the categories of `edit category` was cut short
-       * and the comparison found it fine: then it is not judged whole.
+       * Whether the list of the categories or the calendars of
+       * `edit category` was cut short and the comparison found it fine:
+       * then it is not judged whole.
        */
       readonly cut: boolean;
       /** Whether the server reads with the toolset `api`. */
@@ -72,9 +72,6 @@ export interface ServerRightsOptions {
 // The toolsets whose tools require rights of their own.
 const withRights = (names: readonly ToolsetName[]): readonly ToolsetName[] =>
   names.filter((name) => name !== 'docs' && name !== 'api');
-
-const isWikiEdit = ({ module, right }: RightRef): boolean =>
-  module === 'churchwiki' && right === 'edit category';
 
 // The tools the server offers that require rights of their own.
 const offeredOf = (config: EccliumConfig) =>
@@ -190,16 +187,10 @@ export function judgeServerRights(
     ),
     read.cut,
   );
-  // Without a target of the interactive part, a server that writes to the
-  // wiki may write to every category (ADR 0032), so its list is not judged
-  // and a list cut short leaves nothing open.
-  const open =
-    config.policy.interactive.targets.length === 0 &&
-    offered.some(
-      (tool) =>
-        tool.meta.capability === 'write' &&
-        tool.meta.requiredRights.some(isWikiEdit),
-    );
+  // Without a target of the interactive part, a server that writes may
+  // write to every category and calendar (ADR 0032), and one that does not
+  // needs no such right, so a list cut short leaves nothing open.
+  const open = config.policy.interactive.targets.length === 0;
   return Object.freeze({
     kind: 'judged',
     rights: judged.rights,

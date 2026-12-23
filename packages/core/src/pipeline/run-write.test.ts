@@ -390,6 +390,7 @@ describe('the needs of the account of a run', () => {
     const needs = runNeedsOf(catalog, policy, 'unbekannt', ['ct_events_list']);
     expect(needs?.rights).toEqual([eventsView]);
     expect(needs?.editCategories.size).toBe(0);
+    expect(needs?.editCalendars.size).toBe(0);
   });
 
   it('have no rights without tools', () => {
@@ -669,6 +670,34 @@ describe('the rights of the account of the server', () => {
         churchwiki: { view: true, 'edit category': [12] },
       }),
     ).toEqual({ beyond: [], missing: [eventsView, wikiEdit], writing: [] });
+  });
+
+  // The right of calendars is judged as the one of the wiki (ADR 0084).
+  it('takes the calendars of the targets for a server that writes appointments', () => {
+    const calendarEdit: RightRef = {
+      module: 'churchcal',
+      right: 'edit category',
+    };
+    const offered = [write(calendarEdit)] as unknown as CatalogEntry[];
+    const onCalendar = policyOf([
+      {
+        target: { kind: 'calendar', id: 8, name: 'Gottesdienste' },
+        tools: ['ct_appointments_create'],
+        maxPerDay: 5,
+      },
+    ]);
+    const rightsOf = (policy: typeof onCalendar, value: true | number[]) =>
+      serverRightsOf(offered, offered, policy, {
+        churchcal: { 'edit category': value },
+      });
+    expect(rightsOf(onCalendar, [8])).toEqual({
+      beyond: [],
+      missing: [],
+      writing: [],
+    });
+    expect(rightsOf(onCalendar, [8, 9]).beyond).toEqual([calendarEdit]);
+    expect(rightsOf(onCalendar, [9]).missing).toEqual([calendarEdit]);
+    expect(rightsOf(withoutTargets, true).beyond).toEqual([]);
   });
 
   it('counts a right that a tool to read also needs as no right to write', () => {

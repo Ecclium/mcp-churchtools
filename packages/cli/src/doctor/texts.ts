@@ -443,7 +443,7 @@ const serverFailureHints: Partial<Readonly<Record<ErrorCode, string>>> =
 
 const unknownRightsText = `${findingPrefix}ChurchTools gab die Rechte in einer Form, die Ecclium nicht kennt. ‹ecclium doctor› prüft sie darum nicht.`;
 
-const cutText = `${findingPrefix}Das Konto darf in mehr als 10 Kategorien des Wikis schreiben. ‹ct_whoami› nennt nur die ersten 10, darum prüft ‹ecclium doctor› das Recht ‹edit category› nicht ganz.`;
+const cutText = `${findingPrefix}Das Konto darf in mehr als 10 Kategorien des Wikis oder in mehr als 10 Kalendern schreiben. ‹ct_whoami› nennt nur die ersten 10, darum prüft ‹ecclium doctor› das Recht ‹edit category› nicht ganz.`;
 
 const accountLines = (account: AccountCheck): Section => {
   const name =
