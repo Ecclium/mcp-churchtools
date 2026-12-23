@@ -1,6 +1,6 @@
 # ADR 0084: Neue Termine und Buchungsanfragen aus Routinen, ergänzt ADR 0029, ADR 0032 und ADR 0071
 
-- Status: Vorgeschlagen
+- Status: Angenommen am 23.12.2026
 - Datum: 23.12.2026
 - Fällt vor: Phase 8
 - Ergänzt: [ADR 0029](0029-write-guard.md), [ADR 0032](0032-richtlinie-und-pruefcode.md), [ADR 0036](0036-runner-container-vertrag.md), [ADR 0071](0071-grenze-zwischen-kern-und-pro.md), [ADR 0072](0072-schreibende-anfragen.md)
