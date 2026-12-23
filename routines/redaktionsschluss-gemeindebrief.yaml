@@ -1,0 +1,21 @@
+# Jeden Monat der Redaktionsschluss des Gemeindebriefs am 15. als Termin in
+# einem internen Kalender, angelegt am Ersten. Ohne Modell und ohne
+# Eingaben: Alles, was im Termin steht, steht hier. Was Sie anpassen, steht
+# in README.md in diesem Ordner.
+schema: routine.v1
+id: redaktionsschluss-gemeindebrief
+schedule: '0 6 1 * *'
+output:
+  target: calendar
+  tool: ct_appointments_create
+  scope: { calendar: Redaktion }
+  appointment:
+    title: 'Redaktionsschluss Gemeindebrief {{month}}'
+    # Gezählt ab dem Ersten des Monats: +14d ist der 15.
+    day: '+14d'
+    start: '18:00'
+    end: '18:30'
+    description: Bitte bis dann alle Texte abgeben.
+  idempotencyKey: 'redaktionsschluss-gemeindebrief:{month}'
+notify:
+  - channel: stdout

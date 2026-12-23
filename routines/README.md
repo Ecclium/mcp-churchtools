@@ -31,6 +31,26 @@ Eine eingeteilte Person, die das Konto nicht sehen darf, nennt der Bericht nicht
 
 Grenzen: Ein Lauf liest höchstens 40 Events und 200 Plätze. Gibt es mehr Events oder schneidet die Grenze die Plätze des letzten Events, sagen die Daten das mit `more`, und der Prompt bittet das Modell, es unter den Hinweisen zu nennen. Sind die 200 Plätze gelesen, bevor jedes Event seine Einteilungen hat, endet der Lauf mit `run_items_exhausted`, statt Events wegzulassen. Jeder Aufruf für die Einteilungen eines Events zählt gegen das Lesebudget je Akteur und UTC-Tag aus `interactive.readBudgetPerDay` der Richtlinie, voreingestellt 200 Aufrufe ([Richtlinie](../docs/policy.md)). Jede Routine ist ein eigener Akteur ([Ereignisse des Audits](../docs/audit-events.md)). Ein Aufruf liest 25 Plätze eines Events, bei 40 Events sind es also mindestens 40 Aufrufe.
 
+## redaktionsschluss-gemeindebrief
+
+Die Routine legt am Ersten jedes Monats um 06:00 einen Termin «Redaktionsschluss Gemeindebrief» mit dem Monat im Titel an, am 15. von 18:00 bis 18:30. Sie hat kein Modell und liest nichts: Titel, Tag, Zeiten und Beschreibung stehen in der Routine. Ein zweiter Lauf im selben Monat legt keinen zweiten Termin an, solange der erste Titel, Beginn und Ende behält. Eine Vorlage ist sie für jeden Termin, der sich wiederholt und bei dem sich nur der Monat ändert ([Routinen](../docs/routines.md#termine)).
+
+Was Sie anpassen:
+
+- **Kalender:** `output.scope` nennt den Kalender «Redaktion». Legen Sie ihn in ChurchTools an oder nennen Sie einen bestehenden. Nehmen Sie einen internen Kalender: Einen Termin in einem öffentlichen sehen sofort auch Menschen ohne Anmeldung, und niemand liest ihn vorher.
+- **Tag und Zeit:** `day` zählt ab dem Ersten des Monats, `+14d` ist der 15. Beginn und Ende gelten in der Zeitzone aus `ECCLIUM_TIME_ZONE`. Auf ein Wochenende nimmt die Routine keine Rücksicht.
+- **Texte:** Titel und Beschreibung sind reiner Text. Eine Webadresse nimmt Ecclium nicht an, eine E-Mail-Adresse oder Telefonnummer nur, wenn sie in der Richtlinie unter `interactive.contacts` steht.
+- **Richtlinie:** Der Kalender braucht einen Eintrag im Teil `unattended` der Richtlinie, sonst startet die Routine nicht. `ecclium policy init --routine redaktionsschluss-gemeindebrief --credential <Alias>` schlägt ihn vor ([Richtlinie](../docs/policy.md)). Mit `until` geben Sie ihn nur bis zu einem Tag frei, höchstens ein Jahr voraus. Danach kommt jeder neue Termin in die Freigabe-Warteschlange, und `ecclium doctor --runner` meldet den Ablauf.
+
+Das Konto der Routine braucht genau diese Rechte ([Dienstkonto](../docs/betrieb/dienstkonto.md#rechte)), beide nur für diesen Kalender:
+
+- «Einzelnen Kalender sehen» (`churchcal: view category`);
+- `churchcal: edit category`.
+
+Darf das Konto weitere Kalender bearbeiten, gelten seine Rechte als zu weit, und der Termin kommt in die Freigabe-Warteschlange.
+
+Grenzen: Die Routine legt nur neue Termine an, sie ändert und löscht keinen. Benennt jemand den Termin um, verschiebt oder löscht ihn und starten Sie die Routine danach im selben Monat noch einmal von Hand, legt sie ihn neu an. Einen Termin, der schon vorbei ist, legt sie nicht an: Richten Sie die Routine nach dem 15. ein, endet ihr erster Lauf mit `run_appointment_past`, und der erste Termin kommt mit dem nächsten Monat. `ecclium undo --run <Lauf>` nimmt einen Termin zurück, solange ihn niemand geändert hat.
+
 ## termin-vorschau
 
 Die Routine schreibt jeden Montag um 06:00 einen Entwurf für den Gemeindebrief mit den Terminen von einer bis fünf Wochen nach dem Lauf, als Datei: je Termin Datum, Uhrzeit, Titel und ein kurzer Satz, dazu Hinweise für die Redaktion. Sie verschickt nichts und ändert nichts in ChurchTools. Ein zweiter Lauf in derselben Woche ersetzt die Datei dieser Woche.

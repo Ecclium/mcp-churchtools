@@ -22,13 +22,14 @@ Den Server über stdio brauchen Sie dafür nicht. Runner und Server teilen kein 
 
 ## Welche Routine zuerst
 
-Ecclium bringt drei Routinen mit ([Mitgelieferte Routinen](../../routines/README.md)). Sie brauchen verschieden viel:
+Ecclium bringt vier Routinen mit ([Mitgelieferte Routinen](../../routines/README.md)). Sie brauchen verschieden viel:
 
-| Routine             | Schreibt                          | Konto                        | Modell | Braucht zusätzlich                                                        |
-| ------------------- | --------------------------------- | ---------------------------- | ------ | ------------------------------------------------------------------------- |
-| `termin-vorschau`   | eine Datei, nichts in ChurchTools | das eigene Konto des Runners | ja     | Anbieter, Schlüsseldatei der Pseudonyme, Ordner der Entwürfe              |
-| `wiki-hygiene`      | einen Abschnitt im Wiki           | ein Konto mit Eintrag        | nein   | Eintrag der Richtlinie, Schreiben eingeschaltet                           |
-| `dienstplan-report` | einen Abschnitt im Wiki           | ein Konto mit Eintrag        | ja     | Anbieter, Schlüsseldatei der Pseudonyme, Eintrag, Schreiben eingeschaltet |
+| Routine                           | Schreibt                             | Konto                        | Modell | Braucht zusätzlich                                                        |
+| --------------------------------- | ------------------------------------ | ---------------------------- | ------ | ------------------------------------------------------------------------- |
+| `termin-vorschau`                 | eine Datei, nichts in ChurchTools    | das eigene Konto des Runners | ja     | Anbieter, Schlüsseldatei der Pseudonyme, Ordner der Entwürfe              |
+| `wiki-hygiene`                    | einen Abschnitt im Wiki              | ein Konto mit Eintrag        | nein   | Eintrag der Richtlinie, Schreiben eingeschaltet                           |
+| `redaktionsschluss-gemeindebrief` | einen neuen Termin in einem Kalender | ein Konto mit Eintrag        | nein   | Eintrag der Richtlinie, Schreiben eingeschaltet                           |
+| `dienstplan-report`               | einen Abschnitt im Wiki              | ein Konto mit Eintrag        | ja     | Anbieter, Schlüsseldatei der Pseudonyme, Eintrag, Schreiben eingeschaltet |
 
 Beginnen Sie mit einer Routine und nehmen Sie die nächste erst dazu, wenn die erste läuft. Die Beispiele richten `dienstplan-report` ein. Wo eine andere Routine weniger braucht, steht es dabei.
 
@@ -53,9 +54,9 @@ Die Aufteilung entspricht den Pfaden `/config`, `/run/secrets`, `/data` und `/ke
 Der Runner arbeitet nie mit dem Konto des Servers. Legen Sie eigene Dienstkonten an, wie unter [Dienstkonto in ChurchTools](dienstkonto.md) beschrieben, jedes mit eigenem Status ohne Rechte und ohne Mitgliedschaft in einer Gruppe:
 
 - **Das eigene Konto des Runners.** Sein Alias ist fest `runner`, seine Token-Datei heisst `ct_token_runner`. Mit ihm liest jede Routine, die keinen Eintrag in der Richtlinie hat, von den mitgelieferten `termin-vorschau`. Es schreibt nie, und kein Eintrag der Richtlinie darf es nennen. Der Runner verlangt seine Token-Datei bei jedem Start, auch wenn noch keine Routine damit liest.
-- **Je ein Konto für Routinen, die ins Wiki schreiben,** mit einem Alias Ihrer Wahl, etwa `berichte`. Den Alias nennt der Eintrag der Routine in der Richtlinie als `credential`.
+- **Je ein Konto für Routinen, die in ChurchTools schreiben,** mit einem Alias Ihrer Wahl, etwa `berichte`. Den Alias nennt der Eintrag der Routine in der Richtlinie als `credential`.
 
-Geben Sie jedem Konto genau die Rechte seiner Routinen. Welche das sind, steht je Routine unter [Mitgelieferte Routinen](../../routines/README.md). Hat ein Konto mehr, schreibt ein Lauf nicht, sondern legt seinen Abschnitt in die Freigabe-Warteschlange.
+Geben Sie jedem Konto genau die Rechte seiner Routinen. Welche das sind, steht je Routine unter [Mitgelieferte Routinen](../../routines/README.md). Hat ein Konto mehr, schreibt ein Lauf nicht, sondern legt seinen Abschnitt oder Termin in die Freigabe-Warteschlange.
 
 Legen Sie für einen Bericht im Wiki die Kategorie und die Seite selbst an, etwa die Kategorie «Berichte» mit der Seite «Dienstplan-Auswertung». Ecclium legt keine Seite an. Der Bericht nennt Personen mit ihrem Namen: Wählen Sie eine Kategorie, die nur die Personen sehen, die diese Daten in ChurchTools ohnehin sehen.
 
@@ -76,14 +77,14 @@ Legen Sie je Konto eine Datei an, wie unter [Betrieb über stdio](stdio.md#token
 (umask 077 && openssl rand -hex 32 > /pfad/zum/runner/secrets/runner_mac_key)
 ```
 
-- `pseudonym_key` braucht jede Routine mit Modell, auch für eine Vorschau, weil ihre Daten in der Stufe `strict` zum Modell gehen ([Betrieb über stdio](stdio.md#schlüsseldatei-anlegen)). `wiki-hygiene` braucht ihn nicht.
-- `runner_mac_key` ist der Schlüssel des Prüfcodes der Kennzeichnung. Ihn braucht jede Routine, die ins Wiki schreibt. Sichern Sie ihn: Ein neuer Schlüssel macht jeden bisherigen Prüfcode ungültig ([Sicherheit](../security.md#schlüssel-des-prüfcodes)).
+- `pseudonym_key` braucht jede Routine mit Modell, auch für eine Vorschau, weil ihre Daten in der Stufe `strict` zum Modell gehen ([Betrieb über stdio](stdio.md#schlüsseldatei-anlegen)). `wiki-hygiene` und `redaktionsschluss-gemeindebrief` brauchen ihn nicht.
+- `runner_mac_key` ist der Schlüssel des Prüfcodes der Kennzeichnung. Ihn braucht jeder Runner, der in ChurchTools schreibt. Sichern Sie ihn: Ein neuer Schlüssel macht jeden bisherigen Prüfcode ungültig ([Sicherheit](../security.md#schlüssel-des-prüfcodes)).
 
 Die beiden Dateien müssen verschiedene Schlüssel enthalten, sonst startet Ecclium nicht.
 
 ## 5. Anbieter des Modells
 
-Für eine Routine mit Modell legen Sie die Datei der Anbieter an und zusätzlich in `secrets` die Datei mit dem Schlüssel des Anbieters, angelegt wie eine Token-Datei. `wiki-hygiene` braucht beides nicht.
+Für eine Routine mit Modell legen Sie die Datei der Anbieter an und zusätzlich in `secrets` die Datei mit dem Schlüssel des Anbieters, angelegt wie eine Token-Datei. `wiki-hygiene` und `redaktionsschluss-gemeindebrief` brauchen beides nicht.
 
 ```yaml
 # /pfad/zum/runner/config/providers.yaml
@@ -112,9 +113,9 @@ cp /pfad/zum/checkout/routines/templates/dienstplan-report.md /pfad/zum/runner/c
 chmod -R go-w /pfad/zum/runner/config
 ```
 
-Passen Sie in der Routine an, was die [Mitgelieferten Routinen](../../routines/README.md) nennen, bei `dienstplan-report` Kategorie und Seite unter `output.scope`, bei `termin-vorschau` die Kalender unter `calendarIds`. `wiki-hygiene` hat keinen Prompt.
+Passen Sie in der Routine an, was die [Mitgelieferten Routinen](../../routines/README.md) nennen, bei `dienstplan-report` Kategorie und Seite unter `output.scope`, bei `termin-vorschau` die Kalender unter `calendarIds`, bei `redaktionsschluss-gemeindebrief` den Kalender unter `output.scope`. `wiki-hygiene` hat keinen Prompt, `redaktionsschluss-gemeindebrief` weder Prompt noch Vorlage.
 
-Legen Sie nur Routinen in den Ordner, die laufen sollen. Eine Routine, die ins Wiki schreibt, hält den ganzen Runner vom Start ab, solange `ECCLIUM_READ_ONLY` nicht `false` ist. Eine Vorschau läuft trotzdem.
+Legen Sie nur Routinen in den Ordner, die laufen sollen. Eine Routine, die in ChurchTools schreibt, hält den ganzen Runner vom Start ab, solange `ECCLIUM_READ_ONLY` nicht `false` ist. Eine Vorschau läuft trotzdem.
 
 ## 7. Richtlinie beginnen
 
@@ -184,7 +185,7 @@ Hat eine Routine keinen Eintrag, liest die Vorschau mit dem eigenen Konto des Ru
 
 ## 10. Schreiben einschalten und ein Lauf von Hand
 
-Für eine Routine, die ins Wiki schreibt, ergänzen Sie im Skript aus Schritt 8:
+Für eine Routine, die in ChurchTools schreibt, ergänzen Sie im Skript aus Schritt 8:
 
 ```sh
   ECCLIUM_READ_ONLY=false \
