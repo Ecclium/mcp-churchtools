@@ -14,8 +14,8 @@
  *
  * What `ct_whoami` cannot give is never read as fine: rights in a form the
  * core does not know, an error, also the one for more than 150 rights,
- * and a list of categories cut short that `accountRightsOf` cannot judge
- * whole.
+ * and a list of categories or calendars cut short that `accountRightsOf`
+ * cannot judge whole.
  *
  * @packageDocumentation
  */
@@ -56,11 +56,14 @@ import type { Reading } from '../policy/names.js';
 import type { RefusedRoutine } from '../runner/start.js';
 import { createStdioCatalog } from '../stdio/catalog.js';
 
-/** The right whose list of categories `accountRightsOf` compares. */
-const wikiEdit = 'churchwiki\u0000edit category';
+/** The rights whose lists `accountRightsOf` compares (ADR 0084). */
+const editRights = Object.freeze([
+  'churchwiki\u0000edit category',
+  'churchcal\u0000edit category',
+]);
 
-const isWikiEdit = ({ module, right }: RightRef): boolean =>
-  `${module}\u0000${right}` === wikiEdit;
+const keyOf = ({ module, right }: RightRef): string =>
+  `${module}\u0000${right}`;
 
 /** The rights `ct_whoami` gave, or why there are none. */
 export type RightsRead =
@@ -88,8 +91,9 @@ export type AccountRightsCheck =
       readonly kind: 'judged';
       readonly rights: AccountRights;
       /**
-       * Whether the list of the categories of `edit category` was cut short
-       * and `accountRightsOf` found it fine: then it is not judged whole.
+       * Whether the list of the categories or the calendars of
+       * `edit category` was cut short and `accountRightsOf` found it fine:
+       * then it is not judged whole.
        */
       readonly cut: boolean;
     }
@@ -256,15 +260,15 @@ export async function whoamiRights(
 }
 
 /**
- * Takes in a list of the categories of `edit category` that `ct_whoami`
- * cut short. Such a list may hold a category beyond its first ten, so it
- * never shows a category as missing, and it is judged whole only when a
- * category of the first ten is too wide already.
+ * Takes in a list of the categories or the calendars of `edit category`
+ * that `ct_whoami` cut short. Such a list may hold one beyond its first
+ * ten, so it never shows one as missing, and it is judged whole only when
+ * one of the first ten is too wide already.
  *
  * @param judged - The rights as the chain of the write guard judged them.
  * @param cut - Module and right of each list `ct_whoami` cut short.
- * @returns The rights without a missing category of a list cut short,
- *   and whether the right is not judged whole.
+ * @returns The rights without what a list cut short may still hold, and
+ *   whether a right is not judged whole.
  * @example
  * ```ts
  * const { rights, cut } = withCut(accountRightsOf(...), read.cut);
@@ -279,13 +283,18 @@ export function withCut<
   judged: T,
   cut: ReadonlySet<string>,
 ): { readonly rights: T; readonly cut: boolean } {
-  if (!cut.has(wikiEdit)) return Object.freeze({ rights: judged, cut: false });
+  const short = editRights.filter((right) => cut.has(right));
+  if (short.length === 0) return Object.freeze({ rights: judged, cut: false });
   return Object.freeze({
     rights: Object.freeze({
       ...judged,
-      missing: Object.freeze(judged.missing.filter((ref) => !isWikiEdit(ref))),
+      missing: Object.freeze(
+        judged.missing.filter((ref) => !short.includes(keyOf(ref))),
+      ),
     }),
-    cut: !judged.beyond.some(isWikiEdit),
+    cut: short.some(
+      (right) => !judged.beyond.some((ref) => keyOf(ref) === right),
+    ),
   });
 }
 

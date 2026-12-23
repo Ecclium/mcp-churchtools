@@ -21,6 +21,8 @@
  *
  * @packageDocumentation
  */
+import type { IsoDate } from '@ecclium/mcp-churchtools-plugin-api';
+
 import {
   checkPlainText,
   contactKeyOf,
@@ -246,6 +248,8 @@ const contradictionOf = (
  * of a routine.
  *
  * @param value - The plain values, as the reader of YAML returns them.
+ * @param today - The UTC day of the check, which the last day of an entry
+ *   may lie at most 366 days after; without it that limit is not checked.
  * @returns The policy, deeply frozen, or the code of the first problem
  *   with the path of its field. It never throws.
  * @example
@@ -254,7 +258,10 @@ const contradictionOf = (
  * checkPolicy({ schema: 'policy.v2' }); // { ok: false, code: 'policy_version_unknown', field: 'schema' }
  * ```
  */
-export function checkPolicy(value: unknown): PolicyCheckResult {
+export function checkPolicy(
+  value: unknown,
+  today?: IsoDate,
+): PolicyCheckResult {
   // Without its version, or with another, the rest of the file means
   // something else, so its fields are not checked against this schema.
   if (ownData(value, 'schema') !== 'policy.v1') {
@@ -363,6 +370,15 @@ export function checkPolicy(value: unknown): PolicyCheckResult {
         return refuse('policy_invalid', `${at}.acceptRightsDrift.until`);
       }
     }
+    // A day in the past is no fault of the file: the routine runs on and
+    // its writes wait in the queue (ADR 0084).
+    if (
+      entry.until !== undefined &&
+      today !== undefined &&
+      daysFrom(today, entry.until) > policyLimits.untilDays
+    ) {
+      return refuse('policy_invalid', `${at}.until`);
+    }
     if (entry.maxPerRun > entry.maxPerDay) {
       return refuse('policy_contradiction', `${at}.maxPerRun`);
     }
@@ -386,6 +402,7 @@ export function checkPolicy(value: unknown): PolicyCheckResult {
         tools: Object.freeze([...entry.tools]),
         maxPerRun: entry.maxPerRun,
         maxPerDay: entry.maxPerDay,
+        ...(entry.until === undefined ? {} : { until: entry.until }),
         ...(drift === undefined
           ? {}
           : {

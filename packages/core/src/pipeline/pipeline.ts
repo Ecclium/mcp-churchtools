@@ -326,20 +326,21 @@ export type RunCallOutcome =
     };
 
 /**
- * One write of a run of a routine (ADR 0032, ADR 0033), built by the
- * composition root only. It runs unattended with the write tool of the
- * output of the routine, which must be a tool of the core stable for
- * routines; the core finds the page, plans the section with the marking
- * of the run and commits it with the proof of the policy, or queues it.
+ * What every write of a run of a routine brings (ADR 0032, ADR 0033),
+ * built by the composition root only. It runs unattended with the write
+ * tool of the output of the routine, which must be a tool of the core
+ * stable for routines, and is committed with the proof of the policy or
+ * queued.
  */
-export interface RunWriteRequest {
+export interface RunWriteBase {
   /** Tenant and actor, the actor of the routine such as `runner:<ID>`. */
   readonly assignment: TenantAssignment | undefined;
   /** Licensed features, empty in the free core. */
   readonly features: readonly FeatureKey[];
   /**
    * The signal of the run. It ends the write only until the core has found
-   * its page; the write that begins then runs to its end (ADR 0036).
+   * the page of a section; the write that begins then runs to its end
+   * (ADR 0036).
    */
   readonly signal: AbortSignal;
   /** The run the write belongs to. */
@@ -350,6 +351,20 @@ export interface RunWriteRequest {
   readonly tool: string;
   /** The period of the run, which the line of the marking names. */
   readonly period: string;
+  /**
+   * The tools of the routines of the account of the run, whose required
+   * rights are the rights the account may have.
+   */
+  readonly accountTools: readonly string[];
+  /** The counter of the writes of the run, made by the core. */
+  readonly runWrites: RunWrites;
+}
+
+/**
+ * A section a run adds to a page: the core finds the page and plans the
+ * section with the marking of the run.
+ */
+export interface RunWriteRequest extends RunWriteBase {
   /** The section, without the line of the marking. */
   readonly section: string;
   /** The page: by its GUID, or by its title in a category. */
@@ -359,13 +374,22 @@ export interface RunWriteRequest {
    * result: the contact values in them may stand in the section.
    */
   readonly data: readonly unknown[];
-  /**
-   * The tools of the routines of the account of the run, whose required
-   * rights are the rights the account may have.
-   */
-  readonly accountTools: readonly string[];
-  /** The counter of the writes of the run, made by the core. */
-  readonly runWrites: RunWrites;
+}
+
+/**
+ * A new appointment of a run (ADR 0084). Its texts come from the routine
+ * alone, so it brings no data of the run: a contact value in them must
+ * stand in the policy.
+ */
+export interface RunAppointmentRequest extends RunWriteBase {
+  /** The appointment, its times in UTC on the full minute. */
+  readonly appointment: {
+    readonly calendarId: number;
+    readonly title: string;
+    readonly startDate: string;
+    readonly endDate: string;
+    readonly description?: string;
+  };
 }
 
 /**
@@ -821,7 +845,9 @@ export interface ToolPipeline {
    * @param request - What the composition root set for the write.
    * @returns The outcome. It never rejects.
    */
-  writeForRun(request: RunWriteRequest): Promise<RunWriteOutcome>;
+  writeForRun(
+    request: RunWriteRequest | RunAppointmentRequest,
+  ): Promise<RunWriteOutcome>;
   /**
    * Writes the line of the type `run` that ends a run of a routine
    * (ADR 0028, ADR 0033): how it ended, with the step and the code of a
@@ -1294,12 +1320,52 @@ const runPageAmbiguous =
 interface RunWrite {
   readonly tag: RunTag;
   readonly period: string;
-  readonly section: string;
-  readonly page: RunPageRef;
-  readonly data: readonly unknown[];
+  readonly output:
+    | {
+        readonly section: string;
+        readonly page: RunPageRef;
+        readonly data: readonly unknown[];
+      }
+    | Pick<RunAppointmentRequest, 'appointment'>;
   readonly accountTools: readonly string[];
   readonly runWrites: RunWrites;
 }
+
+// What a run writes, copied from its request: an appointment, or a section
+// with its page and data. Undefined for a request with both or neither.
+const runOutputOf = (request: object): RunWrite['output'] | undefined => {
+  const appointment = ownData(request, 'appointment');
+  const page = ownData(request, 'page');
+  if (appointment !== undefined) {
+    if (page !== undefined || !isPlainTarget(appointment)) return undefined;
+    const description = ownData(appointment, 'description');
+    // The schema of the write tool checks the form of every field.
+    return Object.freeze({
+      appointment: Object.freeze({
+        calendarId: ownData(appointment, 'calendarId') as number,
+        title: ownData(appointment, 'title') as string,
+        startDate: ownData(appointment, 'startDate') as string,
+        endDate: ownData(appointment, 'endDate') as string,
+        ...(description === undefined
+          ? {}
+          : { description: description as string }),
+      }),
+    });
+  }
+  const data = ownData(request, 'data');
+  if (!isPlainTarget(page) || !Array.isArray(data)) return undefined;
+  const guid = ownData(page, 'guid');
+  const categoryId = ownData(page, 'categoryId') as number;
+  return Object.freeze({
+    section: ownData(request, 'section') as string,
+    page: Object.freeze(
+      typeof guid === 'string'
+        ? { categoryId, guid }
+        : { categoryId, title: ownData(page, 'title') as string },
+    ),
+    data: Object.freeze([...(data as readonly unknown[])]),
+  });
+};
 
 /** The state of a write at the end of its call, for the audit. */
 interface WriteRecord {
@@ -1688,7 +1754,8 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         !routineIdPattern.test(forWrite.tag.routineId) ||
         typeof forWrite.period !== 'string' ||
         !periodPattern.test(forWrite.period) ||
-        typeof forWrite.section !== 'string' ||
+        ('section' in forWrite.output &&
+          typeof forWrite.output.section !== 'string') ||
         !isRunWrites(forWrite.runWrites))
     ) {
       return failed('internal');
@@ -1841,8 +1908,8 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       return failed('internal');
     }
 
-    // A write of a run: the core finds the page and its version itself
-    // and builds the input of the write tool from it (run-write.ts).
+    // A write of a run: the core builds the input of the write tool, for a
+    // section from the page and its version it finds itself (run-write.ts).
     let given = input;
     let runPlan: RunPlanRequest | undefined;
     if (forWrite !== undefined) {
@@ -2427,9 +2494,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     };
   };
 
-  // What a write of a run needs before its tool plans: the page and its
-  // version, the contact values of the data the run read and the rights
-  // its account may have (ADR 0030, ADR 0032). The data must carry the
+  // What a write of a run needs before its tool plans: the rights its
+  // account may have, and for a section the page and its version and the
+  // contact values of the data the run read (ADR 0030, ADR 0032). The data must carry the
   // mark of a redacted result, so that only what the pipeline read counts.
   const prepareRunWrite = async (
     run: Run,
@@ -2456,12 +2523,27 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       routine,
       forWrite.accountTools,
     );
-    if (needs === undefined || !forWrite.data.every(isRedacted)) {
+    if (needs === undefined) {
+      return { ok: false, failure: failed('internal') };
+    }
+    const { output } = forWrite;
+    const planOf = (contacts: ReadonlySet<string>): RunPlanRequest =>
+      Object.freeze({
+        routine,
+        period: forWrite.period,
+        contacts,
+        needs,
+        runWrites: forWrite.runWrites,
+      });
+    if ('appointment' in output) {
+      return { ok: true, input: output.appointment, plan: planOf(new Set()) };
+    }
+    if (!output.data.every(isRedacted)) {
       return { ok: false, failure: failed('internal') };
     }
     let found: Awaited<ReturnType<typeof resolveRunPage>>;
     try {
-      found = await resolveRunPage(client, ctx, forWrite.page);
+      found = await resolveRunPage(client, ctx, output.page);
     } catch (error) {
       return {
         ok: false,
@@ -2486,16 +2568,10 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       input: {
         categoryId: found.categoryId,
         guid: found.guid,
-        section: forWrite.section,
+        section: output.section,
         baseVersion: found.version,
       },
-      plan: Object.freeze({
-        routine,
-        period: forWrite.period,
-        contacts: contactKeysIn(forWrite.data),
-        needs,
-        runWrites: forWrite.runWrites,
-      }),
+      plan: planOf(contactKeysIn(output.data)),
     };
   };
 
@@ -3006,11 +3082,12 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
 
   // A write of a run (ADR 0032): the stages of every call, in the mode
   // unattended, with the write tool of the routine and an input the core
-  // builds itself from the page it finds. The request is copied through
+  // builds itself: a section for the page it finds, or a new appointment
+  // (ADR 0084). The request is copied through
   // own data properties, so that no getter of the composition root's
   // object answers twice.
   const writeForRun = async (
-    request: RunWriteRequest,
+    request: RunWriteRequest | RunAppointmentRequest,
   ): Promise<RunWriteOutcome> => {
     const fault = Object.freeze({
       ok: false,
@@ -3021,19 +3098,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     try {
       const tag = ownData(request, 'run') as RunTag;
       const provider = ownData(tag, 'provider') as ProviderInfo | undefined;
-      const page = ownData(request, 'page');
-      const data = ownData(request, 'data');
       const accountTools = ownData(request, 'accountTools');
-      if (
-        !isPlainTarget(page) ||
-        !Array.isArray(data) ||
-        !Array.isArray(accountTools)
-      ) {
-        return fault;
-      }
-      const guid = ownData(page, 'guid');
-      const title = ownData(page, 'title');
-      const categoryId = ownData(page, 'categoryId') as number;
+      const output = runOutputOf(request);
+      if (output === undefined || !Array.isArray(accountTools)) return fault;
       const forWrite: RunWrite = Object.freeze({
         tag: Object.freeze({
           runId: ownData(tag, 'runId') as string,
@@ -3041,13 +3108,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
           ...(provider === undefined ? {} : { provider }),
         }),
         period: ownData(request, 'period') as string,
-        section: ownData(request, 'section') as string,
-        page: Object.freeze(
-          typeof guid === 'string'
-            ? { categoryId, guid }
-            : { categoryId, title: title as string },
-        ),
-        data: Object.freeze([...(data as readonly unknown[])]),
+        output,
         accountTools: Object.freeze([...(accountTools as string[])]),
         runWrites: ownData(request, 'runWrites') as RunWrites,
       });
@@ -3103,7 +3164,8 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       const halted = code === 'policy_denied' && guard.halted();
       // A page that is missing or twice ends the trigger; a write that may
       // have landed may try again, since its marking keeps a second run
-      // from adding it twice (ADR 0032, ADR 0034).
+      // from adding it twice, and an appointment is found by its title and
+      // times (ADR 0032, ADR 0034, ADR 0084).
       return Object.freeze({
         ok: false,
         code,

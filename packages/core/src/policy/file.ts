@@ -18,6 +18,8 @@
  *
  * @packageDocumentation
  */
+import type { IsoDate } from '@ecclium/mcp-churchtools-plugin-api';
+
 import {
   type ConfigFileSystem,
   readConfigTextFile,
@@ -89,6 +91,7 @@ export const maxPolicyFileBytes = 262_144;
  *
  * @param path - The absolute path of the file.
  * @param fs - The file functions, only for tests.
+ * @param today - The UTC day, for the last day of an unattended entry.
  * @returns The checked policy, or the code of the first check that failed
  *   with the path of the field or the line. It never throws for a file.
  * @throws {TypeError} When the path is not a string.
@@ -101,6 +104,7 @@ export const maxPolicyFileBytes = 262_144;
 export function readPolicyFile(
   path: string,
   fs?: PolicyFileSystem,
+  today?: IsoDate,
 ): PolicyFileResult {
   if (typeof path !== 'string') {
     throw new TypeError('The path of the policy file must be a string.');
@@ -123,5 +127,5 @@ export function readPolicyFile(
       ...(yaml.line === undefined ? {} : { line: yaml.line }),
     });
   }
-  return checkPolicy(yaml.value);
+  return checkPolicy(yaml.value, today);
 }

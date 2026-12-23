@@ -622,7 +622,7 @@ describe('ecclium doctor for a server', () => {
     const first = await limited.doctor();
     expect(first.code).toBe(exitCodes.dataError);
     expect(findings(first.stdout)).toEqual([
-      'Befund: Das Konto darf in mehr als 10 Kategorien des Wikis schreiben. ‹ct_whoami› nennt nur die ersten 10, darum prüft ‹ecclium doctor› das Recht ‹edit category› nicht ganz.',
+      'Befund: Das Konto darf in mehr als 10 Kategorien des Wikis oder in mehr als 10 Kalendern schreiben. ‹ct_whoami› nennt nur die ersten 10, darum prüft ‹ecclium doctor› das Recht ‹edit category› nicht ganz.',
     ]);
     // A target among the categories beyond the tenth is never missing.
     const beyondTen = setup({

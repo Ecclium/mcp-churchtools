@@ -1,7 +1,9 @@
 /**
  * What the pipeline does in addition for a write of a run of a routine
- * (ADR 0032, ADR 0033): it finds the page the section goes to and the
- * rights the account of the run may have.
+ * (ADR 0032, ADR 0033): it finds the page a section goes to and the
+ * rights the account of the run may have. A new appointment needs no
+ * search: its routine names the calendar, and the write guard reads the
+ * days around it (ADR 0084).
  *
  * Where it stands in a run: after the engine rendered the section and
  * before the write tool plans. The engine names the target as the entry
@@ -14,8 +16,8 @@
  * after it does not (ADR 0036).
  *
  * The rights an account of a run may have are those the tools of the
- * routines with this account require, and the categories of the entries
- * of the policy with its alias (`write/rights-drift.ts`).
+ * routines with this account require, and the categories and calendars of
+ * the entries of the policy with its alias (`write/rights-drift.ts`).
  *
  * @packageDocumentation
  */
@@ -30,7 +32,10 @@ import type { ChurchToolsClient } from '../churchtools/index.js';
 import type { Policy } from '../policy/schema.js';
 import type { CatalogEntry, ToolCatalog } from '../registry/index.js';
 import {
+  calendarEditRight,
+  editCalendarsOf,
   editCategoriesOf,
+  editTargetsOf,
   rightsBeyond,
   rightsDriftAccepted,
   type RunAccountNeeds,
@@ -44,8 +49,10 @@ export const maxRunPageListPages = 40;
  * The most requests to ChurchTools a write of a run sends once its page is
  * found (ADR 0036): the rights and the page for the plan, then the page,
  * the update and the read after it for the commit, and for an entry of a
- * whole category its name at the plan and at the commit. No signal ends
- * them, so the grace of a stopping container must cover them; the search
+ * whole category its name at the plan and at the commit. A new
+ * appointment takes as many: the rights, the days around it and the
+ * calendar for the plan, then days, calendar, the new appointment and the
+ * read after it for the commit (ADR 0084). No signal ends them, so the grace of a stopping container must cover them; the search
  * before them ends on the signal of the run.
  */
 export const maxRunWriteRequests = 7;
@@ -132,7 +139,9 @@ const isNotFound = (error: unknown): boolean =>
 /**
  * What the rights of an account of the runner are judged against: the
  * rights every tool of the routines of the account requires, and the
- * categories the entries with its alias write to.
+ * categories and calendars the entries with its alias write to. An entry
+ * whose last day has passed still counts, so that the account does not
+ * become too wide overnight (ADR 0084).
  *
  * @param catalog - The catalog of tools.
  * @param policy - The checked policy.
@@ -165,6 +174,7 @@ export function accountNeedsOf(
   return Object.freeze({
     rights: Object.freeze(rights),
     editCategories: editCategoriesOf(entries),
+    editCalendars: editCalendarsOf(entries),
   });
 }
 
@@ -217,7 +227,7 @@ export interface AccountRights {
   /**
    * Module and name of each right the tools of the routines of the account
    * require and the account lacks, in the order of the tools, each once;
-   * for the right to edit categories also when a category of the entries
+   * for a right to edit also when a category or a calendar of the entries
    * of the account is missing from its list. A run of such a routine fails
    * on the read or the write that needs it.
    */
@@ -230,8 +240,8 @@ export interface AccountRights {
 }
 
 // The rights the needs of an account require and the granted rights lack:
-// a right that is not set, and the right to edit categories without a
-// category of the entries of the account. Read only from own properties.
+// a right that is not set, and a right to edit without a category or a
+// calendar of the entries of the account. Read only from own properties.
 const rightsMissing = (
   granted: GrantedRights,
   needs: RunAccountNeeds,
@@ -248,12 +258,10 @@ const rightsMissing = (
         ? rights[right]
         : undefined;
     const set = value === true || (Array.isArray(value) && value.length > 0);
-    const lacksCategory =
-      module === wikiEditRight.module &&
-      right === wikiEditRight.right &&
-      Array.isArray(value) &&
-      [...needs.editCategories].some((id) => !value.includes(id));
-    if (!set || lacksCategory) missing.push(Object.freeze({ module, right }));
+    const targets = editTargetsOf({ module, right }, needs) ?? [];
+    const lacksTarget =
+      Array.isArray(value) && [...targets].some((id) => !value.includes(id));
+    if (!set || lacksTarget) missing.push(Object.freeze({ module, right }));
   }
   return Object.freeze(missing);
 };
@@ -321,15 +329,15 @@ export function accountRightsOf(
 export interface ServerRights {
   /**
    * Module and name of each granted right no tool the server offers
-   * requires, in the order of the answer of ChurchTools; for the right to
-   * edit categories also a category outside the targets of the interactive
-   * part, as {@link accountRightsOf} judges it for an account of the runner.
+   * requires, in the order of the answer of ChurchTools; for a right to
+   * edit also a category or a calendar outside the targets of the
+   * interactive part, as {@link accountRightsOf} judges it for an account of the runner.
    */
   readonly beyond: readonly RightRef[];
   /**
    * Module and name of each right a tool the server offers requires and
-   * the account lacks, in the order of the tools, each once; for the right
-   * to edit categories also when a category of a target is missing.
+   * the account lacks, in the order of the tools, each once; for a right
+   * to edit also when a category or a calendar of a target is missing.
    */
   readonly missing: readonly RightRef[];
   /**
@@ -347,10 +355,10 @@ export type ServerTool = Pick<CatalogEntry, 'meta'>;
  * Judges the rights of the account of the server for `ecclium doctor`
  * (ADR 0080), with the comparison the write guard uses for an account of
  * the runner: the needs are the rights the tools the server offers require
- * and the categories of the targets of the interactive part. While that
- * part has no target, a server that writes may write to every category
- * the account may (ADR 0032), so the list of the right to edit categories
- * is then not judged. Only names of modules and rights are compared, as
+ * and the categories and calendars of the targets of the interactive part.
+ * While that part has no target, a server that writes may write to every
+ * category and calendar the account may (ADR 0032), so the list of a right
+ * to edit is then not judged. Only names of modules and rights are compared, as
  * for the runner: a security level some tool requires counts as needed,
  * whatever its level.
  *
@@ -377,22 +385,29 @@ export function serverRightsOf(
     `${module}\u0000${right}`;
   const rights = offered.flatMap((tool) => tool.meta.requiredRights);
   const targets = policy.interactive.targets;
-  const writesWiki = offered.some(
-    (tool) =>
-      tool.meta.capability === 'write' &&
-      tool.meta.requiredRights.some(
-        (ref) => keyOf(ref) === keyOf(wikiEditRight),
-      ),
+  // Without a target, every category or calendar the account may edit is
+  // open to the writes of the server that need the right, so none of the
+  // list is too wide.
+  const open = new Set(
+    targets.length > 0
+      ? []
+      : [wikiEditRight, calendarEditRight]
+          .map(keyOf)
+          .filter((right) =>
+            offered.some(
+              (tool) =>
+                tool.meta.capability === 'write' &&
+                tool.meta.requiredRights.some((ref) => keyOf(ref) === right),
+            ),
+          ),
   );
-  // Without a target, every category the account may edit is open to the
-  // writes of the server, so no category of the list is too wide.
-  const open = targets.length === 0 && writesWiki;
   const needs: RunAccountNeeds = Object.freeze({
     rights: Object.freeze(rights),
     editCategories: editCategoriesOf(targets),
+    editCalendars: editCalendarsOf(targets),
   });
   const beyond = rightsBeyond(granted, needs).filter(
-    (ref) => !open || keyOf(ref) !== keyOf(wikiEditRight),
+    (ref) => !open.has(keyOf(ref)),
   );
   const read = new Set(
     known

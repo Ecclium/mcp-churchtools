@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { checkPolicy } from '../policy/check.js';
 import type { UnattendedEntry } from '../policy/schema.js';
 import {
+  calendarEditRight,
+  editCalendarsOf,
   editCategoriesOf,
   rightsBeyond,
   rightsDriftAccepted,
@@ -42,14 +44,19 @@ const routineEntry = (target: unknown, more: Record<string, unknown> = {}) => ({
 const needsOf = (
   rights: readonly RightRef[],
   categories: readonly number[] = [],
-): RunAccountNeeds => ({ rights, editCategories: new Set(categories) });
+  calendars: readonly number[] = [],
+): RunAccountNeeds => ({
+  rights,
+  editCategories: new Set(categories),
+  editCalendars: new Set(calendars),
+});
 
 // Values ChurchTools could send that the type of the rights does not name,
 // such as `false` or an ID as text.
 const granted = (value: unknown): GrantedRights => value as GrantedRights;
 
-describe('the categories the entries of an account write to', () => {
-  it('are those of the targets of categories and of pages, each once', () => {
+describe('the categories and calendars the entries of an account write to', () => {
+  it('are those of the targets of categories, of pages and of calendars, each once', () => {
     const entries = entriesOf([
       routineEntry({ kind: 'wiki_category', id: 12, name: 'Berichte' }),
       routineEntry(
@@ -70,10 +77,12 @@ describe('the categories the entries of an account write to', () => {
       ),
     ]);
     expect([...editCategoriesOf(entries)]).toEqual([12, 13]);
+    expect([...editCalendarsOf(entries)]).toEqual([3]);
   });
 
   it('are none without entries', () => {
     expect(editCategoriesOf([]).size).toBe(0);
+    expect(editCalendarsOf([]).size).toBe(0);
   });
 });
 
@@ -142,21 +151,37 @@ describe('the rights of an account beyond what its routines need', () => {
     ).toEqual([wikiEditRight]);
   });
 
-  // Only the right to edit categories of the wiki is compared with the
-  // targets of the policy; the scope of every other right is not.
-  it('compare the list of no other needed right with the categories', () => {
+  // The right of calendars has the name of the one of the wiki, but its
+  // list is compared with the calendars alone (ADR 0084).
+  it.each([
+    ['every calendar at once', true],
+    ['a calendar outside the entries', [3, 4]],
+    ['the ID of a category of the entries', [12]],
+  ])('name the right to edit calendars for %s', (_name, value) => {
+    expect(
+      rightsBeyond(
+        granted({ churchcal: { 'edit category': value } }),
+        needsOf([calendarEditRight], [12], [3]),
+      ),
+    ).toEqual([calendarEditRight]);
+  });
+
+  // The scope of every other right is not compared with the policy.
+  it('compare the list of no other needed right with the targets', () => {
     expect(
       rightsBeyond(
         {
           churchwiki: { 'view category': [99] },
-          churchcal: { 'edit category': [3] },
+          churchcal: { 'edit category': [3], 'view category': [98] },
         },
         needsOf(
           [
             { module: 'churchwiki', right: 'view category' },
-            { module: 'churchcal', right: 'edit category' },
+            { module: 'churchcal', right: 'view category' },
+            calendarEditRight,
           ],
           [12],
+          [3],
         ),
       ),
     ).toEqual([]);

@@ -1,4 +1,4 @@
-import type { Mode } from '@ecclium/mcp-churchtools-plugin-api';
+import type { IsoDate, Mode } from '@ecclium/mcp-churchtools-plugin-api';
 import { describe, expect, it } from 'vitest';
 
 import { checkPolicy, defaultPolicy } from './check.js';
@@ -277,10 +277,11 @@ describe('matchPolicy', () => {
     }
   });
 
-  it('names five reasons for the queue', () => {
+  it('names six reasons for the queue', () => {
     expect(policyQueueReasons).toEqual([
       'queue_only',
       'no_entry',
+      'entry_expired',
       'name_changed',
       'limit_reached',
       'count_unavailable',
@@ -556,6 +557,48 @@ describe('matchPolicy for a run of a routine', () => {
       maxPerDay: 10,
     });
     expect('maxPerRun' in match).toBe(false);
+  });
+});
+
+// The last day of an entry (ADR 0084): it counts itself, and an entry with
+// a last day never allows a write on a day nobody knows.
+describe('judgeMatch with a last day', () => {
+  const matchOf = (more: Record<string, unknown>) =>
+    matchPolicy(
+      unattendedOf([routineEntry(category, [append], more)]),
+      runRequest('wiki_category', '12'),
+    );
+  const facts = { names: ['Berichte'], count: 0, counted: false, runCount: 0 };
+  const expired = { kind: 'queue', reason: 'entry_expired' };
+
+  it.each([
+    ['the day before', '2026-11-29', { kind: 'allow' }],
+    ['the last day', '2026-11-30', { kind: 'allow' }],
+    ['the day after', '2026-12-01', expired],
+    ['no day', undefined, expired],
+  ])('judges a write on %s', (_name, day, verdict) => {
+    expect(
+      judgeMatch(matchOf({ until: '2026-11-30' }), {
+        ...facts,
+        ...(day === undefined ? {} : { day: day as IsoDate }),
+      }),
+    ).toEqual(verdict);
+  });
+
+  it('names the expiry before a changed name and before the limits', () => {
+    expect(
+      judgeMatch(matchOf({ until: '2026-11-30' }), {
+        names: ['Umbenannt'],
+        count: 99,
+        counted: false,
+        runCount: 99,
+        day: '2026-12-01' as IsoDate,
+      }),
+    ).toEqual(expired);
+  });
+
+  it('never expires without a last day', () => {
+    expect(judgeMatch(matchOf({}), facts)).toEqual({ kind: 'allow' });
   });
 });
 

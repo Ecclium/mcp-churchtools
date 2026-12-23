@@ -95,7 +95,6 @@ const setup = (
     policy?: Policy;
     quota?: QuotaStore | null;
     categoryName?: () => Promise<string | undefined>;
-    calendarName?: () => Promise<string | undefined>;
     time?: number;
   } = {},
 ) => {
@@ -113,13 +112,6 @@ const setup = (
       names.push(categoryId);
       return (options.categoryName ?? (() => Promise.resolve('Berichte')))();
     },
-    calendarName: (_ctx, calendarId) => {
-      names.push(calendarId);
-      return (
-        options.calendarName ?? (() => Promise.resolve('Gottesdienste'))
-      )();
-    },
-    resourceName: () => Promise.resolve('Saal'),
   });
   const ctx = contextOf(events);
   return { gate, ctx, events, names, quota };
@@ -285,32 +277,23 @@ describe('the policy in the write guard', () => {
     expect(names).toEqual([]);
   });
 
-  // The name of a calendar comes from the client; a group has none yet,
-  // since its writes come with the Pro module.
-  it('reads the name of a calendar, and knows none of a group yet', async () => {
-    const same = setup();
-    expect(
-      await same.gate.check(
-        same.ctx,
+  // The name of a calendar comes from the plan, which read it right before
+  // (ADR 0084); a group has none yet, since its writes come with the Pro
+  // module.
+  it('takes the name of a calendar from the plan, and knows none of a group yet', async () => {
+    const calendar = setup();
+    const check = (facts: { placeName?: string }) =>
+      calendar.gate.check(
+        calendar.ctx,
         'ct_appointments_create',
         rulesOf('calendar', '3'),
-        {},
+        facts,
         'plan',
-      ),
-    ).toBeUndefined();
-    expect(same.names).toEqual([3]);
-    const renamed = setup({
-      calendarName: () => Promise.resolve('Andacht'),
-    });
-    expect(
-      await renamed.gate.check(
-        renamed.ctx,
-        'ct_appointments_create',
-        rulesOf('calendar', '3'),
-        {},
-        'plan',
-      ),
-    ).toBe('name_changed');
+      );
+    expect(await check({ placeName: 'Gottesdienste' })).toBeUndefined();
+    expect(calendar.names).toEqual([]);
+    expect(await check({ placeName: 'Andacht' })).toBe('name_changed');
+    expect(await check({})).toBe('name_changed');
     const group = setup({
       policy: policyOf([
         {

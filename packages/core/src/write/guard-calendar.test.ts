@@ -30,7 +30,9 @@ import {
   type WriteSnapshots,
   writeSentences,
 } from './guard.js';
+import { policySentences } from './policy-gate.js';
 import { issueProof } from './proof.js';
+import { createRunWrites } from './run-writes.js';
 import { readPlan } from './sealed-plan.js';
 
 // The types of the client through the write guard, since only listed
@@ -1433,4 +1435,209 @@ describe('times in the zone of the operator', () => {
       'Sonntag, 08.11.2026, 10:00 bis 11:00 (Europe/Zurich)',
     );
   });
+});
+
+// A run of a routine creates an appointment, and nothing else of calendars
+// and resources (ADR 0084).
+describe('an appointment of a run', () => {
+  const routine = 'redaktionsschluss';
+  const tool = 'ct_appointments_create';
+  const runSetup = (
+    options: {
+      fake?: Fake;
+      entry?: Record<string, unknown>;
+      policyContacts?: readonly string[];
+    } = {},
+  ) => {
+    const fake = options.fake ?? fakeOf();
+    const checked = checkPolicy({
+      schema: 'policy.v1',
+      interactive: { contacts: options.policyContacts ?? [] },
+      unattended: [
+        {
+          routine,
+          credential: 'termine',
+          target: { kind: 'calendar', id: 8, name: 'Gottesdienste' },
+          tools: [tool],
+          maxPerRun: 1,
+          maxPerDay: 2,
+          ...options.entry,
+        },
+      ],
+    });
+    if (!checked.ok) throw new Error(checked.code);
+    const { snapshots, saved } = keeper();
+    const guard = createWriteGuard({
+      client: clientOf(fake),
+      clock: createTestClock(now),
+      killSwitchDir: dir,
+      policy: checked.policy,
+      quota: createMemoryQuotaStore(),
+      snapshots,
+    });
+    const ctx = {
+      ...contextOf(logged),
+      actor: { kind: 'runner', id: `runner:${routine}` },
+      mode: 'unattended',
+    } as unknown as TenantContext;
+    const runWrites = createRunWrites();
+    const request: PlanRequest = {
+      ctx,
+      tool,
+      origin: 'core',
+      meta,
+      run: {
+        routine,
+        period: '2026-11',
+        contacts: new Set(['info@example.org']),
+        needs: {
+          rights: [
+            { module: 'churchcal', right: 'edit category' },
+            { module: 'churchcal', right: 'view category' },
+            { module: 'churchresource', right: 'create bookings' },
+            { module: 'churchresource', right: 'view resource' },
+          ],
+          editCategories: new Set(),
+          editCalendars: new Set([8]),
+        },
+        runWrites,
+      },
+    };
+    const commit = (plan: PlannedWrite) =>
+      guard.commitForRun(
+        ctx,
+        plan,
+        runWrites,
+        '00000000-0000-4000-8000-000000000001',
+      );
+    return { fake, guard, request, commit, saved };
+  };
+
+  it('is created with the proof of the policy, and a snapshot to take it back', async () => {
+    const { fake, guard, request, commit, saved } = runSetup();
+    const result = await guard.plan(request, create);
+    expect(result.queue).toBeUndefined();
+    expect(await commit(planOf(result))).toMatchObject({
+      ok: true,
+      state: 'verified',
+      path: 'policy',
+    });
+    expect(fake.sent).toEqual(['POST calendar 8']);
+    expect(saved.map((part) => part.content.kind)).toEqual([
+      'appointmentCreate',
+      'appointmentCreated',
+    ]);
+  });
+
+  it('is skipped when the calendar holds it already', async () => {
+    const fake = fakeOf();
+    fake.days = [
+      {
+        id: 22,
+        calendarId: 8,
+        title: 'Probe',
+        subtitle: null,
+        allDay: false,
+        locationName: null,
+        startDate: start,
+        endDate: end,
+      },
+    ];
+    const { guard, request } = runSetup({ fake });
+    expect((await guard.plan(request, create)).outcome).toEqual({
+      kind: 'skipped',
+      reason: 'already_written',
+    });
+  });
+
+  it('is written on the last day of its entry, and waits after it', async () => {
+    const last = runSetup({ entry: { until: '2026-11-06' } });
+    expect((await last.guard.plan(last.request, create)).queue).toBeUndefined();
+    const after = runSetup({ entry: { until: '2026-11-05' } });
+    const result = await after.guard.plan(after.request, create);
+    expect(result.queue).toBe('entry_expired');
+    expect(logged).toEqual(['policy_entry_expired']);
+    // Even a plan that did not wait is not written after the last day.
+    expect(await after.commit(planOf(result))).toMatchObject({
+      ok: false,
+      sent: false,
+      error: { code: 'policy_denied', message: policySentences.expired },
+    });
+    expect(after.fake.sent).toEqual([]);
+  });
+
+  it('waits when the account may write to another calendar, unless the policy accepts it today', async () => {
+    const wide = (): Fake => ({
+      ...fakeOf(),
+      permissions: {
+        kind: 'known',
+        granted: {
+          churchcal: { 'edit category': [8, 9], 'view category': [8, 9] },
+        },
+      } as unknown as Permissions,
+    });
+    const strict = runSetup({ fake: wide() });
+    expect((await strict.guard.plan(strict.request, create)).queue).toBe(
+      'rights_drift',
+    );
+    const accepted = runSetup({
+      fake: wide(),
+      entry: {
+        acceptRightsDrift: { from: '2026-11-01', until: '2026-11-10' },
+      },
+    });
+    const result = await accepted.guard.plan(accepted.request, create);
+    expect(result).toMatchObject({ rightsDriftAccepted: true });
+    expect(result.queue).toBeUndefined();
+  });
+
+  it('waits when the calendar has another name', async () => {
+    const fake = fakeOf();
+    fake.facts = { name: 'Andachten', isPublic: false };
+    const { guard, request } = runSetup({ fake });
+    expect((await guard.plan(request, create)).queue).toBe('name_changed');
+  });
+
+  it('holds contact values of the policy alone, not those of the data of the run', async () => {
+    const described = {
+      ...create,
+      description: 'Texte an info@example.org',
+    };
+    const without = runSetup();
+    await expect(
+      without.guard.plan(without.request, described),
+    ).rejects.toMatchObject({ name: 'ContentRefusal' });
+    const allowed = runSetup({ policyContacts: ['info@example.org'] });
+    expect(
+      (await allowed.guard.plan(allowed.request, described)).outcome.kind,
+    ).toBe('planned');
+  });
+
+  it.each([
+    ['a change of an appointment', update, writeSentences.notForRun],
+    ['a booking', booking, writeSentences.notForRun],
+    [
+      'a member of a group',
+      { kind: 'groupMemberAdd', groupId: 7, personId: 5 },
+      writeSentences.notRun,
+    ],
+    [
+      'a request for a service',
+      { kind: 'serviceRequest', eventId: 5, requestId: 6, personId: 7 },
+      writeSentences.notRun,
+    ],
+  ])(
+    'is the only write: %s ends before it reads',
+    async (_, intent, message) => {
+      const { fake, guard, request } = runSetup();
+      await expect(
+        refusalOf(guard.plan(request, intent)),
+      ).resolves.toMatchObject({
+        code: 'policy_denied',
+        message,
+      });
+      expect(fake.reads).toEqual([]);
+      expect(fake.sent).toEqual([]);
+    },
+  );
 });

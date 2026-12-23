@@ -194,7 +194,7 @@ describe('the texts of ecclium doctor', () => {
       }),
     ]);
     expect(lines).toContain(
-      '    Befund: Das Konto darf in mehr als 10 Kategorien des Wikis schreiben. ‹ct_whoami› nennt nur die ersten 10, darum prüft ‹ecclium doctor› das Recht ‹edit category› nicht ganz.',
+      '    Befund: Das Konto darf in mehr als 10 Kategorien des Wikis oder in mehr als 10 Kalendern schreiben. ‹ct_whoami› nennt nur die ersten 10, darum prüft ‹ecclium doctor› das Recht ‹edit category› nicht ganz.',
     );
     expect(lines).toContain(
       '    Die Ausnahme ‹acceptRightsDrift› der Routine ‹wochen-bericht› gilt bis 19.11.2026: Ihre Läufe schreiben trotz zu weiter Rechte.',
