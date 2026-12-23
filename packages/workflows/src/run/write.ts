@@ -1,6 +1,7 @@
 /**
  * The write of a run of a routine (ADR 0032, ADR 0033): the rendered
- * section into the page of the wiki that the entry of the policy names.
+ * section into the page of the wiki that the entry of the policy names, or
+ * the appointment into its calendar (ADR 0084).
  *
  * Where it stands in a run: right after `executeRun`, which gives the
  * section, and only when that ended `rendered`. A trial run calls
@@ -14,7 +15,7 @@
  *
  * The engine names the page only as the policy does: a page by its GUID,
  * or a category by its ID with the name of the page from the routine,
- * which the core compares in NFC.
+ * which the core compares in NFC. A calendar it names by its ID alone.
  *
  * Tried again here, once: a write that ended in a conflict before it was
  * sent, because the page changed between the plan and the read right
@@ -46,25 +47,39 @@ import type {
   Logger,
 } from '@ecclium/mcp-churchtools-plugin-api';
 
+import type { RunAppointment } from './appointment.js';
 import type { RunResult } from './execute.js';
 
-/** What the engine gives the write of a run. */
-export interface RunWriteCall {
+/** What the engine gives the write of a run, whatever it writes. */
+interface RunWriteCallBase {
   /** The write tool of the output of the routine. */
   readonly tool: string;
   /** The period of the run, which the line of the marking names. */
   readonly period: string;
+}
+
+/** A section for a page of the wiki. */
+export interface RunSectionCall extends RunWriteCallBase {
   /** The section, without the line of the marking. */
   readonly section: string;
   /** The page, as the entry of the policy names it. */
   readonly page: RunPageRef;
 }
 
+/** A new appointment (ADR 0084). */
+export interface RunAppointmentCall extends RunWriteCallBase {
+  /** The appointment, in the calendar the entry of the policy names. */
+  readonly appointment: RunAppointment & { readonly calendarId: number };
+}
+
+/** What the engine gives the write of a run. */
+export type RunWriteCall = RunSectionCall | RunAppointmentCall;
+
 /**
  * The write of a run, built by the composition root over the pipeline. It
  * carries tenant, actor, mode, run, the data of the run, the tools of the
  * account and the counter of the writes of the run; the engine gives only
- * tool, period, section and page.
+ * tool, period and either section and page or the appointment.
  */
 export type RunWrite = (
   call: RunWriteCall,
@@ -81,7 +96,7 @@ export interface RunWritePorts {
   readonly clock: Clock;
 }
 
-/** A section a run rendered. */
+/** A section or an appointment a run rendered. */
 export type RenderedRun = Extract<RunResult, { readonly kind: 'rendered' }>;
 
 /** The target of a write the core names: its kind and its key. */
@@ -93,7 +108,7 @@ export type RunWriteTarget = Extract<
 /** How the write of a run ended. */
 export type RunWriteResult =
   | {
-      /** The section stands on the page, read back as written. */
+      /** The section or the appointment stands, read back as written. */
       readonly kind: 'written';
       readonly target: RunWriteTarget;
       readonly version: number;
@@ -103,12 +118,12 @@ export type RunWriteResult =
       readonly attempts: 1 | 2;
     }
   | {
-      /** The page holds the section of this period as written already. */
+      /** The section or the appointment of this period stands already. */
       readonly kind: 'skipped';
       readonly target: RunWriteTarget;
     }
   | {
-      /** The section waits in the queue of approvals for the operator. */
+      /** The write waits in the queue of approvals for the operator. */
       readonly kind: 'queued';
       readonly target: RunWriteTarget;
       readonly queueId: string;
@@ -142,18 +157,46 @@ const pageOf = (
   }
 };
 
+// What the core writes: the appointment in the calendar of the entry, or
+// the section on its page.
+const callOf = (run: RenderedRun): RunWriteCall => {
+  const { output, target, period, appointment } = run;
+  if (output.target === 'draft' || target === undefined) {
+    throw new TypeError('Only a run with a target in ChurchTools writes here.');
+  }
+  if (output.target === 'wiki') {
+    return Object.freeze({
+      tool: output.tool,
+      period,
+      section: run.section,
+      page: Object.freeze(pageOf(target.target, output.scope.page)),
+    });
+  }
+  if (target.target.kind !== 'calendar' || appointment === undefined) {
+    throw new TypeError('The target of the run is not a calendar.');
+  }
+  return Object.freeze({
+    tool: output.tool,
+    period,
+    appointment: Object.freeze({
+      calendarId: target.target.id,
+      ...appointment,
+    }),
+  });
+};
+
 /**
- * Writes the section of a rendered run to the wiki.
+ * Writes the section or the appointment of a rendered run to ChurchTools.
  *
- * @param run - The section `executeRun` rendered, with an output in the
- *   wiki and the entry of the policy for its target.
+ * @param run - What `executeRun` rendered, with an output in ChurchTools
+ *   and the entry of the policy for its target.
  * @param ports - Write, logger and clock of the run.
  * @param signal - The signal of the run: it ends the search of the page
  *   and keeps a second write after a conflict from beginning. A write
  *   whose page the core has found runs to its end (ADR 0036).
  * @returns How the write ended. It never throws for a failure of
  *   ChurchTools, the policy or the checks of the core.
- * @throws {TypeError} When the run has no output in the wiki or no entry
+ * @throws {TypeError} When the run has no output in ChurchTools or no entry
  *   of the policy for it, which only a caller that skips the preparation
  *   can make, or comes from a routine prepared for a preview: a draft goes
  *   another way, and a preview writes nothing.
@@ -170,20 +213,11 @@ export async function writeRun(
   ports: RunWritePorts,
   signal: AbortSignal,
 ): Promise<RunWriteResult> {
-  const { output, target } = run;
-  if (output.target !== 'wiki' || target === undefined) {
-    throw new TypeError('Only a run with a target in the wiki writes here.');
-  }
   if (run.preview === true) {
     throw new TypeError('A preview writes nothing.');
   }
   const { log, clock } = ports;
-  const call: RunWriteCall = Object.freeze({
-    tool: output.tool,
-    period: run.period,
-    section: run.section,
-    page: Object.freeze(pageOf(target.target, output.scope.page)),
-  });
+  const call = callOf(run);
   const start = clock.now();
 
   let attempts: 1 | 2 = 1;

@@ -178,7 +178,7 @@ describe('loadRoutines with a valid folder', () => {
     ]);
     const [withModel, withChecks] = result.routines;
     expect(withModel?.prompt).toBe('Fasse den Dienstplan zusammen.\r\n');
-    expect(withModel?.template.parts[1]).toEqual({ kind: 'period' });
+    expect(withModel?.template?.parts[1]).toEqual({ kind: 'period' });
     expect(withChecks).not.toHaveProperty('prompt');
     expect(withChecks?.routine.output).toMatchObject({ target: 'draft' });
     const frozen = (value: unknown): boolean =>
@@ -187,6 +187,35 @@ describe('loadRoutines with a valid folder', () => {
       (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(result)).toBe(true);
     expect(fs.opened).not.toContain('/r/README.md');
+  });
+
+  it('loads an appointment from its one file', () => {
+    const fs = memoryTree({
+      '/r': { kind: 'dir' },
+      '/r/redaktionsschluss.yaml': {
+        kind: 'file',
+        text: [
+          'schema: routine.v1',
+          'id: redaktionsschluss',
+          'schedule: "0 6 1 * *"',
+          'output:',
+          '  target: calendar',
+          '  tool: ct_appointments_create',
+          '  scope: { calendar: Redaktion }',
+          '  appointment:',
+          '    title: "Redaktionsschluss {{month}}"',
+          '    day: "+14d"',
+          '    start: "18:00"',
+          '    end: "18:30"',
+          '  idempotencyKey: "redaktionsschluss:{month}"',
+          '',
+        ].join('\n'),
+      },
+    });
+    const result = loadRoutines('/r', fs);
+    if (!result.ok) throw new Error('not loaded');
+    expect(result.routines).toHaveLength(1);
+    expect(Object.keys(result.routines[0] ?? {})).toEqual(['routine']);
   });
 
   it('passes over a backup of a routine', () => {

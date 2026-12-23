@@ -2,7 +2,7 @@
 
 <!-- Erzeugt aus dem Schema im Paket der Workflows. Ändern Sie den Code und rufen Sie pnpm docs:generate auf, nicht diese Datei. -->
 
-Eine Routine beschreibt einen wiederkehrenden Ablauf: wann er läuft, was er in ChurchTools liest, wie ein Sprachmodell oder eine feste Prüfung daraus Blöcke mit festen Feldern füllt, in welche Vorlage die Blöcke kommen und wohin das Ergebnis geht ([ADR 0033](adr/0033-runner-modell-ohne-werkzeuge.md)). Das Modell bekommt nur Daten und die Form der Antwort, nie ein Tool. Ziel und Aktion stehen fest, bevor es etwas sieht, und die Richtlinie entscheidet, ob ein Lauf dorthin schreiben darf ([Richtlinie](policy.md)).
+Eine Routine beschreibt einen wiederkehrenden Ablauf: wann er läuft, was er in ChurchTools liest, wie ein Sprachmodell oder eine feste Prüfung daraus Blöcke mit festen Feldern füllt, in welche Vorlage die Blöcke kommen und wohin das Ergebnis geht ([ADR 0033](adr/0033-runner-modell-ohne-werkzeuge.md)). Eine Routine kann auch ohne Modell und ohne Vorlage einen wiederkehrenden Termin anlegen, dessen Texte in ihr selbst stehen ([ADR 0084](adr/0084-termine-aus-routinen.md)). Das Modell bekommt nur Daten und die Form der Antwort, nie ein Tool. Ziel und Aktion stehen fest, bevor es etwas sieht, und die Richtlinie entscheidet, ob ein Lauf dorthin schreiben darf ([Richtlinie](policy.md)).
 
 Stand: Der Runner führt Routinen von Hand mit `ecclium run-once` aus und als Daemon mit `ecclium runner` zu ihrer Zeit ([Runner](betrieb/runner.md)). `ecclium policy init --routine` lädt die Routinen, um den Eintrag einer Routine in der Richtlinie vorzuschlagen ([Richtlinie](policy.md)). Der Server liest den Ordner der Routinen nicht.
 
@@ -69,7 +69,7 @@ notify:
 | `schema` | `routine.v1` | ja | Format der Datei, immer `routine.v1`. Ohne diese Angabe oder mit einer anderen nimmt Ecclium die Routine nicht an. |
 | `id` | Text nach festem Muster, höchstens 63 Zeichen | ja | Kennung der Routine, gleich dem Namen ihrer Datei ohne `.yaml`, etwa `dienstplan-report`. Unter dieser Kennung nennt die Richtlinie die Routine. |
 | `schedule` | Text nach festem Muster, höchstens 100 Zeichen | ja | Zeitplan mit fünf Feldern, siehe «Zeitplan». Die Zeitzone kommt aus `ECCLIUM_TIME_ZONE`. |
-| `inputs` | Liste mit 1 bis 10 Einträgen | nein | Was ein Lauf liest, bevor das Modell etwas sieht. Pflicht mit `generate`, mit `checks` nicht erlaubt, siehe «Eingaben». |
+| `inputs` | Liste mit 1 bis 10 Einträgen | nein | Was ein Lauf liest, bevor das Modell etwas sieht. Pflicht mit `generate`, mit `checks` und beim Ziel `calendar` nicht erlaubt, siehe «Eingaben». |
 | `inputs[].name` | Text nach festem Muster, höchstens 32 Zeichen | ja | Name der Eingabe, unter dem das Modell ihre Daten sieht und eine spätere Eingabe sie mit `forEach` nennt. |
 | `inputs[].tool` | Text nach festem Muster, höchstens 63 Zeichen | ja | Das Lese-Tool, etwa `ct_events_list`. Nur Lese-Tools, auf die sich Routinen verlassen können, siehe «Eingaben». |
 | `inputs[].forEach` | Text nach festem Muster, höchstens 32 Zeichen | nein | Name einer früheren Eingabe: Das Tool läuft dann einmal je Eintrag dieser Eingabe. |
@@ -77,7 +77,7 @@ notify:
 | `inputs[].params.<Parameter>` | Text, ganze Zahl, Wahrheitswert, Liste ganzer Zahlen oder Verweis auf ein Feld | nein | Ein Text, eine Zahl, ein Wahrheitswert oder eine Liste von 1 bis 10 Kennungen. Ein Text wie `+14d` oder `-30d` zählt Tage ab der geplanten Auslösung. Eine Liste wie `calendarIds: [3, 7]` nennt ganze Zahlen ab 1, jede einmal. Mit `forEach` setzt `{ field: id }` das Feld `id` des jeweiligen Eintrags ein. |
 | `inputs[].params.<Parameter>.field` | Text nach festem Muster, höchstens 32 Zeichen | nein | Das Feld eines Eintrags der Eingabe aus `forEach`. |
 | `inputs[].maxItems` | ganze Zahl von 1 bis 200 | ja | Wie viele Einträge die Eingabe höchstens liefert, über alle ihre Aufrufe zusammen. |
-| `generate` | Objekt | nein | Der Schritt mit einem Sprachmodell. Eine Routine hat ihn oder `checks`, nicht beides. |
+| `generate` | Objekt | nein | Der Schritt mit einem Sprachmodell. Eine Routine hat ihn oder `checks`, nicht beides, beim Ziel `calendar` keines davon. |
 | `generate.prompt` | Text nach festem Muster, höchstens 130 Zeichen | ja | Pfad der Prompt-Datei in Markdown, im Ordner der Routinen oder einem Ordner darunter, etwa `prompts/dienstplan-report.md`. |
 | `generate.model` | Text nach festem Muster, höchstens 63 Zeichen | ja | Das Modell als Name aus der Konfiguration der Anbieter, etwa `default`, nie der Name eines Anbieters. |
 | `generate.redaction` | `strict` oder `standard` | nein | Wunsch für die Maskierung der Daten zum Modell, `strict` oder `standard`. Die Richtlinie entscheidet, und der Wunsch macht höchstens strenger. Voreingestellt ist `strict`. |
@@ -96,19 +96,26 @@ notify:
 | `checks[].check` | `stalePages` oder `brokenLinks` | ja | Name der Prüfung. |
 | `checks[].olderThanDays` | ganze Zahl von 30 bis 3'650 | nein | Nur bei `stalePages`: nach wie vielen Tagen ohne Änderung eine Seite zählt. |
 | `checks[].maxItems` | ganze Zahl von 1 bis 100 | ja | Wie viele Einträge der Block der Prüfung höchstens hat. |
-| `template` | Text nach festem Muster, höchstens 130 Zeichen | ja | Pfad der Vorlage in Markdown, im Ordner der Routinen oder einem Ordner darunter, siehe «Vorlage». |
+| `template` | Text nach festem Muster, höchstens 130 Zeichen | nein | Pfad der Vorlage in Markdown, im Ordner der Routinen oder einem Ordner darunter, siehe «Vorlage». Pflicht, ausser beim Ziel `calendar`, das keine hat. |
 | `output` | Objekt einer Art | ja | Wohin das Ergebnis eines Laufs geht, siehe «Ziele». |
-| `output.target` | `wiki` oder `draft` | ja | Art des Ziels, siehe «Ziele». |
-| `output.tool` | `ct_wiki_page_append_section` | nein | Nur bei `wiki`: das Schreib-Tool. Heute nur `ct_wiki_page_append_section`, das einen eigenen Abschnitt je Periode anhängt. |
-| `output.scope` | Objekt | nein | Nur bei `wiki`: die Seite über ihre Namen. Die Richtlinie bindet sie an Kennungen. |
-| `output.scope.category` | Text von 1 bis 255 Zeichen ohne Steuerzeichen | ja | Name der Kategorie des Wikis. |
-| `output.scope.page` | Text von 1 bis 255 Zeichen ohne Steuerzeichen | ja | Titel der Seite. |
+| `output.target` | `wiki`, `draft` oder `calendar` | ja | Art des Ziels, siehe «Ziele». |
+| `output.tool` | `ct_wiki_page_append_section` oder `ct_appointments_create` | nein | Nur bei `wiki` und `calendar`: das Schreib-Tool. Bei `wiki` nur `ct_wiki_page_append_section`, das einen eigenen Abschnitt je Periode anhängt, bei `calendar` nur `ct_appointments_create`, das einen neuen Termin anlegt. |
+| `output.scope` | Objekt | nein | Nur bei `wiki` und `calendar`: die Seite oder der Kalender über den Namen. Die Richtlinie bindet sie an Kennungen. |
+| `output.scope.category` | Text von 1 bis 255 Zeichen ohne Steuerzeichen | nein | Nur bei `wiki`: Name der Kategorie des Wikis. |
+| `output.scope.page` | Text von 1 bis 255 Zeichen ohne Steuerzeichen | nein | Nur bei `wiki`: Titel der Seite. |
+| `output.scope.calendar` | Text von 1 bis 255 Zeichen ohne Steuerzeichen | nein | Nur bei `calendar`: Name des Kalenders. |
 | `output.idempotencyKey` | Text nach festem Muster, höchstens 80 Zeichen | ja | Kennung der Routine, ein Doppelpunkt und genau einer der Platzhalter `{isoWeek}`, `{date}` oder `{month}`, etwa `dienstplan-report:{isoWeek}`. Er legt die Periode fest, siehe «Ziele». |
 | `output.channel` | Text nach festem Muster, höchstens 63 Zeichen | nein | Nur bei `draft`: der Kanal. Im freien Kern `file`. |
+| `output.appointment` | Objekt | nein | Nur bei `calendar`: der Termin, den ein Lauf anlegt, siehe «Termine». |
+| `output.appointment.title` | Text von 1 bis 150 Zeichen ohne Steuerzeichen | ja | Titel des Termins in einer Zeile. `{{month}}` und `{{period}}` sind erlaubt, siehe «Termine». |
+| `output.appointment.day` | Text nach festem Muster, höchstens 5 Zeichen | ja | Tag des Termins, gezählt ab dem ersten Tag der Periode, von `+0d` bis `+366d`, siehe «Termine». |
+| `output.appointment.start` | Text nach festem Muster, höchstens 5 Zeichen | ja | Beginn wie `18:00`, in der Zeitzone aus `ECCLIUM_TIME_ZONE`. |
+| `output.appointment.end` | Text nach festem Muster, höchstens 5 Zeichen | ja | Ende am selben Tag, nach dem Beginn. |
+| `output.appointment.description` | Text von 1 bis 1'000 Zeichen ohne Steuerzeichen | nein | Beschreibung des Termins als reiner Text, auch mit mehreren Zeilen und mit denselben Platzhaltern wie der Titel. |
 | `notify` | Liste mit 1 bis 2 Einträgen | nein | Meldungen nach einem Lauf, ohne Inhalt. |
 | `notify[].channel` | Text nach festem Muster, höchstens 63 Zeichen | ja | Der Kanal der Meldung. Im freien Kern `file` oder `stdout`. |
 
-«Pflicht» heisst: in jeder Routine, die den Teil darüber hat. Ein Feld, das nur eine Art von Ziel oder Prüfung kennt, etwa `output.scope` für `wiki` oder `checks[].olderThanDays` für `stalePages`, steht mit «nein» und ist für diese Art Pflicht.
+«Pflicht» heisst: in jeder Routine, die den Teil darüber hat. Ein Feld, das nur eine Art von Ziel oder Prüfung kennt, etwa `output.scope.page` für `wiki` oder `checks[].olderThanDays` für `stalePages`, steht mit «nein» und ist für diese Art Pflicht.
 
 Namen von Eingaben, Blöcken und Feldern bestehen aus Kleinbuchstaben, Ziffern und `_` und beginnen mit einem Buchstaben. Der Name `period` gehört der Vorlage.
 
@@ -179,8 +186,42 @@ Alle Dienste sind besetzt.
 ## Ziele
 
 - `wiki` hängt mit `ct_wiki_page_append_section` einen eigenen Abschnitt je Periode an die Seite in `scope` an. Ein zweiter Lauf derselben Periode ändert diesen Abschnitt oder lässt ihn stehen, er verdoppelt ihn nie. Die Seite braucht einen Eintrag im Teil `unattended` der Richtlinie, sonst startet die Routine nicht. Ecclium sucht die Seite selbst, legt nie eine an und schreibt nicht, wenn es sie nicht gibt oder ihr Titel in der Kategorie zweimal vorkommt.
-- Ein Lauf mit Ziel `wiki` liest und schreibt mit dem Konto, das die Einträge seiner Routine als `credential` nennen: mit dem Token aus der Datei `ct_token_<credential>` im Ordner aus `ECCLIUM_RUNNER_TOKENS_DIR` ([Konfiguration](configuration.md)), bei jedem Lauf neu gelesen. Ist `ECCLIUM_RUNNER_TOKENS_DIR` nicht gesetzt, fehlt die Datei oder weist Ecclium sie ab, läuft die Routine nicht, auch nicht mit dem Token des Servers.
+- Ein Lauf mit Ziel `wiki` oder `calendar` liest und schreibt mit dem Konto, das die Einträge seiner Routine als `credential` nennen: mit dem Token aus der Datei `ct_token_<credential>` im Ordner aus `ECCLIUM_RUNNER_TOKENS_DIR` ([Konfiguration](configuration.md)), bei jedem Lauf neu gelesen. Ist `ECCLIUM_RUNNER_TOKENS_DIR` nicht gesetzt, fehlt die Datei oder weist Ecclium sie ab, läuft die Routine nicht, auch nicht mit dem Token des Servers.
 - Eine leere Datei `writes-off-routine-<Kennung>` im Ordner der Kill-Switches, beim Runner aus `ECCLIUM_KILL_SWITCH_DIR`, im Container `/config/stop`, hält das Schreiben der Läufe einer Routine und die Freigabe dessen, was sie in die Warteschlange legten, an, ohne Neustart. Was die Richtlinie nicht abdeckt, legt der Lauf in die Freigabe-Warteschlange ([Richtlinie](policy.md)).
+- `calendar` legt mit `ct_appointments_create` je Periode einen neuen Termin im Kalender in `scope` an, siehe «Termine». Für Eintrag in der Richtlinie, Konto und Kill-Switch gilt dasselbe wie bei `wiki`.
 - `draft` gibt einen Entwurf oder Bericht an einen Kanal. Der Kanal `file` schreibt eine Datei je Routine und Periode, die ein zweiter Lauf derselben Periode ersetzt, und schreibt nichts in ChurchTools.
 - Die Periode kommt aus der geplanten Auslösung in der Zeitzone aus `ECCLIUM_TIME_ZONE`, nie aus der Zeit des Laufs: `{isoWeek}` wie `2026-W46`, `{date}` wie `2026-11-09`, `{month}` wie `2026-11`.
 - Eine Meldung nach dem Lauf nennt Routine, Periode und Ausgang, nie Inhalt.
+
+## Termine
+
+Eine Routine mit dem Ziel `calendar` legt einen wiederkehrenden Termin an, etwa jeden Monat den Redaktionsschluss des Gemeindebriefs. Titel, Beschreibung, Tag und Zeiten stehen in der Routine. Ein solcher Lauf liest keine Eingaben und fragt kein Modell, und `inputs`, `generate`, `checks` und `template` sind nicht erlaubt: Im Kalender steht nur, was Sie selbst geschrieben haben ([ADR 0084](adr/0084-termine-aus-routinen.md)).
+
+```yaml
+# Jeden Monat der Redaktionsschluss am 15., angelegt am Ersten.
+schema: routine.v1
+id: redaktionsschluss-gemeindebrief
+schedule: '0 6 1 * *'
+output:
+  target: calendar
+  tool: ct_appointments_create
+  scope: { calendar: Redaktion }
+  appointment:
+    title: 'Redaktionsschluss Gemeindebrief {{month}}'
+    day: '+14d'
+    start: '18:00'
+    end: '18:30'
+    description: Bitte bis dann alle Texte abgeben.
+  idempotencyKey: 'redaktionsschluss-gemeindebrief:{month}'
+notify:
+  - channel: stdout
+```
+
+- **Tag:** `day` zählt ab dem ersten Tag der Periode aus `idempotencyKey`, nicht ab der Auslösung: bei `{month}` ab dem Ersten des Monats, bei `{isoWeek}` ab dem Montag, bei `{date}` ab dem Tag selbst. Im Beispiel ist `+14d` der 15. des Monats. So ergibt jeder Lauf einer Periode denselben Termin.
+- **Zeit:** `start` und `end` gelten am selben Tag in der Zeitzone aus `ECCLIUM_TIME_ZONE`, im Sommer wie im Winter. Lässt der Wechsel zur Sommerzeit den Beginn aus, rückt der Termin um diese Stunde nach hinten. Gibt es eine Zeit beim Wechsel zur Winterzeit zweimal, gilt die erste.
+- **Platzhalter:** `{{month}}` steht für Monat und Jahr des Termins, etwa «November 2026», `{{period}}` für die Periode, etwa `2026-11`. Jedes andere `{{` weist der Lader ab.
+- **Texte:** Titel und Beschreibung gehen durch die ContentPolicy. Eine Webadresse nimmt sie nicht an, eine E-Mail-Adresse oder Telefonnummer nur, wenn sie in `interactive.contacts` der Richtlinie steht. Sonst endet der Lauf mit `run_content_refused`.
+- **Wiederholung:** Steht im Kalender schon ein Termin mit gleichem Titel, Beginn und Ende, legt der Lauf keinen an. Hat jemand den Termin umbenannt, verschoben oder gelöscht und starten Sie die Routine für dieselbe Periode noch einmal von Hand, legt sie ihn neu an.
+- **Vergangenes:** Einen Termin, der schon vorbei ist, legt kein Lauf an, er endet mit `run_appointment_past`. Das kann beim ersten Start einer neuen Routine vorkommen, weil der Runner die letzte Auslösung nachholt.
+- **Grenzen:** Ein Lauf legt einzelne Termine mit Beginn und Ende an, keine Serien und keine ganztägigen. Er ändert und löscht keinen Termin. `ecclium undo --run <Lauf>` nimmt einen Termin zurück, solange ihn niemand geändert hat.
+- **Leserkreis:** Einen Termin in einem öffentlichen Kalender sehen sofort auch Menschen ohne Anmeldung. `ecclium policy init --routine` weist darauf hin.

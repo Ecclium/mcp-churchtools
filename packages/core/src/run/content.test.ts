@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { checkPolicy, defaultPolicy } from '../policy/check.js';
 import { sealRedacted } from '../redaction/redacted.js';
 import {
+  checkRunLines,
   checkRunSection,
   checkRunText,
   contactKeysIn,
@@ -42,6 +43,23 @@ describe('a text field of a run', () => {
   it('may hold a contact value it was given', () => {
     const keys = new Set(['0000001234']);
     expect(checkRunText('Telefon 000 000 12 34', keys).ok).toBe(true);
+  });
+});
+
+describe('the description of an appointment of a run', () => {
+  it('passes with its lines and refuses what a text field refuses', () => {
+    expect(checkRunLines('Texte bis dann\nabgeben', new Set())).toEqual({
+      ok: true,
+      text: 'Texte bis dann\nabgeben',
+    });
+    expect(checkRunLines('Mehr unter gemeinde.example', new Set())).toEqual({
+      ok: false,
+      violations: ['webAddress'],
+    });
+    expect(checkRunLines('Telefon 000 000 12 34', new Set()).ok).toBe(false);
+    expect(
+      checkRunLines('Telefon 000 000 12 34', new Set(['0000001234'])).ok,
+    ).toBe(true);
   });
 });
 

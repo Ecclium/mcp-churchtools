@@ -59,6 +59,7 @@ import { egressProxyText, warningText } from '../messages/index.js';
 import { run } from '../main.js';
 import { maxWaitMs, minWaitMs, runDaemon, waitBefore } from './daemon.js';
 import type { RunnerHost } from './host.js';
+import { undoWrite } from '../undo/undo.js';
 import { openRunnerProcess, type RunnerProcess } from './process.js';
 import { runOnce, type RunOnceOptions } from './run-once.js';
 import type { RunnerMode } from './start.js';
@@ -115,6 +116,8 @@ const draftRoutine = 'termin-entwurf';
 const writeTool = 'ct_wiki_page_append_section';
 const pageTitle = 'Dienstplan-Auswertung';
 const guid = '00000000-0000-4000-8000-0000000000c1';
+const calendarRoutine = 'redaktionsschluss';
+const calendarTool = 'ct_appointments_create';
 
 // The template of every routine of the tests, with the one block.
 const template = [
@@ -131,7 +134,7 @@ const template = [
 
 /** What a routine of a test differs in. */
 interface RoutineOptions {
-  readonly target?: 'wiki' | 'draft';
+  readonly target?: 'wiki' | 'draft' | 'calendar';
   readonly schedule?: string;
   /** The inputs, by default the two read tools of the routine plugin. */
   readonly inputs?: readonly Record<string, unknown>[];
@@ -172,6 +175,27 @@ const pluginInputs = [
     maxItems: 60,
   },
 ];
+
+// A monthly appointment with its texts in the routine alone (ADR 0084).
+const calendarValueOf = (id: string, options: RoutineOptions) => ({
+  schema: 'routine.v1',
+  id,
+  schedule: options.schedule ?? '0 6 1 * *',
+  output: {
+    target: 'calendar',
+    tool: calendarTool,
+    scope: { calendar: 'Redaktion' },
+    appointment: {
+      title: 'Redaktionsschluss Gemeindebrief {{month}}',
+      day: '+14d',
+      start: '18:00',
+      end: '18:30',
+      description: 'Texte bitte bis dann abgeben.',
+    },
+    idempotencyKey: `${id}:{month}`,
+  },
+  notify: (options.notify ?? ['stdout']).map((channel) => ({ channel })),
+});
 
 const routineValueOf = (id: string, options: RoutineOptions = {}) => ({
   schema: 'routine.v1',
@@ -255,6 +279,22 @@ const wikiRights = {
   churchwiki: { view: true, 'view category': [7], 'edit category': [7] },
 };
 
+// The entry and the rights of the calendar routine, and nothing more.
+const calendarEntry = (
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> => ({
+  routine: calendarRoutine,
+  credential: 'berichte',
+  target: { kind: 'calendar', id: 8, name: 'Redaktion' },
+  tools: [calendarTool],
+  maxPerRun: 1,
+  maxPerDay: 2,
+  ...extra,
+});
+const calendarRights = {
+  churchcal: { 'view category': [8], 'edit category': [8] },
+};
+
 /** One open service, as the model answers by default. */
 const openService = {
   unbesetzt: [
@@ -271,6 +311,119 @@ interface FakePage {
   /** When it last changed, as the list of pages gives it. */
   modifiedDate?: string;
 }
+
+/** An appointment of the calendar of the double. */
+interface FakeAppointment {
+  readonly id: number;
+  title: string;
+  readonly description: string | null;
+  readonly startDate: string;
+  readonly endDate: string;
+  version: number;
+}
+
+const appointmentPath = /^\/api\/calendars\/8\/appointments\/(\d+)$/u;
+
+// Answers the reads and writes of the one calendar from the state.
+const serveCalendar = (
+  double: MockedHttpTransport,
+  appointments: Map<number, FakeAppointment>,
+): void => {
+  const pathOf = (path: string): string => path.split('?')[0] ?? '';
+  const answer = (data: unknown, statusCode = 200) => ({
+    statusCode,
+    data: JSON.stringify({ data }),
+    responseOptions: json,
+  });
+  const full = (item: FakeAppointment) => ({
+    ...item,
+    calendar: { id: 8 },
+    subtitle: null,
+    allDay: false,
+    isInternal: false,
+    repeatId: 0,
+    additionals: [],
+    exceptions: [],
+    address: null,
+    link: null,
+    image: null,
+    signup: null,
+    onBehalfOfPid: null,
+    meta: { createdPerson: { id: 41 } },
+  });
+  const found = (path: string): FakeAppointment | undefined =>
+    appointments.get(Number(appointmentPath.exec(pathOf(path))?.[1]));
+  double
+    .intercept({ path: '/api/calendars', method: 'GET' })
+    .reply(() =>
+      answer([{ id: 8, name: 'Redaktion', isPublic: false, isPrivate: false }]),
+    )
+    .persist();
+  double
+    .intercept({
+      path: (path: string) => pathOf(path) === '/api/calendars/appointments',
+      method: 'GET',
+    })
+    .reply(() =>
+      answer(
+        [...appointments.values()].map((item) => ({
+          appointment: {
+            base: full(item),
+            calculated: { startDate: item.startDate, endDate: item.endDate },
+          },
+        })),
+      ),
+    )
+    .persist();
+  double
+    .intercept({ path: '/api/calendars/8/appointments', method: 'POST' })
+    .reply((opts) => {
+      const body = JSON.parse(
+        typeof opts.body === 'string'
+          ? opts.body
+          : Buffer.from(opts.body as Uint8Array).toString('utf8'),
+      ) as Omit<FakeAppointment, 'id' | 'version'>;
+      const item: FakeAppointment = {
+        id: 21 + appointments.size,
+        title: body.title,
+        description: body.description,
+        startDate: body.startDate,
+        endDate: body.endDate,
+        version: 0,
+      };
+      appointments.set(item.id, item);
+      return answer(full(item), 201);
+    })
+    .persist();
+  double
+    .intercept({
+      path: (path: string) => appointmentPath.test(pathOf(path)),
+      method: 'GET',
+    })
+    .reply((opts) => {
+      const item = found(opts.path);
+      return item === undefined
+        ? answer(null, 404)
+        : answer({
+            appointment: full(item),
+            additionalInfos: [],
+            calculatedDates: {},
+          });
+    })
+    .persist();
+  double
+    .intercept({
+      path: (path: string) => appointmentPath.test(pathOf(path)),
+      method: 'DELETE',
+    })
+    .reply((opts) => {
+      const item = found(opts.path);
+      if (item === undefined) return answer(null, 404);
+      appointments.delete(item.id);
+      return { statusCode: 204, data: '', responseOptions: json };
+    })
+    .persist();
+};
 
 const pagePath = /^\/api\/wiki\/categories\/(\d+)\/pages\/([0-9a-f-]{36})$/u;
 
@@ -596,7 +749,11 @@ const setup = (options: SetupOptions = {}) => {
   const writeRoutine = (id: string, routine: RoutineOptions): void => {
     privateFile(
       join(routinesDir, `${id}.yaml`),
-      JSON.stringify(routineValueOf(id, routine)),
+      JSON.stringify(
+        routine.target === 'calendar'
+          ? calendarValueOf(id, routine)
+          : routineValueOf(id, routine),
+      ),
     );
     privateFile(
       join(routinesDir, 'prompts', `${id}.md`),
@@ -659,6 +816,7 @@ const setup = (options: SetupOptions = {}) => {
       { categoryId: 7, title: pageTitle, version: 3, text: `# ${pageTitle}` },
     ],
   ]);
+  const appointments = new Map<number, FakeAppointment>();
   const state = {
     unavailable: false,
     answer: openService as unknown,
@@ -703,6 +861,7 @@ const setup = (options: SetupOptions = {}) => {
     serve(double, pages, state.unavailable, state.rights, () => {
       state.onPatch();
     });
+    if (!state.unavailable) serveCalendar(double, appointments);
     return Object.freeze({
       ...double.transport,
       close: async () => {
@@ -924,6 +1083,39 @@ const setup = (options: SetupOptions = {}) => {
     return { code, stdout: text(1), stderr: text(2) };
   };
 
+  // `ecclium undo --run` as the operator calls it.
+  const undoRun = async (runId: string) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await undoWrite({
+      environment: Object.fromEntries(
+        Object.entries(environment).filter(
+          (pair): pair is [string, string] => pair[1] !== undefined,
+        ),
+      ),
+      execArgv: [],
+      runId,
+      overwrite: false,
+      output: {
+        stdout: (line) => out.push(line) > 0,
+        stderr: (line) => err.push(line) > 0,
+      },
+      writeSync: (_fd, buffer, offset, length) => {
+        logs.push(
+          Buffer.from(buffer)
+            .subarray(offset, offset + length)
+            .toString('utf8'),
+        );
+        return length;
+      },
+      createTransport,
+      clock,
+    });
+    stdout.push(...out);
+    stderr.push(...err);
+    return { code, stdout: out, stderr: err };
+  };
+
   // The lines of the audit files of the test.
   const auditLines = (): Record<string, unknown>[] => {
     const dir = join(stateDir, 'audit');
@@ -990,6 +1182,8 @@ const setup = (options: SetupOptions = {}) => {
     accountToken,
     state,
     pages,
+    appointments,
+    undoRun,
     plugin,
     churchtoolsCalls,
     modelCalls,
@@ -1239,7 +1433,7 @@ describe('ecclium run-once --due with a routine into the wiki', () => {
     const { code, stdout, stderr } = await t.call(due);
     expect(code).toBe(exitCodes.invalidConfig);
     expect(stdout).toEqual([]);
-    expect(stderr).toEqual([runnerStartTexts.read_only_wiki(wikiRoutine)]);
+    expect(stderr).toEqual([runnerStartTexts.read_only_writes(wikiRoutine)]);
     expect(t.plugin.calls()).toEqual([]);
     expect(t.modelCalls).toEqual([]);
     expect(t.churchtoolsCalls).toEqual([]);
@@ -1252,7 +1446,9 @@ describe('ecclium run-once --due with a routine into the wiki', () => {
     const { code, stdout, stderr } = await t.call(due);
     expect(code).toBe(exitCodes.invalidConfig);
     expect(stdout).toEqual([]);
-    expect(stderr).toEqual([runnerStartTexts.snapshots_off_wiki(wikiRoutine)]);
+    expect(stderr).toEqual([
+      runnerStartTexts.snapshots_off_writes(wikiRoutine),
+    ]);
     expect(t.plugin.calls()).toEqual([]);
     expect(t.modelCalls).toEqual([]);
     expect(t.churchtoolsCalls).toEqual([]);
@@ -1597,6 +1793,157 @@ describe('ecclium run-once <Routine> --preview', () => {
     expect(pass.code).toBe(exitCodes.ok);
     expect(readdirSync(t.draftsDir)).toEqual([draftName]);
     t.assertNothingLeaked();
+  });
+});
+
+// A routine that adds an appointment, over the whole way: schedule,
+// policy, write guard, ChurchTools and the undo (ADR 0084).
+describe('a routine with an appointment', () => {
+  const setupCalendar = (options: SetupOptions = {}) => {
+    const t = setup({
+      routines: { [calendarRoutine]: { target: 'calendar' } },
+      entries: [calendarEntry()],
+      ...options,
+    });
+    t.state.rights = calendarRights;
+    return t;
+  };
+  const written = {
+    id: 21,
+    title: 'Redaktionsschluss Gemeindebrief November 2026',
+    description: 'Texte bitte bis dann abgeben.',
+    startDate: '2026-11-15T17:00:00Z',
+    endDate: '2026-11-15T17:30:00Z',
+    version: 0,
+  };
+  const notGet = (t: ReturnType<typeof setup>) =>
+    t.churchtoolsCalls.filter(({ method }) => method !== 'GET');
+
+  it('adds it once with the token of its account and without a model, and a second run of the period adds none', async () => {
+    const t = setupCalendar();
+    const first = await t.call(due);
+    expect(first.code).toBe(exitCodes.ok);
+    expect([...t.appointments.values()]).toEqual([written]);
+    expect(notGet(t)).toHaveLength(1);
+    expect(notGet(t)[0]?.headers['authorization']).toBe(
+      `Login ${t.accountToken.value}`,
+    );
+    expect(jsonLines(first.stdout)).toEqual([
+      expect.objectContaining({ result: 'written', period: '2026-11' }),
+    ]);
+    expect(t.modelCalls).toEqual([]);
+    expect(t.plugin.calls()).toEqual([]);
+
+    // The trigger is closed, and a run by hand finds the appointment.
+    expect((await t.call(due)).code).toBe(exitCodes.ok);
+    const again = await t.call(byHand(calendarRoutine));
+    expect(again.code).toBe(exitCodes.ok);
+    expect(again.stderr.join('\n')).toContain(
+      'der Abschnitt oder Termin steht schon so in ChurchTools',
+    );
+    expect([...t.appointments.values()]).toEqual([written]);
+    expect(notGet(t)).toHaveLength(1);
+    t.assertNothingLeaked();
+  });
+
+  it('does not start without an entry for its calendar, with 78', async () => {
+    const t = setupCalendar({
+      entries: [
+        calendarEntry({ target: { kind: 'calendar', id: 9, name: 'Jugend' } }),
+      ],
+    });
+    const { code, stderr } = await t.call(due);
+    expect(code).toBe(exitCodes.invalidConfig);
+    expect(stderr.join('\n')).toContain('run_target_unlisted');
+    expect(t.churchtoolsCalls).toEqual([]);
+    t.assertNothingLeaked();
+  });
+
+  it.each([
+    ['whose entry has ended', { until: '2026-11-10' }, calendarRights],
+    [
+      'whose account may write in a second calendar',
+      {},
+      { churchcal: { 'view category': [8], 'edit category': [8, 9] } },
+    ],
+  ])('waits for the operator %s', async (_case, extra, rights) => {
+    const t = setupCalendar({ entries: [calendarEntry(extra)] });
+    t.state.rights = rights;
+    const { code, stdout } = await t.call(due);
+    expect(code).toBe(exitCodes.ok);
+    expect(jsonLines(stdout)).toEqual([
+      expect.objectContaining({ result: 'queued' }),
+    ]);
+    expect(readdirSync(join(t.stateDir, 'queue'))).toHaveLength(1);
+    expect(notGet(t)).toEqual([]);
+    t.assertNothingLeaked();
+  });
+
+  it('writes on the last day of its entry', async () => {
+    const t = setupCalendar({
+      entries: [calendarEntry({ until: '2026-11-11' })],
+    });
+    expect((await t.call(due)).code).toBe(exitCodes.ok);
+    expect(t.appointments.size).toBe(1);
+  });
+
+  it('goes with ecclium undo --run, and stays once someone changed it', async () => {
+    const t = setupCalendar();
+    await t.call(due);
+    const runId = String(t.runLines()[0]?.['runId']);
+    const item = t.appointments.get(21);
+    if (item === undefined) throw new Error('nothing was written');
+    item.title = 'Redaktionsschluss verschoben';
+    item.version = 1;
+    const refused = await t.undoRun(runId);
+    expect(refused.code).not.toBe(exitCodes.ok);
+    expect(t.appointments.size).toBe(1);
+    item.title = written.title;
+    item.version = 0;
+    const undone = await t.undoRun(runId);
+    expect(undone.code).toBe(exitCodes.ok);
+    expect(t.appointments.size).toBe(0);
+    t.assertNothingLeaked();
+  });
+
+  it('shows a preview without an entry and while the configuration only reads', async () => {
+    const t = setupCalendar({
+      entries: [],
+      extra: { ECCLIUM_READ_ONLY: 'true' },
+    });
+    const { code, stdout } = await t.call(preview(calendarRoutine));
+    expect(code).toBe(exitCodes.ok);
+    expect(stdout).toEqual(
+      expect.arrayContaining([
+        'Termin im Kalender «Redaktion»',
+        `Titel: ${written.title}`,
+        'Zeit: Sonntag, 15.11.2026, 18:00 bis 18:30 (Europe/Zurich)',
+        written.description,
+      ]),
+    );
+    expect(t.churchtoolsCalls).toEqual([]);
+    t.assertNothingLeaked();
+  });
+
+  it('adds none that is over, and says so with its code', async () => {
+    const t = setupCalendar();
+    // 20.11.2026: the trigger of 1.11. is still the last one.
+    t.state.laterMs = 9 * 24 * 60 * 60 * 1000;
+    const { code, stderr } = await t.call(due);
+    expect(code).toBe(exitCodes.dataError);
+    expect(stderr.join('\n')).toContain('run_appointment_past');
+    expect(t.churchtoolsCalls).toEqual([]);
+  });
+
+  it.each([
+    ['ECCLIUM_READ_ONLY', 'true', runnerStartTexts.read_only_writes],
+    ['ECCLIUM_SNAPSHOTS', 'off', runnerStartTexts.snapshots_off_writes],
+  ])('does not start with %s=%s, with 78', async (name, value, text) => {
+    const t = setupCalendar({ extra: { [name]: value } });
+    const { code, stderr } = await t.call(due);
+    expect(code).toBe(exitCodes.invalidConfig);
+    expect(stderr).toEqual([text(calendarRoutine)]);
+    expect(t.churchtoolsCalls).toEqual([]);
   });
 });
 

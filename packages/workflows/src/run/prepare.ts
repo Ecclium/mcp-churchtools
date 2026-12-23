@@ -30,7 +30,11 @@ import {
 
 import type { LoadedRoutine } from '../routine/loader.js';
 import { checkTools } from '../routine/check.js';
-import { isParamField, type RoutineInput } from '../routine/schema.js';
+import {
+  isParamField,
+  type RoutineInput,
+  type RoutineOutput,
+} from '../routine/schema.js';
 
 /** Why a routine does not start, frozen. */
 export const runPrepareCodes = Object.freeze([
@@ -57,8 +61,8 @@ export interface RunPrepareContext {
   readonly models: ReadonlySet<string>;
   /**
    * Whether the run is a preview, which writes nothing: then a target in
-   * the wiki needs no entry of the policy yet, so that the operator sees
-   * the section before writing the entry (ADR 0033). Every other check
+   * ChurchTools needs no entry of the policy yet, so that the operator sees
+   * the result before writing the entry (ADR 0033). Every other check
    * holds.
    */
   readonly preview?: boolean;
@@ -87,7 +91,7 @@ export interface PreparedRun {
    * core, which give their data to no model.
    */
   readonly redaction: ModelRedaction;
-  /** The alias of the model, absent for a routine with checks. */
+  /** The alias of the model, absent for a routine without one. */
   readonly model?: string;
   /** The entries of the routine in the unattended part of the policy. */
   readonly entries: readonly UnattendedEntry[];
@@ -205,18 +209,22 @@ const paramProblem = (
 };
 
 // Whether an entry of the policy allows the target of the routine: the
-// tool of the output and the page or its category by name, in NFC, as the
-// loader keeps the names of a routine.
+// tool of the output and the page, its category or the calendar by name,
+// in NFC, as the loader keeps the names of a routine. An entry past its
+// `until` counts as well: the run starts, and the core puts its write in
+// the queue of approvals (ADR 0084).
 const allows = (
   entry: UnattendedEntry,
-  tool: string,
-  scope: { readonly category: string; readonly page: string },
+  output: Exclude<RoutineOutput, { readonly target: 'draft' }>,
 ): boolean => {
-  if (!entry.tools.includes(tool)) return false;
+  if (!entry.tools.includes(output.tool)) return false;
   const name = entry.target.name.normalize('NFC');
+  if (output.target === 'calendar') {
+    return entry.target.kind === 'calendar' && name === output.scope.calendar;
+  }
   return (
-    (entry.target.kind === 'wiki_page' && name === scope.page) ||
-    (entry.target.kind === 'wiki_category' && name === scope.category)
+    (entry.target.kind === 'wiki_page' && name === output.scope.page) ||
+    (entry.target.kind === 'wiki_category' && name === output.scope.category)
   );
 };
 
@@ -286,15 +294,15 @@ export function prepareRun(
   const { output } = routine;
   const preview = context.preview === true;
   const target =
-    output.target === 'wiki'
-      ? entries.find((entry) => allows(entry, output.tool, output.scope))
-      : undefined;
-  if (output.target === 'wiki' && target === undefined && !preview) {
+    output.target === 'draft'
+      ? undefined
+      : entries.find((entry) => allows(entry, output));
+  if (output.target !== 'draft' && target === undefined && !preview) {
     return refuse('run_target_unlisted', 'output.scope');
   }
 
-  // The loader holds that a routine has exactly one of a step with a
-  // model and checks of the core.
+  // The loader holds that a routine has a step with a model, checks of the
+  // core or an appointment, and only one of them.
   const { generate } = routine;
   if (generate !== undefined && !context.models.has(generate.model)) {
     return refuse('run_model_unknown', 'generate.model');

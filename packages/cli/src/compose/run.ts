@@ -43,6 +43,7 @@ import {
   runCredentialOf,
   type RunRead,
   type RunWrite,
+  type RunWriteCall,
 } from '@ecclium/mcp-churchtools-workflows';
 
 /** What a run is bound with. */
@@ -93,6 +94,28 @@ const plainPage = (page: RunPageRef): RunPageRef =>
   'guid' in page
     ? { categoryId: page.categoryId, guid: page.guid }
     : { categoryId: page.categoryId, title: page.title };
+
+// What the run writes, as plain records like the page.
+const plainOutput = (call: RunWriteCall, data: readonly unknown[]) => {
+  if (!('appointment' in call)) {
+    return {
+      section: call.section,
+      page: plainPage(call.page),
+      data: [...data],
+    };
+  }
+  const { calendarId, title, startDate, endDate, description } =
+    call.appointment;
+  return {
+    appointment: {
+      calendarId,
+      title,
+      startDate,
+      endDate,
+      ...(description === undefined ? {} : { description }),
+    },
+  };
+};
 
 /**
  * Binds one run of a routine.
@@ -169,9 +192,7 @@ export function composeRun(options: RunComposeOptions): ComposedRun {
       readOnly,
       tool: call.tool,
       period: call.period,
-      section: call.section,
-      page: plainPage(call.page),
-      data: [...data],
+      ...plainOutput(call, data),
       accountTools,
       runWrites,
     });

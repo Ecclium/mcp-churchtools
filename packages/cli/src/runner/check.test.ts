@@ -55,6 +55,8 @@ interface RoutineOptions {
   readonly tool?: string;
   /** The checks of the core in place of inputs and a model. */
   readonly checks?: boolean;
+  /** An appointment in place of everything else (ADR 0084). */
+  readonly appointment?: boolean;
 }
 
 const checksTemplate = [
@@ -68,6 +70,25 @@ const checksTemplate = [
   '{{/brokenLinks}}',
   '',
 ].join('\n');
+
+// A routine that adds an appointment, with its texts in its own file.
+const appointmentValueOf = (id: string) => ({
+  schema: 'routine.v1',
+  id,
+  schedule: '0 6 1 * *',
+  output: {
+    target: 'calendar',
+    tool: 'ct_appointments_create',
+    scope: { calendar: 'Redaktion' },
+    appointment: {
+      title: 'Redaktionsschluss {{month}}',
+      day: '+14d',
+      start: '18:00',
+      end: '18:30',
+    },
+    idempotencyKey: `${id}:{month}`,
+  },
+});
 
 // A routine that reads the events with the read tool of the core.
 const routineValueOf = (id: string, options: RoutineOptions = {}) => ({
@@ -238,7 +259,11 @@ const setup = (options: SetupOptions = {}) => {
   )) {
     privateFile(
       join(routinesDir, `${id}.yaml`),
-      JSON.stringify(routineValueOf(id, routine)),
+      JSON.stringify(
+        routine.appointment === true
+          ? appointmentValueOf(id)
+          : routineValueOf(id, routine),
+      ),
     );
     privateFile(join(routinesDir, 'prompts', `${id}.md`), 'Fasse zusammen.\n');
     privateFile(
@@ -396,6 +421,32 @@ describe('ecclium config check --runner', () => {
     expect(stdout.at(-1)).toBe(validText);
   });
 
+  it('starts a routine with an appointment without a model and its keys, and names its calendar as target', () => {
+    const { check } = setup({
+      routines: { 'termin-test': { appointment: true } },
+      entries: [
+        {
+          routine: 'termin-test',
+          credential: 'berichte',
+          target: { kind: 'calendar', id: 8, name: 'Redaktion' },
+          tools: ['ct_appointments_create'],
+          maxPerRun: 1,
+          maxPerDay: 2,
+        },
+      ],
+      extra: {
+        ECCLIUM_PSEUDONYM_KEY_FILE: undefined,
+        ECCLIUM_PROVIDERS_FILE: undefined,
+      },
+    });
+    const { code, stdout } = check();
+    expect(code).toBe(exitCodes.ok);
+    expect(stdout).toContain(
+      '  - ‹termin-test›: Zeitplan ‹0 6 1 * *›, Termin im Kalender, Konto ‹berichte›, ohne Modell, mit den Texten aus der Routine',
+    );
+    expect(stdout.at(-1)).toBe(validText);
+  });
+
   it('names a routine at the level strict without the key of the pseudonyms', () => {
     const { check } = setup({
       extra: { ECCLIUM_PSEUDONYM_KEY_FILE: undefined },
@@ -458,7 +509,7 @@ describe('ecclium config check --runner', () => {
     const { check } = setup({ extra: { ECCLIUM_READ_ONLY: 'true' } });
     const { code, stdout } = check();
     expect(code).toBe(exitCodes.invalidConfig);
-    expect(stdout).toContain(runnerStartTexts.read_only_wiki(wikiRoutine));
+    expect(stdout).toContain(runnerStartTexts.read_only_writes(wikiRoutine));
     expect(stdout.at(-1)).toBe(invalidText);
   });
 
@@ -466,7 +517,9 @@ describe('ecclium config check --runner', () => {
     const { check } = setup({ extra: { ECCLIUM_SNAPSHOTS: 'off' } });
     const { code, stdout } = check();
     expect(code).toBe(exitCodes.invalidConfig);
-    expect(stdout).toContain(runnerStartTexts.snapshots_off_wiki(wikiRoutine));
+    expect(stdout).toContain(
+      runnerStartTexts.snapshots_off_writes(wikiRoutine),
+    );
     expect(stdout.at(-1)).toBe(invalidText);
   });
 });

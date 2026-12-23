@@ -69,6 +69,15 @@ export const routineLimits = Object.freeze({
   path: 130,
   /** The longest schedule. */
   schedule: 100,
+  /**
+   * The longest title and description of an appointment before their
+   * placeholders are filled. The longest text of a placeholder is half as
+   * long again as its name, so both stay within what an appointment takes.
+   */
+  appointmentTitle: 150,
+  appointmentDescription: 1000,
+  /** The most days from the start of a period to its appointment. */
+  appointmentDays: 366,
 } as const);
 
 /** The levels of redaction a routine may wish for its call of the model. */
@@ -118,6 +127,15 @@ const keyPattern = /^[a-z0-9][a-z0-9-]{0,62}:\{(?:isoWeek|date|month)\}$/;
 // check of the schedule decides; the limit of the whole schedule bounds a
 // field, so that a long list of minutes is refused there with its reason.
 const schedulePattern = /^[0-9A-Za-z*,/-]+(?: [0-9A-Za-z*,/-]+){4}$/;
+// A text of an appointment (ADR 0084): a placeholder of the period or the
+// month, or any other sign, but no other `{{`. A title has one line.
+const appointmentTitlePattern =
+  /^(?:\{\{(?:period|month)\}\}|(?!\{\{)\P{Cc})+$/u;
+const appointmentLinesPattern =
+  /^(?:\{\{(?:period|month)\}\}|(?!\{\{)(?:\P{Cc}|\n))+$/u;
+// A day from the start of the period, 0 to 366, and a time on the clock.
+const appointmentDayPattern = /^\+(?:\d{1,2}|[12]\d{2}|3[0-5]\d|36[0-6])d$/;
+const clockPattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 // A text without control characters, such as a name in ChurchTools.
 const plainPattern = /^\P{Cc}*$/u;
 
@@ -241,12 +259,35 @@ const output = z.discriminatedUnion('target', [
     channel: id,
     idempotencyKey,
   }),
+  z.strictObject({
+    target: z.literal('calendar'),
+    tool: z.literal('ct_appointments_create'),
+    scope: z.strictObject({ calendar: wikiName }),
+    appointment: z.strictObject({
+      title: z
+        .string()
+        .min(1)
+        .max(routineLimits.appointmentTitle)
+        .regex(appointmentTitlePattern),
+      day: z.string().max(5).regex(appointmentDayPattern),
+      start: z.string().max(5).regex(clockPattern),
+      end: z.string().max(5).regex(clockPattern),
+      description: z
+        .string()
+        .min(1)
+        .max(routineLimits.appointmentDescription)
+        .regex(appointmentLinesPattern)
+        .optional(),
+    }),
+    idempotencyKey,
+  }),
 ]);
 
 /**
  * A routine as its file states it. Strict at every level. What spans
- * several fields, such as `generate` or `checks` but not both, the check
- * of the routine decides after this schema.
+ * several fields, such as `generate` or `checks` but not both or the
+ * template of every output but an appointment, the check of the routine
+ * decides after this schema.
  */
 export const routineFileSchema = z.strictObject({
   schema: z.literal('routine.v1'),
@@ -255,7 +296,7 @@ export const routineFileSchema = z.strictObject({
   inputs: z.array(input).min(1).max(routineLimits.inputs).optional(),
   generate: generate.optional(),
   checks: z.array(check).min(1).max(routineCheckNames.length).optional(),
-  template: file,
+  template: file.optional(),
   output,
   notify: z
     .array(z.strictObject({ channel: id }))
@@ -337,6 +378,22 @@ export interface RoutineGenerate {
 /** A check of the core, with its settings. */
 export type RoutineCheck = Readonly<z.output<typeof check>>;
 
+/**
+ * The appointment a routine states itself (ADR 0084): its texts with
+ * placeholders, its day counted from the start of the period and its times
+ * on the clock of the configured zone.
+ */
+export interface RoutineAppointment {
+  readonly title: string;
+  /** Such as `+14d`, from the first day of the period of the key. */
+  readonly day: string;
+  /** Such as `18:00`. */
+  readonly start: string;
+  /** On the same day, after the start. */
+  readonly end: string;
+  readonly description?: string;
+}
+
 /** Where the result of a run goes, with the period its key names. */
 export type RoutineOutput =
   | {
@@ -351,12 +408,21 @@ export type RoutineOutput =
       readonly channel: string;
       readonly idempotencyKey: string;
       readonly period: RoutinePeriod;
+    }
+  | {
+      readonly target: 'calendar';
+      readonly tool: 'ct_appointments_create';
+      readonly scope: { readonly calendar: string };
+      readonly appointment: RoutineAppointment;
+      readonly idempotencyKey: string;
+      readonly period: RoutinePeriod;
     };
 
 /**
  * A checked routine with every default in place, deeply frozen: what the
- * runner works with. Exactly one of `generate` and `checks` is there, and
- * `inputs` is empty without `generate`.
+ * runner works with. Exactly one of `generate` and `checks` is there with a
+ * `template`, and none of the three for an appointment, whose texts stand in
+ * its output. `inputs` is empty without `generate`.
  */
 export interface Routine {
   readonly schema: 'routine.v1';
@@ -365,7 +431,7 @@ export interface Routine {
   readonly inputs: readonly RoutineInput[];
   readonly generate?: RoutineGenerate;
   readonly checks?: readonly RoutineCheck[];
-  readonly template: string;
+  readonly template?: string;
   readonly output: RoutineOutput;
   readonly notify: readonly { readonly channel: string }[];
 }

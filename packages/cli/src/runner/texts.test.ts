@@ -104,8 +104,8 @@ const reportOf = (
 // runner gives them.
 const everyText = (): string[] => [
   runnerStartTexts.credential_mixed(routineId),
-  runnerStartTexts.read_only_wiki(routineId),
-  runnerStartTexts.snapshots_off_wiki(routineId),
+  runnerStartTexts.read_only_writes(routineId),
+  runnerStartTexts.snapshots_off_writes(routineId),
   runnerStartTexts.routine_unknown,
   runnerStartTexts.routine_invalid,
   routinesProblemText({
@@ -288,7 +288,7 @@ describe('the texts of the runner', () => {
       recorded: true,
     };
     expect(previewReportText(shown)).toBe(
-      `Routine ‹${routineId}›, Periode ‹2026-W46›: Vorschau auf stdout, ohne die Zeile der Kennzeichnung. Geschrieben ist nichts, gezählt ist kein Versuch, aber das Lesen und, wo die Routine eines hat, das Modell haben gekostet.`,
+      `Routine ‹${routineId}›, Periode ‹2026-W46›: Vorschau auf stdout, bei einem Abschnitt ohne die Zeile der Kennzeichnung. Geschrieben ist nichts, gezählt ist kein Versuch. Was die Routine liest und ein Modell, wo sie eines hat, haben gekostet.`,
     );
     expect(
       previewReportText({

@@ -33,6 +33,7 @@ export {
 } from './routine/loader.js';
 export {
   type Routine,
+  type RoutineAppointment,
   type RoutineBlock,
   type RoutineCheck,
   type RoutineCheckName,
@@ -71,6 +72,12 @@ export {
   hiddenName,
   unnamedPerson,
 } from './run/answer.js';
+export {
+  appointmentOf,
+  type AppointmentResult,
+  type CalendarOutput,
+  type RunAppointment,
+} from './run/appointment.js';
 export {
   type CheckContext,
   type ChecksResult,
@@ -116,6 +123,8 @@ export { renderSection } from './run/render.js';
 export { accountToolsOf } from './run/account.js';
 export {
   type RenderedRun,
+  type RunAppointmentCall,
+  type RunSectionCall,
   type RunWrite,
   type RunWriteCall,
   type RunWritePorts,

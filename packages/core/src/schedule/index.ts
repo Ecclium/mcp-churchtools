@@ -23,5 +23,7 @@ export {
   scheduleFieldNames,
   type ScheduleProblem,
 } from './form.js';
+export { localInstant } from './local.js';
 export { mostTriggersPerUtcDay, triggersPerDaySpanDays } from './per-day.js';
 export type { Period } from './period.js';
+export { spanTextOf } from './time-text.js';
