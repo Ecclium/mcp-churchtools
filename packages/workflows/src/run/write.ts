@@ -1,7 +1,8 @@
 /**
  * The write of a run of a routine (ADR 0032, ADR 0033): the rendered
  * section into the page of the wiki that the entry of the policy names, or
- * the appointment into its calendar (ADR 0084).
+ * the appointment into its calendar, or the request of a booking for its
+ * resource (ADR 0084).
  *
  * Where it stands in a run: right after `executeRun`, which gives the
  * section, and only when that ended `rendered`. A trial run calls
@@ -15,7 +16,8 @@
  *
  * The engine names the page only as the policy does: a page by its GUID,
  * or a category by its ID with the name of the page from the routine,
- * which the core compares in NFC. A calendar it names by its ID alone.
+ * which the core compares in NFC. A calendar or a resource it names
+ * by its ID alone.
  *
  * Tried again here, once: a write that ended in a conflict before it was
  * sent, because the page changed between the plan and the read right
@@ -72,14 +74,20 @@ export interface RunAppointmentCall extends RunWriteCallBase {
   readonly appointment: RunAppointment & { readonly calendarId: number };
 }
 
+/** A request of a booking (ADR 0084). */
+export interface RunBookingCall extends RunWriteCallBase {
+  /** The booking, of the resource the entry of the policy names. */
+  readonly booking: RunAppointment & { readonly resourceId: number };
+}
+
 /** What the engine gives the write of a run. */
-export type RunWriteCall = RunSectionCall | RunAppointmentCall;
+export type RunWriteCall = RunSectionCall | RunAppointmentCall | RunBookingCall;
 
 /**
  * The write of a run, built by the composition root over the pipeline. It
  * carries tenant, actor, mode, run, the data of the run, the tools of the
  * account and the counter of the writes of the run; the engine gives only
- * tool, period and either section and page or the appointment.
+ * tool, period and either section and page, the appointment or the booking.
  */
 export type RunWrite = (
   call: RunWriteCall,
@@ -96,7 +104,7 @@ export interface RunWritePorts {
   readonly clock: Clock;
 }
 
-/** A section or an appointment a run rendered. */
+/** A section, an appointment or a booking a run rendered. */
 export type RenderedRun = Extract<RunResult, { readonly kind: 'rendered' }>;
 
 /** The target of a write the core names: its kind and its key. */
@@ -108,7 +116,7 @@ export type RunWriteTarget = Extract<
 /** How the write of a run ended. */
 export type RunWriteResult =
   | {
-      /** The section or the appointment stands, read back as written. */
+      /** What the run wrote stands, read back as written. */
       readonly kind: 'written';
       readonly target: RunWriteTarget;
       readonly version: number;
@@ -118,7 +126,7 @@ export type RunWriteResult =
       readonly attempts: 1 | 2;
     }
   | {
-      /** The section or the appointment of this period stands already. */
+      /** What the run would write for this period stands already. */
       readonly kind: 'skipped';
       readonly target: RunWriteTarget;
     }
@@ -157,8 +165,8 @@ const pageOf = (
   }
 };
 
-// What the core writes: the appointment in the calendar of the entry, or
-// the section on its page.
+// What the core writes: the appointment in the calendar of the entry, the
+// booking of its resource, or the section on its page.
 const callOf = (run: RenderedRun): RunWriteCall => {
   const { output, target, period, appointment } = run;
   if (output.target === 'draft' || target === undefined) {
@@ -170,6 +178,16 @@ const callOf = (run: RenderedRun): RunWriteCall => {
       period,
       section: run.section,
       page: Object.freeze(pageOf(target.target, output.scope.page)),
+    });
+  }
+  if (output.target === 'resource') {
+    if (target.target.kind !== 'resource' || appointment === undefined) {
+      throw new TypeError('The target of the run is not a resource.');
+    }
+    return Object.freeze({
+      tool: output.tool,
+      period,
+      booking: Object.freeze({ resourceId: target.target.id, ...appointment }),
     });
   }
   if (target.target.kind !== 'calendar' || appointment === undefined) {
@@ -186,7 +204,8 @@ const callOf = (run: RenderedRun): RunWriteCall => {
 };
 
 /**
- * Writes the section or the appointment of a rendered run to ChurchTools.
+ * Writes the section, the appointment or the booking of a rendered run to
+ * ChurchTools.
  *
  * @param run - What `executeRun` rendered, with an output in ChurchTools
  *   and the entry of the policy for its target.

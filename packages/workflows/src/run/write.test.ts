@@ -181,6 +181,37 @@ describe('the write of a run', () => {
       writeRun({ ...run, target: rendered().target }, ports, signal),
     ).rejects.toThrow(TypeError);
     expect(calls).toHaveLength(1);
+
+    // A booking names the resource of its entry the same way.
+    const booking: RenderedRun = {
+      ...run,
+      ...rendered({ kind: 'resource', id: 13, name: 'Saal' }),
+      period: '2026-11',
+      appointment,
+      output: {
+        target: 'resource',
+        tool: 'ct_bookings_create',
+        scope: { resource: 'Saal' },
+        booking: {
+          title: 'Redaktionsschluss {{month}}',
+          day: '+14d',
+          start: '18:00',
+          end: '18:30',
+        },
+        idempotencyKey: 'bericht:{month}',
+        period: 'month',
+      },
+    };
+    await writeRun(booking, ports, signal);
+    expect(calls.at(-1)).toEqual({
+      tool: 'ct_bookings_create',
+      period: '2026-11',
+      booking: { resourceId: 13, ...appointment },
+    });
+    await expect(
+      writeRun({ ...booking, target: run.target }, ports, signal),
+    ).rejects.toThrow(TypeError);
+    expect(calls).toHaveLength(2);
   });
 
   it.each<[RunWriteOutcome, RunWriteResult, string]>([

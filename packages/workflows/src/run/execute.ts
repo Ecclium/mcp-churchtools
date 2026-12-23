@@ -20,11 +20,12 @@
  * checks read through the same port and fill the blocks in place of steps
  * 1 to 3, and step 4 is the same.
  *
- * A routine with an appointment reads nothing at all: its texts and times
- * come from the routine and the period (`appointment.ts`, ADR 0084).
+ * A routine with an appointment or a booking reads nothing at all: its
+ * texts and times come from the routine and the period (`appointment.ts`, ADR
+ * 0084).
  *
  * A run never writes here. What it gives is the section, or the
- * appointment, with what the
+ * appointment or the booking, with what the
  * write needs: the period, the origin of the marking, the target and its
  * entry of the policy. A trial run is this call and nothing after it.
  *
@@ -86,7 +87,7 @@ export interface RunPorts {
    * routine with checks of the core.
    */
   readonly model?: GuardedModel;
-  /** What a routine without a model needs: checks or an appointment. */
+  /** What a routine without a model needs: checks, an appointment or a booking. */
   readonly checks?: CheckContext;
   /** The checked policy. */
   readonly policy: Policy;
@@ -108,17 +109,17 @@ export type RunStep = 'input' | 'model' | 'answer' | 'content';
 /** How a run ended before the write. */
 export type RunResult =
   | {
-      /** The section or the appointment passed every check. */
+      /** The section, the appointment or the booking passed every check. */
       readonly kind: 'rendered';
       readonly routineId: string;
       /** The period of the run, such as `2026-W46`. */
       readonly period: string;
       /**
        * The section in the form to write, without the line of the marking;
-       * for an appointment, what a preview shows of it.
+       * for an appointment or a booking, what a preview shows of it.
        */
       readonly section: string;
-      /** The appointment, for an output in a calendar (ADR 0084). */
+      /** The appointment, or the booking for a resource (ADR 0084). */
       readonly appointment?: RunAppointment;
       /** Where it goes. */
       readonly output: RoutineOutput;
@@ -192,9 +193,12 @@ export async function executeRun(
   const since = (from: number): number =>
     Math.min(Math.max(Math.round(clock.now() - from), 0), 86_400_000);
 
-  // An appointment: no reads, no model and no template. Its texts hold only
-  // the contact values of the policy (ADR 0084).
-  if (routine.output.target === 'calendar') {
+  // An appointment or a booking: no reads, no model and no template. Its texts
+  // hold only the contact values of the policy (ADR 0084).
+  if (
+    routine.output.target === 'calendar' ||
+    routine.output.target === 'resource'
+  ) {
     // The composition root gives the zone with every routine without a
     // model.
     if (ports.checks === undefined) return failed('content', 'internal', true);

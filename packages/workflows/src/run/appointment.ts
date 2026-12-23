@@ -1,6 +1,6 @@
 /**
- * The appointment of a run, from the routine and the period alone
- * (ADR 0084).
+ * The appointment or the booking of a run, from the routine and the period
+ * alone (ADR 0084).
  *
  * Where it stands in a run: in place of the inputs, the model and the
  * template. The routine states title, day, times and description itself;
@@ -10,9 +10,9 @@
  *
  * Why the day counts from the start of the period and not from the
  * trigger: the write guard knows an appointment again by its title, its
- * start and its end. Two runs of one period must therefore give exactly
- * the same three, also when the schedule fires more than once in it or an
- * operator runs the routine by hand on another day.
+ * start and its end, and a booking alike. Two runs of one period must therefore
+ * give exactly the same three, also when the schedule fires more than once in
+ * it or an operator runs the routine by hand on another day.
  *
  * @packageDocumentation
  */
@@ -28,7 +28,7 @@ import type { ContentViolationKind } from '@ecclium/mcp-churchtools-plugin-api';
 import type { RoutineOutput } from '../routine/schema.js';
 import { relativeDayOf } from './days.js';
 
-/** An appointment as a run writes it, its times in UTC. */
+/** An appointment or a booking as a run writes it, its times in UTC. */
 export interface RunAppointment {
   readonly title: string;
   /** Such as `2026-11-15T17:00:00Z`. */
@@ -51,10 +51,10 @@ export type AppointmentResult =
     }
   | { readonly ok: false; readonly code: 'run_appointment_past' };
 
-/** The output of a routine that writes an appointment. */
+/** The output of a routine that writes an appointment or a booking. */
 export type CalendarOutput = Extract<
   RoutineOutput,
-  { readonly target: 'calendar' }
+  { readonly target: 'calendar' | 'resource' }
 >;
 
 // A fixed list and not the locale data of the runtime: the month stands in
@@ -90,7 +90,7 @@ const utc = (ms: number): string =>
   new Date(ms).toISOString().replace('.000Z', 'Z');
 
 /**
- * Makes the appointment of a run.
+ * Makes the appointment or the booking of a run.
  *
  * @param output - The output of the routine.
  * @param trigger - The trigger the run serves.
@@ -122,7 +122,8 @@ export function appointmentOf(
   },
 ): AppointmentResult {
   const { timeZone, contacts } = options;
-  const stated = output.appointment;
+  const booking = output.target === 'resource';
+  const stated = booking ? output.booking : output.appointment;
   const day = relativeDayOf(
     stated.day,
     firstDayOf(output.period, trigger.period),
@@ -173,12 +174,18 @@ export function appointmentOf(
     ...(description === undefined ? {} : { description: description.text }),
   });
   const preview = [
-    `Termin im Kalender «${output.scope.calendar}»`,
+    booking
+      ? `Buchungsanfrage für die Ressource «${output.scope.resource}»`
+      : `Termin im Kalender «${output.scope.calendar}»`,
     `Titel: ${appointment.title}`,
     `Zeit: ${spanTextOf(appointment.startDate, appointment.endDate, timeZone)}`,
     ...(description === undefined ? [] : ['Beschreibung:', description.text]),
     ...(past
-      ? ['Dieser Termin ist schon vorbei. Ein Lauf legt ihn nicht an.']
+      ? [
+          booking
+            ? 'Diese Zeit ist schon vorbei. Ein Lauf fragt die Buchung nicht an.'
+            : 'Dieser Termin ist schon vorbei. Ein Lauf legt ihn nicht an.',
+        ]
       : []),
   ].join('\n');
   return Object.freeze({ ok: true, appointment, preview });

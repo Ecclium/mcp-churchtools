@@ -114,7 +114,7 @@ export function refusedText(refused: RefusedRoutine): string {
 const resultWords = Object.freeze({
   written: 'geschrieben',
   unchanged:
-    'unverändert, der Abschnitt oder Termin steht schon so in ChurchTools',
+    'unverändert, der Abschnitt, der Termin oder die Buchung steht schon so in ChurchTools',
   queued: 'in der Freigabe-Warteschlange, sie wartet auf Ihre Freigabe',
   drafted: 'Entwurf geschrieben',
   preview: 'Vorschau, nichts geschrieben',

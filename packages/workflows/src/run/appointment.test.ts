@@ -44,6 +44,26 @@ const outputOf = (...args: Parameters<typeof routineOf>): CalendarOutput => {
   return output;
 };
 
+// The same texts and times as a request for a booking of a resource.
+const bookingRoutine = () => {
+  const { output } = routineOf();
+  if (output.target !== 'calendar') throw new Error('no appointment');
+  const checked = checkRoutine({
+    schema: 'routine.v1',
+    id: 'saal-reservation',
+    schedule: '0 6 1 * *',
+    output: {
+      target: 'resource',
+      tool: 'ct_bookings_create',
+      scope: { resource: 'Saal' },
+      booking: output.appointment,
+      idempotencyKey: 'saal-reservation:{month}',
+    },
+  });
+  if (!checked.ok) throw new Error(`${checked.code} ${checked.field ?? ''}`);
+  return checked.routine;
+};
+
 const triggerOf = (date: string, isoWeek = '2026-W46'): Trigger => ({
   at: Date.parse(`${date}T05:00:00Z`),
   period: { isoWeek, date, month: date.slice(0, 7) },
@@ -165,6 +185,28 @@ describe('the appointment of a run', () => {
     );
   });
 
+  it('gives a booking the same texts and times, and names its resource', () => {
+    const { output } = bookingRoutine();
+    if (output.target !== 'resource') throw new Error('no booking');
+    const trigger = triggerOf('2026-11-01');
+    const booked = make(output, trigger);
+    const appointed = make(outputOf(), trigger);
+    if (!booked.ok || !appointed.ok) throw new Error('refused');
+    expect(booked.appointment).toEqual(appointed.appointment);
+    expect(booked.preview.split('\n')[0]).toBe(
+      'Buchungsanfrage für die Ressource «Saal»',
+    );
+    const end = Date.parse('2026-11-15T17:30:00Z');
+    expect(make(output, trigger, { now: end })).toEqual({
+      ok: false,
+      code: 'run_appointment_past',
+    });
+    const shown = make(output, trigger, { now: end, preview: true });
+    expect(shown.ok && shown.preview.split('\n').at(-1)).toBe(
+      'Diese Zeit ist schon vorbei. Ein Lauf fragt die Buchung nicht an.',
+    );
+  });
+
   it('refuses texts the content policy refuses, each reason once', () => {
     expect(
       make(
@@ -252,6 +294,40 @@ describe('a run with an appointment', () => {
       field: 'output.scope',
     });
     expect(prepare(policyOf(...entries), true).ok).toBe(true);
+  });
+
+  it('starts a booking only with the entry of its resource', () => {
+    const target = { kind: 'resource', id: 13, name: 'Saal' };
+    const start = (over: Record<string, unknown>) =>
+      prepareRun(
+        { routine: bookingRoutine() },
+        {
+          tool: () => undefined,
+          policy: policyOf(
+            entry({
+              routine: 'saal-reservation',
+              tools: ['ct_bookings_create'],
+              target,
+              ...over,
+            }),
+          ),
+          models: new Set(),
+          preview: false,
+        },
+      );
+    const prepared = start({});
+    if (!prepared.ok) throw new Error(prepared.code);
+    expect(prepared.run).toMatchObject({ target: { target } });
+    for (const over of [
+      { target: { ...target, name: 'Beamer' } },
+      { target: { kind: 'calendar', id: 13, name: 'Saal' } },
+      { tools: ['ct_appointments_create'] },
+    ]) {
+      expect(start(over)).toMatchObject({
+        ok: false,
+        code: 'run_target_unlisted',
+      });
+    }
   });
 
   it('gives the appointment without a read and without a model', async () => {

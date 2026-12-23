@@ -106,7 +106,7 @@ export interface OpenedRun {
    * routine with checks of the core.
    */
   readonly model?: GuardedModel;
-  /** What a routine without a model needs: checks or an appointment. */
+  /** What a routine without a model needs: checks, an appointment or a booking. */
   readonly checks?: CheckContext;
   /** The logger of the run. */
   readonly log: Logger;

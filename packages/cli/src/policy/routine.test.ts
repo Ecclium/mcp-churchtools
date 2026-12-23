@@ -147,6 +147,21 @@ const calendarValueOf = (id: string, calendar = 'Redaktion') => ({
   },
 });
 
+// A routine that requests a booking with the same texts (ADR 0084).
+const bookingValueOf = (id: string) => {
+  const { output, ...routine } = calendarValueOf(id);
+  return {
+    ...routine,
+    output: {
+      target: 'resource',
+      tool: 'ct_bookings_create',
+      scope: { resource: 'Saal' },
+      booking: output.appointment,
+      idempotencyKey: output.idempotencyKey,
+    },
+  };
+};
+
 // A routine with the checks of the core instead of a model.
 const checksValueOf = (id: string) => ({
   schema: 'routine.v1',
@@ -213,6 +228,11 @@ interface SetupOptions {
     readonly id: number;
     readonly name: string;
     readonly isPublic?: boolean;
+  }[];
+  /** The resources the account sees, «Saal» by default. */
+  readonly resources?: readonly {
+    readonly id: number;
+    readonly name: string;
   }[];
 }
 
@@ -328,6 +348,28 @@ const setup = (options: SetupOptions = {}) => {
         };
       })
       .persist();
+    for (const [path, data] of [
+      [
+        '/api/resources',
+        (options.resources ?? [{ id: 13, name: 'Saal' }]).map((resource) => ({
+          ...resource,
+          resourceTypeId: 1,
+        })),
+      ],
+      ['/api/resourcetypes', [{ id: 1, name: 'Räume' }]],
+    ] as const) {
+      double
+        .intercept({ path, method: 'GET', headers: login() })
+        .reply((request) => {
+          sawRequest(request);
+          return {
+            statusCode: 200,
+            data: JSON.stringify({ data }),
+            responseOptions: json,
+          };
+        })
+        .persist();
+    }
     double
       .intercept({
         path: (path: string) => path.split('?')[0] === '/api/wiki/pages',
@@ -843,6 +885,60 @@ describe('ecclium policy init --routine', () => {
       expect(result.stderr[0]).toBe(
         accountNamesFailedText('auth', 'calendars'),
       );
+    });
+  });
+
+  describe('for a booking', () => {
+    const bookingRun = async (options: SetupOptions = {}) => {
+      const t = setup({
+        routines: { [routineId]: bookingValueOf(routineId) },
+        ...options,
+      });
+      return { ...t, result: await t.run() };
+    };
+
+    it('proposes the entry of the resource with the account of the alias', async () => {
+      const { result, authorizations, accountToken, auditLines } =
+        await bookingRun();
+      expect(result.code).toBe(0);
+      expect(result.stdout.slice(-6)).toEqual([
+        `- routine: "${routineId}"`,
+        '  credential: "berichte"',
+        '  target: { kind: resource, id: 13, name: "Saal" }',
+        '  tools: [ct_bookings_create]',
+        '  maxPerRun: 1',
+        '  maxPerDay: 2',
+      ]);
+      expect(comments(result.stdout).join('\n')).toContain('sofort eine Mail');
+      expect(new Set(authorizations())).toEqual(
+        new Set([`Login ${accountToken.value}`]),
+      );
+      expect(
+        auditLines()
+          .filter((line) => line['type'] === 'tool_call')
+          .map((line) => line['tool']),
+      ).toEqual(['ct_resources_list']);
+    });
+
+    it.each([
+      [
+        'a resource the account does not see',
+        [{ id: 14, name: 'Beamer' }],
+        'nennt ChurchTools dem Konto nicht',
+      ],
+      [
+        'two resources of the name',
+        [
+          { id: 13, name: 'Saal' },
+          { id: 14, name: 'Saal' },
+        ],
+        'Mehr als eine Ressource',
+      ],
+    ])('writes only comments for %s', async (_case, resources, note) => {
+      const { result } = await bookingRun({ resources });
+      expect(result.code).toBe(0);
+      expect(comments(result.stdout)).toEqual(result.stdout);
+      expect(result.stdout.at(-1)).toContain(note);
     });
   });
 

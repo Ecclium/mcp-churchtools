@@ -13,15 +13,17 @@
  * without the preparation against the policy, which a routine without its
  * entry would not pass, and proposes for the one it names. A routine
  * whose output is a draft needs no entry: the command says so and ends
- * before it touches the token file of an alias or ChurchTools. For a page of the wiki or a calendar it reads the names
+ * before it touches the token file of an alias or ChurchTools. For a page of
+ * the wiki, a calendar or a resource it reads the names
  * with the account of the alias, the file `ct_token_<alias>` of
  * `ECCLIUM_RUNNER_TOKENS_DIR`, never with the token of the server: the
  * account that writes later shows now whether it may see the page. It asks
  * `ct_wiki_categories_list` for the category of the routine and
  * `ct_wiki_pages_list` for its page, every page of both lists, so that a
  * second page with the same name shows, or `ct_calendars_list` for its
- * calendar (ADR 0084), in the mode `operator` with the
- * identity of the start over stdio and an audit file of its own.
+ * calendar or `ct_resources_list` for its resource (ADR 0084), in the
+ * mode `operator` with the identity of the start over stdio and an audit file
+ * of its own.
  *
  * A name matches exactly in the normal form NFC, as a run compares it,
  * and a name the redaction changed never matches. The proposal binds the
@@ -52,6 +54,7 @@ import {
   type RoutineProposalCalendar,
   type RoutineProposalNote,
   type RoutineProposalPage,
+  type RoutineProposalResource,
   type ToolPipeline,
   type ToolRequest,
 } from '@ecclium/mcp-churchtools-core';
@@ -163,7 +166,8 @@ const readList = async <T>(
 
 /** The target of the routine, or the notes that say why there is none. */
 interface Found {
-  readonly target?: RoutineProposalPage | RoutineProposalCalendar;
+  readonly target?:
+    RoutineProposalPage | RoutineProposalCalendar | RoutineProposalResource;
   readonly notes: readonly RoutineProposalNote[];
 }
 
@@ -244,52 +248,88 @@ const withAccount = async (
   }
 };
 
+// The one entry of a list with the name of the routine, or the notes that
+// say why there is none.
+const onlyNamed = async <T extends NamedEntry>(
+  kind: 'calendar' | 'resource',
+  name: string,
+  entryOf: (entry: Readonly<Record<string, unknown>>) => T | undefined,
+  ...[pipeline, request, output]: Parameters<Find>
+): Promise<ReadingResult<T | Found>> => {
+  const field = `${kind}s` as const;
+  const list = await readList<T>(
+    pipeline,
+    request,
+    `ct_${field}_list`,
+    {},
+    field,
+    entryOf,
+  );
+  if (!list.ok) {
+    output.stderr(accountNamesFailedText(list.code, field));
+    return { ok: false, code: exitCodes.unavailable };
+  }
+  const wanted = nfc(name);
+  // Each entry once, should the list name one twice.
+  const [found, ...more] = new Map(
+    list.entries
+      .filter(({ name }) => !name.changed && nfc(name.text) === wanted)
+      .map((entry) => [entry.id, entry]),
+  ).values();
+  // A list cut short may hold a twin in its rest; the client takes no
+  // more calendars or resources than the command reads, so this holds only
+  // should that change.
+  if (more.length > 0 || !list.complete) {
+    return { ok: true, value: { notes: [{ kind: `${kind}_ambiguous` }] } };
+  }
+  if (found !== undefined) return { ok: true, value: found };
+  const changed = list.entries.some(({ name }) => name.changed);
+  return {
+    ok: true,
+    value: {
+      notes: [
+        { kind: `${kind}_missing` },
+        ...(changed ? [{ kind: 'names_changed' } as const] : []),
+      ],
+    },
+  };
+};
+
 // Finds the calendar with the name of the routine.
 const findCalendar =
-  (scope: { readonly calendar: string }): Find =>
-  async (pipeline, request, output) => {
-    const calendars = await readList<ListedCalendar>(
-      pipeline,
-      request,
-      'ct_calendars_list',
-      {},
-      'calendars',
+  ({ calendar }: { readonly calendar: string }): Find =>
+  async (...call) => {
+    const found = await onlyNamed(
+      'calendar',
+      calendar,
       calendarEntryOf,
+      ...call,
     );
-    if (!calendars.ok) {
-      output.stderr(accountNamesFailedText(calendars.code, 'calendars'));
-      return { ok: false, code: exitCodes.unavailable };
-    }
-    const wanted = nfc(scope.calendar);
-    // Each calendar once, should the list name one twice.
-    const [found, ...more] = new Map(
-      calendars.entries
-        .filter(({ name }) => !name.changed && nfc(name.text) === wanted)
-        .map((entry) => [entry.id, entry]),
-    ).values();
-    // A list cut short may hold a twin in its rest; the client takes no
-    // more calendars than the command reads, so this holds only should
-    // that change.
-    if (more.length > 0 || !calendars.complete) {
-      return { ok: true, value: { notes: [{ kind: 'calendar_ambiguous' }] } };
-    }
-    if (found === undefined) {
-      const changed = calendars.entries.some(({ name }) => name.changed);
-      return {
-        ok: true,
-        value: {
-          notes: [
-            { kind: 'calendar_missing' },
-            ...(changed ? [{ kind: 'names_changed' } as const] : []),
-          ],
-        },
-      };
+    if (!found.ok || 'notes' in found.value) {
+      return found as ReadingResult<Found>;
     }
     return {
       ok: true,
       value: {
-        target: { calendarId: found.id, name: scope.calendar },
-        notes: found.isPublic ? [{ kind: 'calendar_public' }] : [],
+        target: { calendarId: found.value.id, name: calendar },
+        notes: found.value.isPublic ? [{ kind: 'calendar_public' }] : [],
+      },
+    };
+  };
+
+// Finds the resource with the name of the routine.
+const findResource =
+  ({ resource }: { readonly resource: string }): Find =>
+  async (...call) => {
+    const found = await onlyNamed('resource', resource, namedEntryOf, ...call);
+    if (!found.ok || 'notes' in found.value) {
+      return found as ReadingResult<Found>;
+    }
+    return {
+      ok: true,
+      value: {
+        target: { resourceId: found.value.id, name: resource },
+        notes: [],
       },
     };
   };
@@ -490,16 +530,17 @@ export async function proposeRoutineEntry(
     timeZone,
     options.now?.() ?? systemClock.now(),
   );
-  const found = await withReading(config, stateDir, options, (reading) =>
-    target.target === 'calendar'
-      ? withAccount(
-          config,
-          reading,
+  const [toolset, find] =
+    target.target === 'wiki'
+      ? (['wiki', findPage(target.scope)] as const)
+      : ([
           'calendars',
-          options,
-          findCalendar(target.scope),
-        )
-      : withAccount(config, reading, 'wiki', options, findPage(target.scope)),
+          target.target === 'calendar'
+            ? findCalendar(target.scope)
+            : findResource(target.scope),
+        ] as const);
+  const found = await withReading(config, stateDir, options, (reading) =>
+    withAccount(config, reading, toolset, options, find),
   );
   if (!found.ok) return found.code;
   const { target: named } = found.value;
