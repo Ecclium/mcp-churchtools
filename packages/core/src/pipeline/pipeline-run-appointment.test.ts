@@ -439,6 +439,11 @@ describe('a new appointment of a run', () => {
       requestOf({ accountTools: 'x' as never }),
       // An appointment and a page at once.
       { ...requestOf(), page: { categoryId: 12, title: 'Dienstplan' } },
+      {
+        ...requestOf(),
+        appointment: undefined,
+        booking: null,
+      } as unknown as RunWriteRequest,
       // An appointment and a booking at once.
       {
         ...requestOf(),
