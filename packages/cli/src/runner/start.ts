@@ -77,8 +77,8 @@ export type RunnerStartProblem =
     }
   | { readonly kind: 'routines'; readonly problem: RoutineLoadProblem }
   | { readonly kind: 'credential_mixed'; readonly routineId: string }
-  | { readonly kind: 'read_only_wiki'; readonly routineId: string }
-  | { readonly kind: 'snapshots_off_wiki'; readonly routineId: string }
+  | { readonly kind: 'read_only_writes'; readonly routineId: string }
+  | { readonly kind: 'snapshots_off_writes'; readonly routineId: string }
   | { readonly kind: 'routine_unknown' };
 
 // The warnings of the loader that concern the runner: a runner without
@@ -279,26 +279,29 @@ export function startRunner(options: RunnerStartOptions): RunnerStart {
   if (mode.kind !== 'due' && named === undefined) {
     return fail({ kind: 'routine_unknown' });
   }
-  // Writing into the wiki needs ECCLIUM_READ_ONLY=false; a runner that
+  // Writing into ChurchTools needs ECCLIUM_READ_ONLY=false; a runner that
   // would read, ask the model and then not write does not start (decided
   // on 10.11.2026). A preview writes nothing.
   if (config.readOnly && !preview) {
-    const wiki = routines.routines.find(
-      (routine) => routine.routine.output.target === 'wiki',
+    const writes = routines.routines.find(
+      (routine) => routine.routine.output.target !== 'draft',
     );
-    if (wiki !== undefined) {
-      return fail({ kind: 'read_only_wiki', routineId: wiki.routine.id });
+    if (writes !== undefined) {
+      return fail({ kind: 'read_only_writes', routineId: writes.routine.id });
     }
   }
-  // Nor does one that would write into the wiki without snapshots: no
+  // Nor does one that would write into ChurchTools without snapshots: no
   // person sees such a write, so it must be one that can be taken back
   // (ADR 0031). A draft as a file needs none.
   if (!config.snapshots && !preview) {
-    const wiki = routines.routines.find(
-      (routine) => routine.routine.output.target === 'wiki',
+    const writes = routines.routines.find(
+      (routine) => routine.routine.output.target !== 'draft',
     );
-    if (wiki !== undefined) {
-      return fail({ kind: 'snapshots_off_wiki', routineId: wiki.routine.id });
+    if (writes !== undefined) {
+      return fail({
+        kind: 'snapshots_off_writes',
+        routineId: writes.routine.id,
+      });
     }
   }
 

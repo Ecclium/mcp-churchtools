@@ -17,6 +17,7 @@
  */
 import {
   checkMarkdown,
+  checkPlainLines,
   checkPlainText,
   contactKey,
   type ContentCheckResult,
@@ -45,6 +46,26 @@ export function checkRunText(
   contacts: ReadonlySet<string>,
 ): ContentCheckResult {
   return checkPlainText(text, { contacts });
+}
+
+/**
+ * Checks the description of an appointment of a routine (ADR 0084): plain
+ * text as {@link checkRunText}, but with lines, as the write guard checks
+ * it before the write. Checking it here ends a preview the same way.
+ *
+ * @param text - The description, with its placeholders filled.
+ * @param contacts - The keys of the contact values it may hold.
+ * @returns The text in its normal form, or every reason to refuse it.
+ * @example
+ * ```ts
+ * checkRunLines('Texte bis 18 Uhr\nan die Redaktion', new Set());
+ * ```
+ */
+export function checkRunLines(
+  text: string,
+  contacts: ReadonlySet<string>,
+): ContentCheckResult {
+  return checkPlainLines(text, { contacts });
 }
 
 /**

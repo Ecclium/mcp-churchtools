@@ -60,7 +60,7 @@ import {
   type StoredBooking,
 } from '../churchtools/calendar-writes.js';
 import type { DatedCreatedSnapshot, SnapshotState } from '../snapshots/seal.js';
-import { isMidnightIn, spanTextOf, timeTextOf } from './calendar-time.js';
+import { isMidnightIn, spanTextOf, timeTextOf } from '../schedule/time-text.js';
 import {
   type ConfirmationText,
   datedConfirmationTextOf,

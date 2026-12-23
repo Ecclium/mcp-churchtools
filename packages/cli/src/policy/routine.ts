@@ -13,13 +13,14 @@
  * without the preparation against the policy, which a routine without its
  * entry would not pass, and proposes for the one it names. A routine
  * whose output is a draft needs no entry: the command says so and ends
- * before it touches the token file of an alias or ChurchTools. For a page of the wiki it reads the names
+ * before it touches the token file of an alias or ChurchTools. For a page of the wiki or a calendar it reads the names
  * with the account of the alias, the file `ct_token_<alias>` of
  * `ECCLIUM_RUNNER_TOKENS_DIR`, never with the token of the server: the
  * account that writes later shows now whether it may see the page. It asks
  * `ct_wiki_categories_list` for the category of the routine and
  * `ct_wiki_pages_list` for its page, every page of both lists, so that a
- * second page with the same name shows, in the mode `operator` with the
+ * second page with the same name shows, or `ct_calendars_list` for its
+ * calendar (ADR 0084), in the mode `operator` with the
  * identity of the start over stdio and an audit file of its own.
  *
  * A name matches exactly in the normal form NFC, as a run compares it,
@@ -48,6 +49,7 @@ import {
   loadConfig,
   mostTriggersPerUtcDay,
   renderRoutineProposal,
+  type RoutineProposalCalendar,
   type RoutineProposalNote,
   type RoutineProposalPage,
   type ToolPipeline,
@@ -159,9 +161,9 @@ const readList = async <T>(
   return { ok: true, entries, complete: false };
 };
 
-/** The page of the routine, or the notes that say why there is none. */
+/** The target of the routine, or the notes that say why there is none. */
 interface Found {
-  readonly page?: RoutineProposalPage;
+  readonly target?: RoutineProposalPage | RoutineProposalCalendar;
   readonly notes: readonly RoutineProposalNote[];
 }
 
@@ -173,20 +175,41 @@ const tooLong: Found = Object.freeze({
 
 const nfc = (text: string): string => text.normalize('NFC');
 
-// Finds the page of the routine with the account of the alias: the
-// categories with the name of the routine, then in each of them the pages
-// with the name of the routine.
-const findPage = async (
+/** A calendar of the list, with whether it shows without a sign-in. */
+interface ListedCalendar extends NamedEntry {
+  readonly isPublic: boolean;
+}
+
+const calendarEntryOf = (
+  entry: Readonly<Record<string, unknown>>,
+): ListedCalendar | undefined => {
+  const named = namedEntryOf(entry);
+  const isPublic = entry['isPublic'];
+  return named !== undefined && typeof isPublic === 'boolean'
+    ? { ...named, isPublic }
+    : undefined;
+};
+
+/** What finds a target: the pipeline of the account and its request. */
+type Find = (
+  pipeline: ToolPipeline,
+  request: ToolRequest,
+  output: Output,
+) => Promise<ReadingResult<Found>>;
+
+// Opens the account of the alias for one search and closes it after it.
+const withAccount = async (
   config: EccliumConfig,
   reading: Reading,
-  scope: { readonly category: string; readonly page: string },
+  toolset: 'wiki' | 'calendars',
   options: RoutineProposalOptions,
+  find: Find,
 ): Promise<ReadingResult<Found>> => {
   const { output } = options;
-  // Only the toolset of the two lists and no write tool.
+  // Only the toolset of the lists and no write tool.
   const narrowed: EccliumConfig = Object.freeze({
     ...config,
-    toolsets: Object.freeze(['wiki'] as const),
+    toolsets: Object.freeze([toolset]),
     readOnly: true,
   });
   const built = composeAccountPipeline({
@@ -215,8 +238,69 @@ const findPage = async (
       features: Object.freeze([]),
       signal: new AbortController().signal,
     });
+    return await find(built.pipeline, request, output);
+  } finally {
+    await built.close().catch(() => undefined);
+  }
+};
+
+// Finds the calendar with the name of the routine.
+const findCalendar =
+  (scope: { readonly calendar: string }): Find =>
+  async (pipeline, request, output) => {
+    const calendars = await readList<ListedCalendar>(
+      pipeline,
+      request,
+      'ct_calendars_list',
+      {},
+      'calendars',
+      calendarEntryOf,
+    );
+    if (!calendars.ok) {
+      output.stderr(accountNamesFailedText(calendars.code, 'calendars'));
+      return { ok: false, code: exitCodes.unavailable };
+    }
+    const wanted = nfc(scope.calendar);
+    // Each calendar once, should the list name one twice.
+    const [found, ...more] = new Map(
+      calendars.entries
+        .filter(({ name }) => !name.changed && nfc(name.text) === wanted)
+        .map((entry) => [entry.id, entry]),
+    ).values();
+    // A list cut short may hold a twin in its rest; the client takes no
+    // more calendars than the command reads, so this holds only should
+    // that change.
+    if (more.length > 0 || !calendars.complete) {
+      return { ok: true, value: { notes: [{ kind: 'calendar_ambiguous' }] } };
+    }
+    if (found === undefined) {
+      const changed = calendars.entries.some(({ name }) => name.changed);
+      return {
+        ok: true,
+        value: {
+          notes: [
+            { kind: 'calendar_missing' },
+            ...(changed ? [{ kind: 'names_changed' } as const] : []),
+          ],
+        },
+      };
+    }
+    return {
+      ok: true,
+      value: {
+        target: { calendarId: found.id, name: scope.calendar },
+        notes: found.isPublic ? [{ kind: 'calendar_public' }] : [],
+      },
+    };
+  };
+
+// Finds the page of the routine: the categories with the name of the
+// routine, then in each of them the pages with the name of the routine.
+const findPage =
+  (scope: { readonly category: string; readonly page: string }): Find =>
+  async (pipeline, request, output) => {
     const categories = await readList<NamedEntry>(
-      built.pipeline,
+      pipeline,
       request,
       'ct_wiki_categories_list',
       {},
@@ -254,7 +338,7 @@ const findPage = async (
     let changed = false;
     for (const { id: categoryId } of matching.values()) {
       const pages = await readList<ListedPage>(
-        built.pipeline,
+        pipeline,
         request,
         'ct_wiki_pages_list',
         { categoryId },
@@ -294,12 +378,9 @@ const findPage = async (
     // then allows the target of the routine as its preparation compares it.
     return {
       ok: true,
-      value: { page: { ...page, name: scope.page }, notes: [] },
+      value: { target: { ...page, name: scope.page }, notes: [] },
     };
-  } finally {
-    await built.close().catch(() => undefined);
-  }
-};
+  };
 
 // What the operator decides about the routine and the policy in force.
 const decisionsOf = (
@@ -394,7 +475,7 @@ export async function proposeRoutineEntry(
   // A draft goes to a file, not to ChurchTools, so the command asks
   // ChurchTools nothing (ADR 0033); the loader checked the token files as
   // it does for the runner, and dropped their tokens.
-  if (target.target !== 'wiki') return writeOut(output, draftNeedsNoEntryText);
+  if (target.target === 'draft') return writeOut(output, draftNeedsNoEntryText);
   const { timeZone, stateDir } = config;
   if (timeZone === undefined) {
     output.stderr(routineProposalTexts.time_zone_missing);
@@ -410,17 +491,25 @@ export async function proposeRoutineEntry(
     options.now?.() ?? systemClock.now(),
   );
   const found = await withReading(config, stateDir, options, (reading) =>
-    findPage(config, reading, target.scope, options),
+    target.target === 'calendar'
+      ? withAccount(
+          config,
+          reading,
+          'calendars',
+          options,
+          findCalendar(target.scope),
+        )
+      : withAccount(config, reading, 'wiki', options, findPage(target.scope)),
   );
   if (!found.ok) return found.code;
-  const { page } = found.value;
+  const { target: named } = found.value;
   return writeOut(
     output,
     renderRoutineProposal({
       routine: routine.id,
       credential,
       tool: target.tool,
-      ...(page === undefined ? {} : { page }),
+      ...(named === undefined ? {} : { target: named }),
       triggersPerDay,
       notes: [
         ...found.value.notes,

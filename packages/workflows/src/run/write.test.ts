@@ -139,7 +139,48 @@ describe('the write of a run', () => {
       ports,
       signal,
     );
-    expect(calls[0]?.page).toEqual({ categoryId: 7, guid });
+    expect(calls[0]).toMatchObject({ page: { categoryId: 7, guid } });
+  });
+
+  it('gives an appointment with the calendar of the entry, and nothing more', async () => {
+    const { calls, ports } = setup(verified);
+    const appointment = {
+      title: 'Redaktionsschluss November 2026',
+      startDate: '2026-11-15T17:00:00Z',
+      endDate: '2026-11-15T17:30:00Z',
+    };
+    const run: RenderedRun = {
+      ...rendered({ kind: 'calendar', id: 8, name: 'Redaktion' }),
+      section: 'Termin im Kalender «Redaktion»',
+      appointment,
+      period: '2026-11',
+      output: {
+        target: 'calendar',
+        tool: 'ct_appointments_create',
+        scope: { calendar: 'Redaktion' },
+        appointment: {
+          title: 'Redaktionsschluss {{month}}',
+          day: '+14d',
+          start: '18:00',
+          end: '18:30',
+        },
+        idempotencyKey: 'bericht:{month}',
+        period: 'month',
+      },
+    };
+    await writeRun(run, ports, signal);
+    expect(calls).toEqual([
+      {
+        tool: 'ct_appointments_create',
+        period: '2026-11',
+        appointment: { calendarId: 8, ...appointment },
+      },
+    ]);
+    // A target of another kind never gets it.
+    await expect(
+      writeRun({ ...run, target: rendered().target }, ports, signal),
+    ).rejects.toThrow(TypeError);
+    expect(calls).toHaveLength(1);
   });
 
   it.each<[RunWriteOutcome, RunWriteResult, string]>([

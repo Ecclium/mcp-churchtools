@@ -270,13 +270,13 @@ export function openRunnerProcess(
       draftsFolderText,
     ]);
   }
-  // The folders a write into the wiki needs, as the start over stdio and
+  // The folders a write into ChurchTools needs, as the start over stdio and
   // `ecclium queue approve` prepare them: the day keys and the records of
   // the snapshots, and the queue of approvals (ADR 0031). Without them the
   // snapshot of every write fails and the write ends as an internal error.
   if (
     !preview &&
-    running.some((run) => run.loaded.routine.output.target === 'wiki')
+    running.some((run) => run.loaded.routine.output.target !== 'draft')
   ) {
     if (keepsSnapshots(config)) {
       const { keysDir } = config;

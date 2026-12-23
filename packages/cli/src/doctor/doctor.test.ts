@@ -35,6 +35,7 @@ import { run } from '../main.js';
 import { auditAnchorText, warningText } from '../messages/index.js';
 import { internalErrorText } from '../output/index.js';
 import { createRunnerCatalog } from '../runner/start.js';
+import { runnerStartTexts } from '../runner/texts.js';
 import { runDoctor } from './doctor.js';
 import type { EgressProbes } from './egress.js';
 import type { ImageFileSystem } from './image.js';
@@ -636,6 +637,30 @@ describe('ecclium doctor', () => {
     expect(second.code).toBe(exitCodes.ok);
     expect(second.stdout).toContain(
       `    Die Ausnahme ‹acceptRightsDrift› der Routine ‹${wikiRoutine}› gilt heute nicht, sie endet am 05.11.2026 oder beginnt später.`,
+    );
+  });
+
+  // A routine past the last day of its entry still runs, and its writes
+  // wait in the queue: only doctor says why (ADR 0084).
+  it('reports an entry of the policy past its last day, and none on that day', async () => {
+    const ended = setup({ entry: { until: '2026-11-05' } });
+    const first = await ended.doctor();
+    expect(first.code).toBe(exitCodes.dataError);
+    expect(first.stdout).toContain(
+      `  Befund: Eine Freigabe der Routine ‹${wikiRoutine}› endete am 05.11.2026. Was sie dort schreibt, geht seither in die Freigabe-Warteschlange. Setzen Sie ‹until› im Eintrag der Richtlinie neu, oder nehmen Sie die Routine aus dem Ordner.`,
+    );
+    expect(first.stdout.at(-1)).toContain('1 Befund zum Runner');
+    const today = new Date(day).toISOString().slice(0, 10);
+    const second = await setup({ entry: { until: today } }).doctor();
+    expect(second.code).toBe(exitCodes.ok);
+  });
+
+  it('names a routine that writes while the snapshots are off', async () => {
+    const { doctor } = setup({ extra: { ECCLIUM_SNAPSHOTS: 'off' } });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.dataError);
+    expect(stdout).toContain(
+      `  Befund: ${runnerStartTexts.snapshots_off_writes(wikiRoutine)}`,
     );
   });
 

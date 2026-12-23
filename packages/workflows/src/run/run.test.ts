@@ -111,7 +111,7 @@ const template = [
   '',
 ].join('\n');
 
-const loadedOf = (value: Record<string, unknown>): LoadedRoutine => {
+const loadedOf = (value: Record<string, unknown>) => {
   const checked = checkRoutine(value);
   if (!checked.ok) throw new Error(`invalid: ${checked.code}`);
   const parsed = parseTemplate(

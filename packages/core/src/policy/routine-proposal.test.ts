@@ -19,7 +19,7 @@ const input = (
   routine: 'dienstplan-report',
   credential: 'berichte',
   tool,
-  page: { categoryId: 7, guid, name: 'Dienstplan-Auswertung' },
+  target: { categoryId: 7, guid, name: 'Dienstplan-Auswertung' },
   triggersPerDay: 1,
   notes: [],
   ...fields,
@@ -125,7 +125,7 @@ describe('renderRoutineProposal', () => {
     const name = 'Bericht "neu" \\ «Gemeinde»\u00a0Zürich \u{1f600}';
     const text = renderRoutineProposal(
       input({
-        page: { categoryId: 12, guid: guid.toUpperCase(), name },
+        target: { categoryId: 12, guid: guid.toUpperCase(), name },
       }),
     );
     const policy = inPolicy(text);
@@ -140,9 +140,48 @@ describe('renderRoutineProposal', () => {
     expect(text.split('\n').every(shown)).toBe(true);
   });
 
+  it('writes the entry of a calendar and names until', () => {
+    const text = renderRoutineProposal(
+      input({
+        tool: 'ct_appointments_create',
+        target: { calendarId: 8, name: 'Redaktion' },
+      }),
+    );
+    expect(inPolicy(text).unattended).toEqual([
+      {
+        routine: 'dienstplan-report',
+        credential: 'berichte',
+        modelRedaction: 'strict',
+        target: { kind: 'calendar', id: 8, name: 'Redaktion' },
+        tools: ['ct_appointments_create'],
+        maxPerRun: 1,
+        maxPerDay: 2,
+      },
+    ]);
+    expect(comments(text).join('\n')).toContain(
+      'ergänzen Sie im Eintrag until',
+    );
+    expect(comments(renderRoutineProposal(input())).join('\n')).not.toContain(
+      'until',
+    );
+    expect(text.split('\n').every(shown)).toBe(true);
+  });
+
+  it.each([
+    ['the ID 0', { calendarId: 0, name: 'Redaktion' }],
+    ['an ID no integer', { calendarId: 8.5, name: 'Redaktion' }],
+    ['an empty name', { calendarId: 8, name: '' }],
+  ])('writes no entry for a calendar with %s', (_case, target) => {
+    const text = renderRoutineProposal(input({ target }));
+    expect(comments(text).at(-1)).toContain(
+      'Die Kennung oder der Name des Kalenders',
+    );
+    expect(text).not.toContain('- routine:');
+  });
+
   it('writes no entry without a page, only the header and the notes', () => {
     const text = renderRoutineProposal(
-      input({ page: undefined, notes: [{ kind: 'category_missing' }] }),
+      input({ target: undefined, notes: [{ kind: 'category_missing' }] }),
     );
     expect(text.split('\n').filter((line) => line !== '')).toEqual(
       comments(text),
@@ -163,24 +202,30 @@ describe('renderRoutineProposal', () => {
       { kind: 'names_changed' },
       { kind: 'list_too_long', entries: 1000 },
       { kind: 'page_ambiguous' },
+      { kind: 'calendar_public' },
+      { kind: 'calendar_ambiguous' },
+      { kind: 'calendar_missing' },
       { kind: 'page_missing' },
       { kind: 'category_missing' },
       { kind: 'checks' },
     ];
     const notes = comments(
-      renderRoutineProposal(input({ page: undefined, notes: all })),
+      renderRoutineProposal(input({ target: undefined, notes: all })),
     ).slice(3);
-    expect(notes).toHaveLength(8);
+    expect(notes).toHaveLength(11);
     expect(notes[0]).toContain('output.scope.category');
     expect(notes[1]).toContain('Legen Sie die Seite von Hand an');
     expect(notes[2]).toContain('Mehr als eine Seite');
-    expect(notes[3]).toContain("länger als die 1'000 Einträge");
-    expect(notes[4]).toContain('verändert an');
-    expect(notes[5]).toBe(
+    expect(notes[3]).toContain('output.scope.calendar nennt ChurchTools');
+    expect(notes[4]).toContain('Mehr als ein Kalender');
+    expect(notes[5]).toContain("länger als die 1'000 Einträge");
+    expect(notes[6]).toContain('verändert an');
+    expect(notes[7]).toContain('Der Kalender ist öffentlich');
+    expect(notes[8]).toBe(
       '# Die geltende Richtlinie hat schon einen Eintrag für diese Routine. Dieser Vorschlag enthält keinen Eintrag: Lassen Sie ihn stehen, bis ein Vorschlag mit Eintrag ihn ersetzt.',
     );
-    expect(notes[6]).toContain('modelRedaction: standard');
-    expect(notes[7]).toContain('feste Prüfungen');
+    expect(notes[9]).toContain('modelRedaction: standard');
+    expect(notes[10]).toContain('feste Prüfungen');
     expect(notes.every(shown)).toBe(true);
   });
 
@@ -198,7 +243,7 @@ describe('renderRoutineProposal', () => {
     const [without] = comments(
       renderRoutineProposal(
         input({
-          page: undefined,
+          target: undefined,
           notes: [{ kind: 'existing', count: 2, otherCredential: false }],
         }),
       ),
@@ -225,8 +270,8 @@ describe('renderRoutineProposal', () => {
     ['a name too long', { categoryId: 7, guid, name: 'x'.repeat(256) }],
     ['a control character', { categoryId: 7, guid, name: 'Be\u0007richt' }],
     ['half of a surrogate', { categoryId: 7, guid, name: 'Be\ud800richt' }],
-  ])('writes no entry for %s', (_case, page) => {
-    const text = renderRoutineProposal(input({ page }));
+  ])('writes no entry for %s', (_case, target) => {
+    const text = renderRoutineProposal(input({ target }));
     expect(comments(text).at(-1)).toBe(
       '# Die Kennung der Kategorie, die GUID oder der Name der Seite hat eine Form, die die Richtlinie nicht annimmt. Darum kein Eintrag. Prüfen Sie die Seite mit ct_wiki_pages_list und den Namen aus output.scope.page.',
     );

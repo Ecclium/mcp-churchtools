@@ -279,6 +279,7 @@ export const logEvents = Object.freeze({
   run_answer_refused: entry('warn', 'count'),
   run_names_hidden: entry('warn', 'count'),
   run_section_refused: entry('warn'),
+  run_appointment_refused: entry('warn'),
   run_rendered: entry('info', 'count', 'durationMs'),
   // The write of a run (ADR 0032): written, skipped as written already,
   // queued for the operator, failed, or a conflict before the send that is

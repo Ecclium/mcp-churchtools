@@ -1,6 +1,6 @@
 /**
  * The times of appointments and bookings as a person reads them before a
- * write (ADR 0029, ADR 0072).
+ * write (ADR 0029, ADR 0072) and in the preview of a routine (ADR 0084).
  *
  * Where it stands in the way of a write: planning an appointment or a
  * booking makes the text of its confirmation, and the person who confirms

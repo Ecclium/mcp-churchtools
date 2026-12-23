@@ -957,6 +957,22 @@ export function signInSection(
   }
 }
 
+/**
+ * The finding for an entry of the policy past its last day (ADR 0084): the
+ * routine still runs, so nothing else would say that its writes wait.
+ *
+ * @param routine - The routine of the entry.
+ * @param until - The last UTC day of the entry.
+ * @returns One text.
+ * @example
+ * ```ts
+ * entryExpiredText('redaktionsschluss-gemeindebrief', '2026-11-05');
+ * ```
+ */
+export function entryExpiredText(routine: string, until: IsoDate): string {
+  return `  ${findingPrefix}Eine Freigabe der Routine ${quote(routine)} endete am ${dayText(until)}. Was sie dort schreibt, geht seither in die Freigabe-Warteschlange. Setzen Sie ‹until› im Eintrag der Richtlinie neu, oder nehmen Sie die Routine aus dem Ordner.`;
+}
+
 /** The line when the routines do not load and no account is judged. */
 export const accountsSkippedText =
   'Konten des Runners: nicht geprüft, weil die Routinen nicht laden.';

@@ -66,6 +66,7 @@ import {
   configValidTexts,
   countFindings,
   egressSection,
+  entryExpiredText,
   findingPrefix,
   headingTexts,
   imageAgeSection,
@@ -216,9 +217,14 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
           `${findingPrefix}${runnerStartTexts.credential_mixed(problem.routineId)}`,
         ]);
         break;
-      case 'read_only_wiki':
+      case 'read_only_writes':
         write([
-          `${findingPrefix}${runnerStartTexts.read_only_wiki(problem.routineId)}`,
+          `${findingPrefix}${runnerStartTexts.read_only_writes(problem.routineId)}`,
+        ]);
+        break;
+      case 'snapshots_off_writes':
+        write([
+          `${findingPrefix}${runnerStartTexts.snapshots_off_writes(problem.routineId)}`,
         ]);
         break;
       // The configuration passed above, and no routine is named.
@@ -240,6 +246,12 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
   const day = new Date(now()).toISOString().slice(0, 10);
   if (!isIsoDate(day) || config.stateDir === undefined) {
     throw new TypeError('The runner has no day or no folder of state.');
+  }
+  // As the policy engine compares them: the last day still counts.
+  for (const { routine, until } of config.policy.unattended) {
+    if (until === undefined || day <= until) continue;
+    findings += 1;
+    write([entryExpiredText(routine, until)]);
   }
   const read = await withReading(
     config,

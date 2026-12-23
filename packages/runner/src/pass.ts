@@ -99,14 +99,14 @@ export interface OpenedRun {
   readonly runId: string;
   /** Reads with the account of the routine. */
   readonly read: RunRead;
-  /** Writes a section into the wiki with the same account. */
+  /** Writes into ChurchTools with the same account. */
   readonly write: RunWrite;
   /**
    * The model of the alias of the routine, behind its guard; none for a
    * routine with checks of the core.
    */
   readonly model?: GuardedModel;
-  /** What the checks of the core need, for a routine with checks. */
+  /** What a routine without a model needs: checks or an appointment. */
   readonly checks?: CheckContext;
   /** The logger of the run. */
   readonly log: Logger;
@@ -227,7 +227,7 @@ export interface PassOptions {
 /**
  * What became of a routine in a pass: `ran`; `not_due`; `busy`, when
  * another process holds its lock; `halted`, when writes of the process are
- * halted; `read_only`, for a routine into the wiki while the configuration
+ * halted; `read_only`, for a routine into ChurchTools while the configuration
  * only reads; `unavailable`, when the memory of runs did not answer;
  * `lock_failed`, when its lock could not be used; `not_opened`, when its
  * run could not be opened; `stopped`, when the pass was stopped before it;
@@ -389,7 +389,7 @@ const perform = async (
     if (signal.aborted) {
       return { outcome: failed('write', 'network', false) };
     }
-    if (routine.output.target === 'wiki') {
+    if (routine.output.target !== 'draft') {
       // The signal ends the search of the page and keeps a second write
       // after a conflict from beginning, which is a new one (ADR 0034); a
       // write whose page the core has found always ends (ADR 0036).
@@ -486,7 +486,7 @@ const runRoutine = async (
       if (ports.writesHalted()) {
         return report(routineId, 'halted', 'temporary', { period });
       }
-      if (run.loaded.routine.output.target === 'wiki' && ports.readOnly) {
+      if (run.loaded.routine.output.target !== 'draft' && ports.readOnly) {
         return report(routineId, 'read_only', 'config', { period });
       }
       const opened = ports.open(run);

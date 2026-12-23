@@ -95,12 +95,12 @@ Dafür gibt es ein Korpus von 19 Angriffen auf Deutsch und Englisch und einen St
 
 ## Was Sie selbst tun
 
-- **Enge Konten:** Geben Sie jedem Konto des Runners nur die Rechte seiner Routinen ([Mitgelieferte Routinen](../routines/README.md)). Hat ein Konto mehr, schreibt ein Lauf nicht ins Wiki, sondern legt seinen Abschnitt in die Freigabe-Warteschlange. Einen Entwurf als Datei hält das nicht auf. `ecclium doctor --runner` zeigt zu weite und fehlende Rechte ([Prüfen mit `ecclium doctor`](betrieb/doctor.md)).
+- **Enge Konten:** Geben Sie jedem Konto des Runners nur die Rechte seiner Routinen ([Mitgelieferte Routinen](../routines/README.md)). Hat ein Konto mehr, schreibt ein Lauf nicht ins Wiki, sondern legt seinen Abschnitt oder Termin in die Freigabe-Warteschlange. Einen Entwurf als Datei hält das nicht auf. `ecclium doctor --runner` zeigt zu weite und fehlende Rechte ([Prüfen mit `ecclium doctor`](betrieb/doctor.md)).
 - **Leserkreis:** Ein Bericht nennt Personen mit ihrem Namen. Wählen Sie für ihn eine Kategorie des Wikis, die nur die Personen sehen, die diese Daten in ChurchTools ohnehin sehen.
 - **Erst die Vorschau:** `ecclium run-once <Routine> --preview` zeigt den Abschnitt, ohne zu schreiben. Schalten Sie das Schreiben für eine Routine erst danach ein ([Runner einrichten](betrieb/runner-einrichten.md)).
 - **Grenze im Netz:** Betreiben Sie den Runner hinter dem Proxy, nicht mit `ECCLIUM_EGRESS=off` ([Grenze im Netz mit Squid](betrieb/egress.md)).
 - **Lesen, was entsteht:** Lesen Sie die ersten Berichte einer neuen Routine und danach regelmässig einen. `ecclium audit show --run <Lauf>` zeigt, was ein Lauf gelesen und geschrieben hat.
-- **Anhalten und zurücknehmen:** Eine leere Datei `writes-off-routine-<Routine>` im Ordner der Kill-Switches hält die Läufe einer Routine an, ohne Neustart. `ecclium undo --run <Lauf>` nimmt zurück, was ein Lauf ins Wiki geschrieben hat ([Runner der Routinen](betrieb/runner.md#anhalten)).
+- **Anhalten und zurücknehmen:** Eine leere Datei `writes-off-routine-<Routine>` im Ordner der Kill-Switches hält die Läufe einer Routine an, ohne Neustart. `ecclium undo --run <Lauf>` nimmt zurück, was ein Lauf in ChurchTools geschrieben hat ([Runner der Routinen](betrieb/runner.md#anhalten)).
 
 ## Eigene Routinen
 
@@ -114,7 +114,7 @@ Sie können eigene Routinen schreiben ([Routinen](routines.md)). Was eine Routin
 ## Grenzen
 
 - Ein Lauf dauert höchstens 30 Minuten und liest höchstens 400 Mal. Eine Routine löst höchstens einmal je Stunde aus.
-- Ein Lauf hängt im Wiki nur einen Abschnitt an eine bestehende Seite an. Er legt keine Seite an, ändert keine ganze Seite und schreibt weder Termine noch Buchungen. Tools für Personen und Gruppen laufen nie unbeaufsichtigt.
+- Ein Lauf hängt im Wiki nur einen Abschnitt an eine bestehende Seite an, oder er legt einen einzelnen neuen Termin an, dessen Texte in der Routine stehen ([Termine](routines.md#termine)). Er legt keine Seite an, ändert weder eine ganze Seite noch einen Termin und schreibt keine Buchungen. Tools für Personen und Gruppen laufen nie unbeaufsichtigt.
 - Verpasste Auslösungen holt der Runner nicht nach, ausser der letzten. War er eine Woche aus, läuft ein wöchentlicher Bericht einmal.
 - Geht die Uhr des Rechners falsch, laufen Routinen zur falschen Zeit oder für die falsche Periode. Ecclium prüft die Uhr nur vor einem Schreibvorgang in ChurchTools: Weicht sie mehr als fünf Minuten von der Zeit von ChurchTools ab, schreibt ein Lauf nicht ins Wiki. Den Zeitplan, das Lesen, den Aufruf des Modells und einen Entwurf als Datei hält diese Prüfung nicht auf.
 - Der Server über stdio führt keine Routinen aus. Routinen laufen nur im Runner.

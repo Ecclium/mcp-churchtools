@@ -29,10 +29,10 @@ const maxTries = dueLimits.maxTries;
 export const runnerStartTexts = Object.freeze({
   credential_mixed: (routineId: string): string =>
     `Der Runner startet nicht: Die Einträge der Routine ${quote(routineId)} in der Richtlinie nennen zwei verschiedene Konten. Ein Lauf liest und schreibt mit genau einem Konto. Nennen Sie in allen Einträgen der Routine dasselbe ‹credential›.`,
-  read_only_wiki: (routineId: string): string =>
-    `Der Runner startet nicht: Die Routine ${quote(routineId)} schreibt ins Wiki, und ‹ECCLIUM_READ_ONLY› steht nicht auf ‹false›. Ein Lauf würde lesen und das Modell fragen und dann nichts schreiben. Setzen Sie ‹ECCLIUM_READ_ONLY=false›, wenn der Runner schreiben soll, oder nehmen Sie die Routine aus dem Ordner. Eine Vorschau mit ‹--preview› läuft auch so.`,
-  snapshots_off_wiki: (routineId: string): string =>
-    `Der Runner startet nicht: Die Routine ${quote(routineId)} schreibt ins Wiki, und ‹ECCLIUM_SNAPSHOTS› steht auf ‹off›. Ein Lauf schreibt ohne Menschen, und ohne Snapshot liesse sich sein Schreibvorgang nicht zurücknehmen. Entfernen Sie ‹ECCLIUM_SNAPSHOTS› oder setzen Sie es auf ‹on›, oder nehmen Sie die Routine aus dem Ordner. Eine Vorschau mit ‹--preview› läuft auch so.`,
+  read_only_writes: (routineId: string): string =>
+    `Der Runner startet nicht: Die Routine ${quote(routineId)} schreibt in ChurchTools, und ‹ECCLIUM_READ_ONLY› steht nicht auf ‹false›. Ein Lauf täte seine Arbeit und schriebe dann nichts. Setzen Sie ‹ECCLIUM_READ_ONLY=false›, wenn der Runner schreiben soll, oder nehmen Sie die Routine aus dem Ordner. Eine Vorschau mit ‹--preview› läuft auch so.`,
+  snapshots_off_writes: (routineId: string): string =>
+    `Der Runner startet nicht: Die Routine ${quote(routineId)} schreibt in ChurchTools, und ‹ECCLIUM_SNAPSHOTS› steht auf ‹off›. Ein Lauf schreibt ohne Menschen, und ohne Snapshot liesse sich sein Schreibvorgang nicht zurücknehmen. Entfernen Sie ‹ECCLIUM_SNAPSHOTS› oder setzen Sie es auf ‹on›, oder nehmen Sie die Routine aus dem Ordner. Eine Vorschau mit ‹--preview› läuft auch so.`,
   routine_unknown:
     'Eine Routine mit dieser Kennung gibt es im Ordner aus ‹ECCLIUM_ROUTINES_DIR› nicht. Ecclium nennt die Kennung nicht noch einmal. Prüfen Sie die Schreibweise: Die Kennung ist der Name der Datei ohne ‹.yaml›.',
   routine_invalid:
@@ -77,7 +77,7 @@ const refusedActions: Readonly<Record<RunnerRoutineCode, string>> =
     run_credential_mixed:
       'Die Einträge der Routine in der Richtlinie nennen zwei verschiedene Konten. Nennen Sie in allen dasselbe ‹credential›.',
     run_target_unlisted:
-      'Für das Ziel im Wiki hat die Richtlinie keinen Eintrag mit dem Tool der Ausgabe. Prüfen Sie die Routine mit ‹--preview› und tragen Sie das Ziel dann in die Richtlinie ein.',
+      'Für das Ziel in ChurchTools hat die Richtlinie keinen Eintrag mit dem Tool der Ausgabe. Prüfen Sie die Routine mit ‹--preview› und tragen Sie das Ziel dann in die Richtlinie ein.',
     run_model_unknown:
       'Die Datei der Anbieter aus ‹ECCLIUM_PROVIDERS_FILE› nennt keinen Anbieter mit diesem Alias. Tragen Sie ihn ein oder wählen Sie einen Alias, den es gibt.',
     runner_pseudonym_key_missing:
@@ -113,7 +113,8 @@ export function refusedText(refused: RefusedRoutine): string {
 // How a run ended, in words.
 const resultWords = Object.freeze({
   written: 'geschrieben',
-  unchanged: 'unverändert, der Abschnitt steht schon so im Wiki',
+  unchanged:
+    'unverändert, der Abschnitt oder Termin steht schon so in ChurchTools',
   queued: 'in der Freigabe-Warteschlange, sie wartet auf Ihre Freigabe',
   drafted: 'Entwurf geschrieben',
   preview: 'Vorschau, nichts geschrieben',
@@ -145,7 +146,7 @@ export function routineReportText(report: RoutineReport): string | undefined {
     case 'halted':
       return `${routine}${period}: nicht gestartet, weil der Prozess nach einer Zeile des Audits, die die Datei nicht erreichte, nichts mehr schreibt. Prüfen Sie die Audit-Datei; der nächste Aufruf versucht es wieder.`;
     case 'read_only':
-      return `${routine}${period}: nicht gestartet, weil sie ins Wiki schreibt und ‹ECCLIUM_READ_ONLY› nicht auf ‹false› steht.`;
+      return `${routine}${period}: nicht gestartet, weil sie in ChurchTools schreibt und ‹ECCLIUM_READ_ONLY› nicht auf ‹false› steht.`;
     case 'unavailable':
       return `${routine}${period}: nicht gestartet, weil das Gedächtnis der Läufe im Zustandsordner nicht antwortete. Ohne es weiss Ecclium nicht, ob die Auslösung schon lief. Der nächste Aufruf versucht es wieder.`;
     case 'lock_failed':
@@ -211,7 +212,7 @@ export function previewReportText(report: PreviewReport): string {
           ? ' Die Zeile des Audits erreichte die Audit-Datei nicht.'
           : '';
       if (outcome?.result === 'preview') {
-        return `${routine}${period}: Vorschau auf stdout, ohne die Zeile der Kennzeichnung. Geschrieben ist nichts, gezählt ist kein Versuch, aber das Lesen und, wo die Routine eines hat, das Modell haben gekostet.${lost}`;
+        return `${routine}${period}: Vorschau auf stdout, bei einem Abschnitt ohne die Zeile der Kennzeichnung. Geschrieben ist nichts, gezählt ist kein Versuch. Was die Routine liest und ein Modell, wo sie eines hat, haben gekostet.${lost}`;
       }
       return `${routine}${period}: Vorschau gescheitert, Code ${quote(outcome?.code ?? 'internal')}. Geschrieben ist nichts.${lost}`;
     }
