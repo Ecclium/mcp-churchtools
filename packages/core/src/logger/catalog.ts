@@ -335,6 +335,8 @@ export const logEvents = Object.freeze({
   // goes to the queue, or too wide under the exception of the policy.
   run_rights_drift: entry('warn', 'count'),
   run_rights_drift_accepted: entry('warn', 'count'),
+  // The resource of a request of a run may approve it by itself (ADR 0084).
+  run_resource_auto_accept: entry('warn'),
   // The page of a write of a run (ADR 0032): none, or two with its title.
   run_page_missing: entry('warn'),
   run_page_ambiguous: entry('warn'),

@@ -16,12 +16,12 @@
  * Too wide is every granted right, `true` or a list that is not empty,
  * whose module and name no tool of the routines of this account names in
  * its required rights, and for the rights to edit categories of the wiki
- * and appointments of calendars every category and every calendar outside
- * the targets of the entries of the account, `true` for all of them
- * included (ADR 0084). The scope of a right to read is not compared,
- * because routines choose their sources by names and parameters, not by
- * IDs in the policy. The function is pure and names rights only by module
- * and name, never by a value.
+ * and appointments of calendars and to request bookings every category,
+ * calendar and resource outside the targets of the entries of the account,
+ * `true` for all of them included (ADR 0084). The scope of a right to read is
+ * not compared, because routines choose their sources by names and parameters,
+ * not by IDs in the policy. The function is pure and names rights only by
+ * module and name, never by a value.
  *
  * @packageDocumentation
  */
@@ -45,6 +45,12 @@ export const calendarEditRight: RightRef = Object.freeze({
   right: 'edit category',
 });
 
+/** The right whose list of resources is compared with the policy. */
+export const bookingRequestRight: RightRef = Object.freeze({
+  module: 'churchresource',
+  right: 'create bookings',
+});
+
 /** What the rights of an account are judged against. */
 export interface RunAccountNeeds {
   /** The rights the tools of the routines of the account require. */
@@ -53,15 +59,17 @@ export interface RunAccountNeeds {
   readonly editCategories: ReadonlySet<number>;
   /** The calendars the entries of the account write to. */
   readonly editCalendars: ReadonlySet<number>;
+  /** The resources the entries of the account request bookings of. */
+  readonly bookResources: ReadonlySet<number>;
 }
 
 /**
- * The targets a right to edit is compared with.
+ * The targets a right to edit or to request is compared with.
  *
  * @param ref - A right.
  * @param needs - The needs of the account.
- * @returns The IDs of the categories or calendars, or undefined for a
- *   right whose scope is not compared.
+ * @returns The IDs of the categories, calendars or resources, or undefined
+ *   for a right whose scope is not compared.
  * @example
  * ```ts
  * editTargetsOf(calendarEditRight, needs); // needs.editCalendars
@@ -74,7 +82,8 @@ export function editTargetsOf(
   const is = ({ module, right }: RightRef): boolean =>
     ref.module === module && ref.right === right;
   if (is(wikiEditRight)) return needs.editCategories;
-  return is(calendarEditRight) ? needs.editCalendars : undefined;
+  if (is(calendarEditRight)) return needs.editCalendars;
+  return is(bookingRequestRight) ? needs.bookResources : undefined;
 }
 
 /**
@@ -123,6 +132,27 @@ export function editCalendarsOf(
 }
 
 /**
+ * The resources entries of the policy request bookings of, as
+ * {@link editCategoriesOf} gives the categories of the wiki.
+ *
+ * @param entries - The entries whose targets count.
+ * @returns The IDs of the resources.
+ * @example
+ * ```ts
+ * bookResourcesOf(policy.unattended.filter((entry) => entry.credential === 'raeume'));
+ * ```
+ */
+export function bookResourcesOf(
+  entries: readonly { readonly target: Readonly<InteractiveTarget> }[],
+): ReadonlySet<number> {
+  return new Set(
+    entries.flatMap(({ target }) =>
+      target.kind === 'resource' ? [target.id] : [],
+    ),
+  );
+}
+
+/**
  * The granted rights of an account that its routines do not need.
  *
  * @param granted - The rights the account has, as the client read them.
@@ -133,7 +163,7 @@ export function editCalendarsOf(
  * @example
  * ```ts
  * rightsBeyond({ churchwiki: { view: true, 'edit category': [12, 13] } },
- *   { rights: [{ module: 'churchwiki', right: 'view' }, wikiEditRight], editCategories: new Set([12]), editCalendars: new Set() });
+ *   { rights: [{ module: 'churchwiki', right: 'view' }, wikiEditRight], editCategories: new Set([12]), editCalendars: new Set(), bookResources: new Set() });
  * // [{ module: 'churchwiki', right: 'edit category' }]
  * ```
  */
@@ -155,8 +185,9 @@ export function rightsBeyond(
         beyond.push(ref);
         continue;
       }
-      // Editing a category or a calendar outside the targets of the
-      // account, or all of them at once, is more than its entries need.
+      // Editing a category or a calendar or booking a resource outside the
+      // targets of the account, or all of them at once, is more than its
+      // entries need.
       const targets = editTargetsOf(ref, needs);
       if (
         targets !== undefined &&

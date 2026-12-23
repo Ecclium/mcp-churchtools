@@ -175,7 +175,7 @@ const writesOf = (fake: Fake): ChurchToolsWrites => {
     createAppointment: unused,
     createBooking: unused,
     calendarFacts: unused,
-    resourceName: unused,
+    resourceFacts: unused,
     appointmentState: () => {
       fake.reads.push('appointment');
       const failure = firstRead();

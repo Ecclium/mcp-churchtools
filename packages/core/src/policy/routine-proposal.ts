@@ -3,7 +3,9 @@
  * policy (ADR 0032), as `ecclium policy init --routine` writes it to
  * stdout for the operator to check: the page of the output of the routine
  * as a target `wiki_page` with its category, its GUID and its name, or its
- * calendar as a target `calendar` with ID and name (ADR 0084), the alias of the account, the tool of the output and the limits of a run and
+ * calendar or resource as a target `calendar` or `resource` with ID and name
+ * (ADR 0084), the alias of the account, the tool of the output and the
+ * limits of a run and
  * a day.
  *
  * Why only the entry: the text is one item of the list `unattended`,
@@ -44,6 +46,10 @@ export type RoutineProposalNote =
   | { readonly kind: 'calendar_missing' }
   /** More than one calendar carries the name of the routine. */
   | { readonly kind: 'calendar_ambiguous' }
+  /** No resource with the name of the routine reached the account. */
+  | { readonly kind: 'resource_missing' }
+  /** More than one resource carries the name of the routine. */
+  | { readonly kind: 'resource_ambiguous' }
   /** ChurchTools shows the calendar without a sign-in (ADR 0084). */
   | { readonly kind: 'calendar_public' }
   /**
@@ -53,7 +59,7 @@ export type RoutineProposalNote =
   | { readonly kind: 'list_too_long'; readonly entries: number }
   /**
    * A name arrived changed by the redaction and counted as no match;
-   * with a missing category, page or calendar only.
+   * with a missing category, page, calendar or resource only.
    */
   | { readonly kind: 'names_changed' }
   /** The routine wishes the level standard for its call of the model. */
@@ -83,6 +89,16 @@ export interface RoutineProposalCalendar {
   readonly name: string;
 }
 
+/** The resource of the output of a routine, as ChurchTools named it. */
+export interface RoutineProposalResource {
+  readonly resourceId: number;
+  /** The name the entry expects, as the routine names the resource. */
+  readonly name: string;
+}
+
+type RoutineProposalTarget =
+  RoutineProposalPage | RoutineProposalCalendar | RoutineProposalResource;
+
 /** What a proposal for a routine is made of. */
 export interface RoutineProposalInput {
   /** The ID of the routine. */
@@ -92,7 +108,7 @@ export interface RoutineProposalInput {
   /** The write tool of the output of the routine. */
   readonly tool: string;
   /** The target, or undefined when the notes say why there is none. */
-  readonly target?: RoutineProposalPage | RoutineProposalCalendar;
+  readonly target?: RoutineProposalTarget;
   /** The most triggers of the schedule on one UTC day. */
   readonly triggersPerDay: number;
   /** The notes, in any order; each kind stands once, in a fixed order. */
@@ -128,6 +144,8 @@ const noteOrder: readonly RoutineProposalNote['kind'][] = Object.freeze([
   'page_ambiguous',
   'calendar_missing',
   'calendar_ambiguous',
+  'resource_missing',
+  'resource_ambiguous',
   'list_too_long',
   'names_changed',
   'calendar_public',
@@ -155,6 +173,10 @@ const noteText = (note: RoutineProposalNote, withEntry: boolean): string => {
       return '# Einen Kalender mit dem Namen aus output.scope.calendar nennt ChurchTools dem Konto nicht: Es gibt ihn nicht, oder das Konto darf ihn nicht sehen. Darum kein Eintrag. Prüfen Sie den Namen in der Routine und die Rechte des Kontos in ChurchTools und rufen Sie den Befehl erneut auf.';
     case 'calendar_ambiguous':
       return '# Mehr als ein Kalender trägt den Namen aus output.scope.calendar. Darum kein Eintrag. Tragen Sie den richtigen Kalender mit seiner Kennung von Hand ein, ct_calendars_list zeigt sie.';
+    case 'resource_missing':
+      return '# Eine Ressource mit dem Namen aus output.scope.resource nennt ChurchTools dem Konto nicht: Es gibt sie nicht, oder das Konto darf sie nicht sehen. Darum kein Eintrag. Prüfen Sie den Namen in der Routine und die Rechte des Kontos in ChurchTools und rufen Sie den Befehl erneut auf.';
+    case 'resource_ambiguous':
+      return '# Mehr als eine Ressource trägt den Namen aus output.scope.resource. Darum kein Eintrag. Tragen Sie die richtige Ressource mit ihrer Kennung von Hand ein, ct_resources_list zeigt sie.';
     case 'calendar_public':
       return '# Der Kalender ist öffentlich: Einen Termin der Routine sehen sofort auch Menschen ohne Anmeldung.';
     case 'list_too_long':
@@ -182,14 +204,17 @@ const idFits = (id: number): boolean =>
 
 // The target as the policy writes it, or undefined for one it would not
 // take.
-const targetText = (
-  target: RoutineProposalPage | RoutineProposalCalendar,
-): string | undefined => {
+const targetText = (target: RoutineProposalTarget): string | undefined => {
   if (!policyNameFits(target.name)) return undefined;
   const name = yamlQuoted(target.name);
   if ('calendarId' in target) {
     return idFits(target.calendarId)
       ? `{ kind: calendar, id: ${String(target.calendarId)}, name: ${name} }`
+      : undefined;
+  }
+  if ('resourceId' in target) {
+    return idFits(target.resourceId)
+      ? `{ kind: resource, id: ${String(target.resourceId)}, name: ${name} }`
       : undefined;
   }
   return idFits(target.categoryId) && wikiPageGuidPattern().test(target.guid)
@@ -231,6 +256,7 @@ export function renderRoutineProposal(input: RoutineProposalInput): string {
   const written = target === undefined ? undefined : targetText(target);
   const fits = written !== undefined;
   const calendar = target !== undefined && 'calendarId' in target;
+  const resource = target !== undefined && 'resourceId' in target;
   const lines = [
     '# Vorschlag von «ecclium policy init --routine» für einen Eintrag im Teil unattended der Richtlinie.',
     '# Grundlage: die Routine aus ECCLIUM_ROUTINES_DIR und die Namen, die ChurchTools dem Konto aus --credential nennt.',
@@ -239,9 +265,14 @@ export function renderRoutineProposal(input: RoutineProposalInput): string {
     lines.push(
       '# Fügen Sie den Eintrag in die Liste unattended der Datei aus ECCLIUM_POLICY_FILE ein, statt die Datei zu ersetzen, und rücken Sie ihn so weit ein wie die anderen Punkte der Liste. Fehlt die Liste, beginnen Sie sie mit der Zeile unattended:. Allein ist der Eintrag keine Richtlinie: Ohne den Teil interactive erlaubte der Server jeden bestätigten Schreibvorgang, den sein Konto darf, und ohne interactive.inquiriesTo hängt ein Lauf keinen Abschnitt an.',
       '# maxPerRun ist 1, weil ein Lauf höchstens einmal schreibt. maxPerDay ist die höchste Zahl der Auslösungen des Zeitplans an einem UTC-Tag, gerechnet in der Zone aus ECCLIUM_TIME_ZONE, und eins mehr für einen Lauf von Hand.',
-      ...(calendar
+      ...(calendar || resource
         ? [
-            "# Soll die Freigabe enden, ergänzen Sie im Eintrag until: 'JJJJ-MM-TT' mit dem letzten Tag, höchstens 366 Tage voraus. Danach legt die Routine ihre Termine in die Freigabe-Warteschlange.",
+            `# Soll die Freigabe enden, ergänzen Sie im Eintrag until: 'JJJJ-MM-TT' mit dem letzten Tag, höchstens 366 Tage voraus. Danach legt die Routine ihre ${calendar ? 'Termine' : 'Anfragen'} in die Freigabe-Warteschlange.`,
+          ]
+        : []),
+      ...(resource
+        ? [
+            '# Jede Anfrage schickt den Verwaltern der Ressource sofort eine Mail, die sich nicht zurücknehmen lässt. Genehmigt ChurchTools Anfragen für die Ressource selbst, geht jede Anfrage der Routine in die Freigabe-Warteschlange.',
           ]
         : []),
     );
@@ -258,7 +289,9 @@ export function renderRoutineProposal(input: RoutineProposalInput): string {
     lines.push(
       calendar
         ? '# Die Kennung oder der Name des Kalenders hat eine Form, die die Richtlinie nicht annimmt. Darum kein Eintrag. Prüfen Sie den Kalender mit ct_calendars_list und den Namen aus output.scope.calendar.'
-        : '# Die Kennung der Kategorie, die GUID oder der Name der Seite hat eine Form, die die Richtlinie nicht annimmt. Darum kein Eintrag. Prüfen Sie die Seite mit ct_wiki_pages_list und den Namen aus output.scope.page.',
+        : resource
+          ? '# Die Kennung oder der Name der Ressource hat eine Form, die die Richtlinie nicht annimmt. Darum kein Eintrag. Prüfen Sie die Ressource mit ct_resources_list und den Namen aus output.scope.resource.'
+          : '# Die Kennung der Kategorie, die GUID oder der Name der Seite hat eine Form, die die Richtlinie nicht annimmt. Darum kein Eintrag. Prüfen Sie die Seite mit ct_wiki_pages_list und den Namen aus output.scope.page.',
     );
   }
   if (fits) {

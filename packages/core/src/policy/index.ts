@@ -29,6 +29,7 @@ export {
   type RoutineProposalInput,
   type RoutineProposalNote,
   type RoutineProposalPage,
+  type RoutineProposalResource,
   routineMaxPerDay,
 } from './routine-proposal.js';
 export {

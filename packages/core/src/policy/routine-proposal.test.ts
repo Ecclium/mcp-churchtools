@@ -179,6 +179,32 @@ describe('renderRoutineProposal', () => {
     expect(text).not.toContain('- routine:');
   });
 
+  it('writes the entry of a resource and names until and the mail', () => {
+    const text = renderRoutineProposal(
+      input({
+        tool: 'ct_bookings_create',
+        target: { resourceId: 13, name: 'Saal' },
+      }),
+    );
+    expect(inPolicy(text).unattended).toMatchObject([
+      {
+        target: { kind: 'resource', id: 13, name: 'Saal' },
+        tools: ['ct_bookings_create'],
+        maxPerRun: 1,
+        maxPerDay: 2,
+      },
+    ]);
+    expect(comments(text).join('\n')).toContain(
+      'ergänzen Sie im Eintrag until',
+    );
+    expect(comments(text).join('\n')).toContain('sofort eine Mail');
+    expect(text.split('\n').every(shown)).toBe(true);
+    const wrong = renderRoutineProposal(
+      input({ target: { resourceId: 0, name: 'Saal' } }),
+    );
+    expect(wrong).not.toContain('- routine:');
+  });
+
   it('writes no entry without a page, only the header and the notes', () => {
     const text = renderRoutineProposal(
       input({ target: undefined, notes: [{ kind: 'category_missing' }] }),

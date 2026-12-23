@@ -114,7 +114,7 @@ const client: WriteClient = {
     createBooking: unused,
     deleteBooking: unused,
     calendarFacts: unused,
-    resourceName: unused,
+    resourceFacts: unused,
   },
 };
 
@@ -159,6 +159,7 @@ const runOf = (): RunPlanRequest => ({
     rights: [{ module: 'churchwiki', right: 'edit category' }],
     editCategories: new Set([12]),
     editCalendars: new Set(),
+    bookResources: new Set(),
   },
   runWrites: createRunWrites(),
 });

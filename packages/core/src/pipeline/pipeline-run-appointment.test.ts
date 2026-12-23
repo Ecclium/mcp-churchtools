@@ -439,6 +439,11 @@ describe('a new appointment of a run', () => {
       requestOf({ accountTools: 'x' as never }),
       // An appointment and a page at once.
       { ...requestOf(), page: { categoryId: 12, title: 'Dienstplan' } },
+      // An appointment and a booking at once.
+      {
+        ...requestOf(),
+        booking: { ...appointment, resourceId: 13 },
+      } as unknown as RunWriteRequest,
       { ...requestOf(), appointment: undefined } as unknown as RunWriteRequest,
     ]) {
       expect(await pipeline.writeForRun(wrong)).toEqual({

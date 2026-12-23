@@ -62,7 +62,7 @@ const toSeal = (value: QueueEntryContent = content): QueueEntryToSeal => ({
 });
 
 describe('the reasons of the queue', () => {
-  it('name the six of the policy first, three of the way, the marking and the rights of a run, frozen', () => {
+  it('name the six of the policy first, three of the way, the marking, the rights and the resource of a run, frozen', () => {
     expect(queueReasons).toEqual([
       'queue_only',
       'no_entry',
@@ -75,6 +75,7 @@ describe('the reasons of the queue', () => {
       'too_long',
       'marker_changed',
       'rights_drift',
+      'resource_auto_accept',
     ]);
     expect(Object.isFrozen(queueReasons)).toBe(true);
   });

@@ -9,6 +9,8 @@ import { checkPolicy } from '../policy/check.js';
 import type { UnattendedEntry } from '../policy/schema.js';
 import {
   calendarEditRight,
+  bookingRequestRight,
+  bookResourcesOf,
   editCalendarsOf,
   editCategoriesOf,
   rightsBeyond,
@@ -45,18 +47,20 @@ const needsOf = (
   rights: readonly RightRef[],
   categories: readonly number[] = [],
   calendars: readonly number[] = [],
+  resources: readonly number[] = [],
 ): RunAccountNeeds => ({
   rights,
   editCategories: new Set(categories),
   editCalendars: new Set(calendars),
+  bookResources: new Set(resources),
 });
 
 // Values ChurchTools could send that the type of the rights does not name,
 // such as `false` or an ID as text.
 const granted = (value: unknown): GrantedRights => value as GrantedRights;
 
-describe('the categories and calendars the entries of an account write to', () => {
-  it('are those of the targets of categories, of pages and of calendars, each once', () => {
+describe('the targets the entries of an account write to', () => {
+  it('are those of the targets of categories, of pages, of calendars and of resources, each once', () => {
     const entries = entriesOf([
       routineEntry({ kind: 'wiki_category', id: 12, name: 'Berichte' }),
       routineEntry(
@@ -78,11 +82,13 @@ describe('the categories and calendars the entries of an account write to', () =
     ]);
     expect([...editCategoriesOf(entries)]).toEqual([12, 13]);
     expect([...editCalendarsOf(entries)]).toEqual([3]);
+    expect([...bookResourcesOf(entries)]).toEqual([4]);
   });
 
   it('are none without entries', () => {
     expect(editCategoriesOf([]).size).toBe(0);
     expect(editCalendarsOf([]).size).toBe(0);
+    expect(bookResourcesOf([]).size).toBe(0);
   });
 });
 
@@ -149,6 +155,19 @@ describe('the rights of an account beyond what its routines need', () => {
         needsOf([view], [12]),
       ),
     ).toEqual([wikiEditRight]);
+  });
+
+  it.each([
+    ['every resource at once', true, true],
+    ['a resource outside the entries', [13, 14], true],
+    ['the resources of the entries alone', [13], false],
+  ])('judge the right to request bookings for %s', (_name, value, wide) => {
+    expect(
+      rightsBeyond(
+        granted({ churchresource: { 'create bookings': value } }),
+        needsOf([bookingRequestRight], [], [], [13]),
+      ),
+    ).toEqual(wide ? [bookingRequestRight] : []);
   });
 
   // The right of calendars has the name of the one of the wiki, but its
