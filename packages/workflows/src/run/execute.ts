@@ -20,7 +20,11 @@
  * checks read through the same port and fill the blocks in place of steps
  * 1 to 3, and step 4 is the same.
  *
- * A run never writes here. What it gives is the section with what the
+ * A routine with an appointment reads nothing at all: its texts and times
+ * come from the routine and the period (`appointment.ts`, ADR 0084).
+ *
+ * A run never writes here. What it gives is the section, or the
+ * appointment, with what the
  * write needs: the period, the origin of the marking, the target and its
  * entry of the policy. A trial run is this call and nothing after it.
  *
@@ -54,7 +58,9 @@ import {
 
 import { checkBlockFields } from '../routine/check.js';
 import type { RoutineCheckName, RoutineOutput } from '../routine/schema.js';
+import type { Template } from '../routine/template.js';
 import { checkAnswer, type FilledBlocks } from './answer.js';
+import { appointmentOf, type RunAppointment } from './appointment.js';
 import { type CheckContext, hiddenTitle, runChecks } from './checks.js';
 import { datesRule, runDaysOf } from './days.js';
 import { readInputs, type RunRead } from './inputs.js';
@@ -80,7 +86,7 @@ export interface RunPorts {
    * routine with checks of the core.
    */
   readonly model?: GuardedModel;
-  /** What the checks of the core need, for a routine with checks. */
+  /** What a routine without a model needs: checks or an appointment. */
   readonly checks?: CheckContext;
   /** The checked policy. */
   readonly policy: Policy;
@@ -102,13 +108,18 @@ export type RunStep = 'input' | 'model' | 'answer' | 'content';
 /** How a run ended before the write. */
 export type RunResult =
   | {
-      /** The section is rendered and passed every check. */
+      /** The section or the appointment passed every check. */
       readonly kind: 'rendered';
       readonly routineId: string;
       /** The period of the run, such as `2026-W46`. */
       readonly period: string;
-      /** The section in the form to write, without the line of the marking. */
+      /**
+       * The section in the form to write, without the line of the marking;
+       * for an appointment, what a preview shows of it.
+       */
       readonly section: string;
+      /** The appointment, for an output in a calendar (ADR 0084). */
+      readonly appointment?: RunAppointment;
       /** Where it goes. */
       readonly output: RoutineOutput;
       /** The entry of the policy that allows a target in ChurchTools. */
@@ -131,7 +142,8 @@ export type RunResult =
       /**
        * The code: of a read or the model, or `run_calls_exhausted`,
        * `run_items_exhausted`, `run_prompt_too_large`, `run_person_unknown`,
-       * `run_page_date_missing` and `run_content_refused` of the engine.
+       * `run_page_date_missing`, `run_appointment_past` and
+       * `run_content_refused` of the engine.
        */
       readonly code: string;
       /** Whether a later try would end the same, so the trigger closes. */
@@ -180,6 +192,44 @@ export async function executeRun(
   const since = (from: number): number =>
     Math.min(Math.max(Math.round(clock.now() - from), 0), 86_400_000);
 
+  // An appointment: no reads, no model and no template. Its texts hold only
+  // the contact values of the policy (ADR 0084).
+  if (routine.output.target === 'calendar') {
+    // The composition root gives the zone with every routine without a
+    // model.
+    if (ports.checks === undefined) return failed('content', 'internal', true);
+    const made = appointmentOf(routine.output, trigger, {
+      timeZone: ports.checks.timeZone,
+      contacts: runContactKeys(ports.policy, []),
+      now: start,
+      preview: run.preview === true,
+    });
+    if (!made.ok) {
+      log.warn('run_appointment_refused');
+      return failed(
+        'content',
+        made.code,
+        true,
+        'violations' in made ? { violations: made.violations } : {},
+      );
+    }
+    log.info('run_rendered', { count: 1, durationMs: since(start) });
+    return Object.freeze({
+      kind: 'rendered',
+      routineId: routine.id,
+      period: trigger.period[routine.output.period],
+      section: made.preview,
+      appointment: made.appointment,
+      output: routine.output,
+      ...(run.target === undefined ? {} : { target: run.target }),
+      ...(run.credential === undefined ? {} : { credential: run.credential }),
+      calls: 0,
+      ...(run.preview === true ? { preview: true } : {}),
+    });
+  }
+  // The loader read a template for every other output.
+  const template = loaded.template as Template;
+
   // Renders the filled blocks, checks the whole section and gives what
   // the write needs.
   const rendered = (
@@ -195,7 +245,7 @@ export async function executeRun(
   ): RunResult => {
     const period = trigger.period[routine.output.period];
     const section = checkRunSection(
-      renderSection(loaded.template, blocks, period),
+      renderSection(template, blocks, period),
       contacts,
     );
     if (!section.ok) {
@@ -237,10 +287,7 @@ export async function executeRun(
   ): FilledBlocks => {
     const period = trigger.period[routine.output.period];
     const fits = (candidate: FilledBlocks): boolean =>
-      checkRunSection(
-        renderSection(loaded.template, candidate, period),
-        contacts,
-      ).ok;
+      checkRunSection(renderSection(template, candidate, period), contacts).ok;
     if (fits(blocks)) return blocks;
     const fitted: Record<string, readonly Readonly<Record<string, string>>[]> =
       {};

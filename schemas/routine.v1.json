@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RoutineV1",
-  "description": "A routine of Ecclium, version 1, in YAML or JSON. Not expressed here: generate or checks but not both, inputs with generate and never with checks, forEach only on an earlier input without a loop of its own, { field } only with forEach, min not above max, the names of the core for checks, a key that starts with the ID of the routine, the channels the core knows, the rules of the schedule beyond its five fields and the name period, which the template keeps; the loader refuses all of them as well.",
+  "description": "A routine of Ecclium, version 1, in YAML or JSON. Not expressed here: generate or checks but not both, a template with either, none of the four with an appointment, whose end is after its start, inputs with generate and never with checks, forEach only on an earlier input without a loop of its own, { field } only with forEach, min not above max, the names of the core for checks, a key that starts with the ID of the routine, the channels the core knows, the rules of the schedule beyond its five fields and the name period, which the template keeps; the loader refuses all of them as well.",
   "type": "object",
   "properties": {
     "schema": {
@@ -388,6 +388,86 @@
             "idempotencyKey"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "string",
+              "const": "calendar"
+            },
+            "tool": {
+              "type": "string",
+              "const": "ct_appointments_create"
+            },
+            "scope": {
+              "type": "object",
+              "properties": {
+                "calendar": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^\\P{Cc}+$"
+                }
+              },
+              "required": [
+                "calendar"
+              ],
+              "additionalProperties": false
+            },
+            "appointment": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 150,
+                  "pattern": "^(?:\\{\\{(?:period|month)\\}\\}|(?!\\{\\{)\\P{Cc})+$"
+                },
+                "day": {
+                  "type": "string",
+                  "maxLength": 5,
+                  "pattern": "^\\+(?:\\d{1,2}|[12]\\d{2}|3[0-5]\\d|36[0-6])d$"
+                },
+                "start": {
+                  "type": "string",
+                  "maxLength": 5,
+                  "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+                },
+                "end": {
+                  "type": "string",
+                  "maxLength": 5,
+                  "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000,
+                  "pattern": "^(?:\\{\\{(?:period|month)\\}\\}|(?!\\{\\{)(?:\\P{Cc}|\\n))+$"
+                }
+              },
+              "required": [
+                "title",
+                "day",
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "maxLength": 80,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}:\\{(?:isoWeek|date|month)\\}$"
+            }
+          },
+          "required": [
+            "target",
+            "tool",
+            "scope",
+            "appointment",
+            "idempotencyKey"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -415,7 +495,6 @@
     "schema",
     "id",
     "schedule",
-    "template",
     "output"
   ],
   "additionalProperties": false

@@ -175,7 +175,7 @@ export function accountText(code: AccountPipelineCode): string {
  */
 export function accountNamesFailedText(
   code: ErrorCode,
-  kind: 'categories' | 'pages',
+  kind: 'categories' | 'pages' | 'calendars',
 ): string {
   const what = kindNames[kind];
   return `ChurchTools gab dem Konto aus ‹--credential› die Namen der ${what} nicht heraus (Fehler ‹${code}›), darum schreibt Ecclium keinen Vorschlag. Prüfen Sie, ob das Token in ‹ct_token_<Alias>› gilt und ob das Konto die ${what} sehen darf, und rufen Sie den Befehl erneut auf.`;

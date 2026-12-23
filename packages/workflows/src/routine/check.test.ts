@@ -82,6 +82,26 @@ const withChecks = (): Record<string, unknown> => ({
   notify: [{ channel: 'stdout' }, { channel: 'file' }],
 });
 
+// A routine that writes an appointment, with its texts in the file itself.
+const withAppointment = (): Record<string, unknown> => ({
+  schema: 'routine.v1',
+  id: 'redaktionsschluss-gemeindebrief',
+  schedule: '0 6 1 * *',
+  output: {
+    target: 'calendar',
+    tool: 'ct_appointments_create',
+    scope: { calendar: 'Redaktion' },
+    appointment: {
+      title: 'Redaktionsschluss Gemeindebrief {{month}}',
+      day: '+14d',
+      start: '18:00',
+      end: '18:30',
+      description: 'Texte bitte bis dann abgeben.\nLauf {{period}}',
+    },
+    idempotencyKey: 'redaktionsschluss-gemeindebrief:{month}',
+  },
+});
+
 // A plain object at a path of the routine, to change it in place.
 const at = (
   value: Record<string, unknown>,
@@ -271,6 +291,146 @@ describe('checkRoutine with a valid routine', () => {
       }),
     );
     expect(result.ok).toBe(true);
+  });
+});
+
+describe('checkRoutine with an appointment', () => {
+  it('returns it with its period, deeply frozen and without a template', () => {
+    const result = checkRoutine(
+      changed(withAppointment, (r) => {
+        at(r, 'output.scope')['calendar'] = 'Bu\u0308ro';
+      }),
+    );
+    if (!result.ok) throw new Error(result.code);
+    expect(result.routine).toEqual({
+      schema: 'routine.v1',
+      id: 'redaktionsschluss-gemeindebrief',
+      schedule: '0 6 1 * *',
+      inputs: [],
+      output: {
+        ...(withAppointment()['output'] as object),
+        scope: { calendar: 'B\u00fcro' },
+        period: 'month',
+      },
+      notify: [],
+    });
+    const { output } = result.routine;
+    if (output.target !== 'calendar') throw new Error('no appointment');
+    expect(Object.isFrozen(output)).toBe(true);
+    expect(Object.isFrozen(output.appointment)).toBe(true);
+    expect(routineBlocks(result.routine)).toEqual({});
+  });
+
+  it.each([
+    ['title', 'x'.repeat(routineLimits.appointmentTitle)],
+    ['title', '{{period}} {{month}}'],
+    ['title', 'Block { und }}'],
+    ['day', '+0d'],
+    ['day', `+${String(routineLimits.appointmentDays)}d`],
+    ['start', '00:00'],
+    ['end', '23:59'],
+    ['description', 'x'.repeat(routineLimits.appointmentDescription)],
+  ])('takes %s with %s', (name, value) => {
+    expect(
+      checkRoutine(
+        changed(withAppointment, (r) => {
+          at(r, 'output.appointment')[name] = value;
+        }),
+      ).ok,
+    ).toBe(true);
+  });
+
+  it.each([
+    ['title', ''],
+    ['title', 'x'.repeat(routineLimits.appointmentTitle + 1)],
+    ['title', 'Zwei\nZeilen'],
+    // Only the period and the month: no value a run read or a model wrote.
+    ['title', 'Schluss {{titel}}'],
+    ['title', 'Schluss {{ month }}'],
+    ['description', '{{#liste}}x{{/liste}}'],
+    ['description', 'Glocke\u0007'],
+    ['description', 'x'.repeat(routineLimits.appointmentDescription + 1)],
+    ['day', '-1d'],
+    ['day', '14'],
+    ['day', '2026-11-15'],
+    ['day', `+${String(routineLimits.appointmentDays + 1)}d`],
+    ['start', '24:00'],
+    ['start', '6:00'],
+    ['end', '18:60'],
+  ])('refuses %s with %j', (name, value) => {
+    expect(
+      checkRoutine(
+        changed(withAppointment, (r) => {
+          at(r, 'output.appointment')[name] = value;
+        }),
+      ),
+    ).toMatchObject({ ok: false, field: `output.appointment.${name}` });
+  });
+
+  it.each(['18:00', '17:59'])('refuses an end at %s', (end) => {
+    expect(
+      checkRoutine(
+        changed(withAppointment, (r) => {
+          at(r, 'output.appointment')['end'] = end;
+        }),
+      ),
+    ).toEqual({
+      ok: false,
+      code: 'routine_contradiction',
+      field: 'output.appointment.end',
+    });
+  });
+
+  // Nothing a run reads and no model may reach a calendar (ADR 0084).
+  it.each([
+    ['inputs', () => withModel()['inputs']],
+    ['generate', () => withModel()['generate']],
+    ['checks', () => withChecks()['checks']],
+    ['template', () => 'templates/termin.md'],
+  ])('refuses %s beside it', (name, value) => {
+    expect(
+      checkRoutine(
+        changed(withAppointment, (r) => {
+          r[name] = value();
+        }),
+      ),
+    ).toEqual({ ok: false, code: 'routine_contradiction', field: name });
+  });
+
+  it.each(['repeat', 'allDay', 'id'])('knows no field %s', (name) => {
+    expect(
+      checkRoutine(
+        changed(withAppointment, (r) => {
+          at(r, 'output.appointment')[name] = true;
+        }),
+      ).ok,
+    ).toBe(false);
+  });
+
+  it.each(['ct_appointments_update', 'ct_bookings_request'])(
+    'refuses the tool %s',
+    (tool) => {
+      expect(
+        checkRoutine(
+          changed(withAppointment, (r) => {
+            at(r, 'output')['tool'] = tool;
+          }),
+        ),
+      ).toMatchObject({ ok: false, field: 'output.tool' });
+    },
+  );
+
+  it.each([
+    ['a model', withModel],
+    ['checks', withChecks],
+  ])('still wants a template for a routine with %s', (_name, base) => {
+    expect(
+      checkRoutine(
+        changed(base, (r) => {
+          delete r['template'];
+        }),
+      ),
+    ).toEqual({ ok: false, code: 'routine_invalid', field: 'template' });
   });
 });
 
@@ -761,13 +921,7 @@ describe('routineJsonSchema', () => {
       properties: Record<string, Record<string, unknown>>;
       required: string[];
     };
-    expect(schema.required).toEqual([
-      'schema',
-      'id',
-      'schedule',
-      'template',
-      'output',
-    ]);
+    expect(schema.required).toEqual(['schema', 'id', 'schedule', 'output']);
     expect(schema.properties['schema']).toMatchObject({ const: 'routine.v1' });
     const generate = schema.properties['generate'] as {
       properties: {

@@ -10,6 +10,7 @@
  */
 export type { ContentCheckResult } from '../content/index.js';
 export {
+  checkRunLines,
   checkRunSection,
   checkRunText,
   escapeRunText,

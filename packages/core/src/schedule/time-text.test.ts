@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isMidnightIn, spanTextOf, timeTextOf } from './calendar-time.js';
+import { isMidnightIn, spanTextOf, timeTextOf } from './time-text.js';
 
 // The times of appointments and bookings as a person reads them before a
 // write: in UTC unless the operator names a zone (ADR 0072).

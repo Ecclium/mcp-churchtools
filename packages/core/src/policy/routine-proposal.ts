@@ -2,8 +2,8 @@
  * A proposal for the entry of a routine in the unattended part of the
  * policy (ADR 0032), as `ecclium policy init --routine` writes it to
  * stdout for the operator to check: the page of the output of the routine
- * as a target `wiki_page` with its category, its GUID and its name, the
- * alias of the account, the tool of the output and the limits of a run and
+ * as a target `wiki_page` with its category, its GUID and its name, or its
+ * calendar as a target `calendar` with ID and name (ADR 0084), the alias of the account, the tool of the output and the limits of a run and
  * a day.
  *
  * Why only the entry: the text is one item of the list `unattended`,
@@ -40,6 +40,12 @@ export type RoutineProposalNote =
   | { readonly kind: 'page_missing' }
   /** More than one page carries the name of the routine. */
   | { readonly kind: 'page_ambiguous' }
+  /** No calendar with the name of the routine reached the account. */
+  | { readonly kind: 'calendar_missing' }
+  /** More than one calendar carries the name of the routine. */
+  | { readonly kind: 'calendar_ambiguous' }
+  /** ChurchTools shows the calendar without a sign-in (ADR 0084). */
+  | { readonly kind: 'calendar_public' }
   /**
    * A list was longer than the command reads, so the page may be in the
    * rest or have a twin there.
@@ -47,7 +53,7 @@ export type RoutineProposalNote =
   | { readonly kind: 'list_too_long'; readonly entries: number }
   /**
    * A name arrived changed by the redaction and counted as no match;
-   * with a missing category or page only.
+   * with a missing category, page or calendar only.
    */
   | { readonly kind: 'names_changed' }
   /** The routine wishes the level standard for its call of the model. */
@@ -70,6 +76,13 @@ export interface RoutineProposalPage {
   readonly name: string;
 }
 
+/** The calendar of the output of a routine, as ChurchTools named it. */
+export interface RoutineProposalCalendar {
+  readonly calendarId: number;
+  /** The name the entry expects, as the routine names the calendar. */
+  readonly name: string;
+}
+
 /** What a proposal for a routine is made of. */
 export interface RoutineProposalInput {
   /** The ID of the routine. */
@@ -78,8 +91,8 @@ export interface RoutineProposalInput {
   readonly credential: string;
   /** The write tool of the output of the routine. */
   readonly tool: string;
-  /** The page, or undefined when the notes say why there is none. */
-  readonly page?: RoutineProposalPage;
+  /** The target, or undefined when the notes say why there is none. */
+  readonly target?: RoutineProposalPage | RoutineProposalCalendar;
   /** The most triggers of the schedule on one UTC day. */
   readonly triggersPerDay: number;
   /** The notes, in any order; each kind stands once, in a fixed order. */
@@ -113,8 +126,11 @@ const noteOrder: readonly RoutineProposalNote['kind'][] = Object.freeze([
   'category_missing',
   'page_missing',
   'page_ambiguous',
+  'calendar_missing',
+  'calendar_ambiguous',
   'list_too_long',
   'names_changed',
+  'calendar_public',
   'existing',
   'redaction_standard',
   'checks',
@@ -135,6 +151,12 @@ const noteText = (note: RoutineProposalNote, withEntry: boolean): string => {
       return '# In der Kategorie steht keine Seite mit dem Namen aus output.scope.page, oder das Konto darf die Seiten der Kategorie nicht sehen. Ein Lauf legt keine Seite an: Legen Sie die Seite von Hand an und rufen Sie den Befehl erneut auf. Darum kein Eintrag.';
     case 'page_ambiguous':
       return '# Mehr als eine Seite trägt den Namen aus output.scope.page. Darum kein Eintrag. Tragen Sie die richtige Seite mit ihrer GUID von Hand ein, ct_wiki_pages_list zeigt sie.';
+    case 'calendar_missing':
+      return '# Einen Kalender mit dem Namen aus output.scope.calendar nennt ChurchTools dem Konto nicht: Es gibt ihn nicht, oder das Konto darf ihn nicht sehen. Darum kein Eintrag. Prüfen Sie den Namen in der Routine und die Rechte des Kontos in ChurchTools und rufen Sie den Befehl erneut auf.';
+    case 'calendar_ambiguous':
+      return '# Mehr als ein Kalender trägt den Namen aus output.scope.calendar. Darum kein Eintrag. Tragen Sie den richtigen Kalender mit seiner Kennung von Hand ein, ct_calendars_list zeigt sie.';
+    case 'calendar_public':
+      return '# Der Kalender ist öffentlich: Einen Termin der Routine sehen sofort auch Menschen ohne Anmeldung.';
     case 'list_too_long':
       return `# Die Liste der Seiten der Kategorie ist länger als die ${grouped(note.entries)} Einträge, die Ecclium liest. Darum kein Eintrag. Tragen Sie die Seite von Hand ein.`;
     case 'names_changed':
@@ -155,19 +177,31 @@ const noteText = (note: RoutineProposalNote, withEntry: boolean): string => {
   }
 };
 
-// Whether the page fits a target of the policy as it is.
-const pageFits = (page: RoutineProposalPage): boolean =>
-  Number.isSafeInteger(page.categoryId) &&
-  page.categoryId >= 1 &&
-  page.categoryId <= policyLimits.id &&
-  wikiPageGuidPattern().test(page.guid) &&
-  policyNameFits(page.name);
+const idFits = (id: number): boolean =>
+  Number.isSafeInteger(id) && id >= 1 && id <= policyLimits.id;
+
+// The target as the policy writes it, or undefined for one it would not
+// take.
+const targetText = (
+  target: RoutineProposalPage | RoutineProposalCalendar,
+): string | undefined => {
+  if (!policyNameFits(target.name)) return undefined;
+  const name = yamlQuoted(target.name);
+  if ('calendarId' in target) {
+    return idFits(target.calendarId)
+      ? `{ kind: calendar, id: ${String(target.calendarId)}, name: ${name} }`
+      : undefined;
+  }
+  return idFits(target.categoryId) && wikiPageGuidPattern().test(target.guid)
+    ? `{ kind: wiki_page, categoryId: ${String(target.categoryId)}, guid: ${yamlQuoted(target.guid.toLowerCase())}, name: ${name} }`
+    : undefined;
+};
 
 /**
  * Writes the proposal for a routine: a header, the notes as comments and,
- * with a page that fits, the one entry. Lines end in a line break.
+ * with a target that fits, the one entry. Lines end in a line break.
  *
- * @param input - The routine, the alias, the tool, the page, the most
+ * @param input - The routine, the alias, the tool, the target, the most
  *   triggers on one UTC day and the notes.
  * @returns The text.
  * @throws {TypeError} When the routine, the alias or the tool has another
@@ -178,7 +212,7 @@ const pageFits = (page: RoutineProposalPage): boolean =>
  *   routine: 'dienstplan-report',
  *   credential: 'berichte',
  *   tool: 'ct_wiki_page_append_section',
- *   page: { categoryId: 7, guid: '00000000-0000-4000-8000-000000000001', name: 'Dienstplan' },
+ *   target: { categoryId: 7, guid: '00000000-0000-4000-8000-000000000001', name: 'Dienstplan' },
  *   triggersPerDay: 1,
  *   notes: [],
  * });
@@ -193,8 +227,10 @@ export function renderRoutineProposal(input: RoutineProposalInput): string {
   ) {
     throw new TypeError('The routine, the alias or the tool has another form.');
   }
-  const { page } = input;
-  const fits = page !== undefined && pageFits(page);
+  const { target } = input;
+  const written = target === undefined ? undefined : targetText(target);
+  const fits = written !== undefined;
+  const calendar = target !== undefined && 'calendarId' in target;
   const lines = [
     '# Vorschlag von «ecclium policy init --routine» für einen Eintrag im Teil unattended der Richtlinie.',
     '# Grundlage: die Routine aus ECCLIUM_ROUTINES_DIR und die Namen, die ChurchTools dem Konto aus --credential nennt.',
@@ -203,6 +239,11 @@ export function renderRoutineProposal(input: RoutineProposalInput): string {
     lines.push(
       '# Fügen Sie den Eintrag in die Liste unattended der Datei aus ECCLIUM_POLICY_FILE ein, statt die Datei zu ersetzen, und rücken Sie ihn so weit ein wie die anderen Punkte der Liste. Fehlt die Liste, beginnen Sie sie mit der Zeile unattended:. Allein ist der Eintrag keine Richtlinie: Ohne den Teil interactive erlaubte der Server jeden bestätigten Schreibvorgang, den sein Konto darf, und ohne interactive.inquiriesTo hängt ein Lauf keinen Abschnitt an.',
       '# maxPerRun ist 1, weil ein Lauf höchstens einmal schreibt. maxPerDay ist die höchste Zahl der Auslösungen des Zeitplans an einem UTC-Tag, gerechnet in der Zone aus ECCLIUM_TIME_ZONE, und eins mehr für einen Lauf von Hand.',
+      ...(calendar
+        ? [
+            "# Soll die Freigabe enden, ergänzen Sie im Eintrag until: 'JJJJ-MM-TT' mit dem letzten Tag, höchstens 366 Tage voraus. Danach legt die Routine ihre Termine in die Freigabe-Warteschlange.",
+          ]
+        : []),
     );
   } else {
     lines.push(
@@ -213,9 +254,11 @@ export function renderRoutineProposal(input: RoutineProposalInput): string {
     const note = input.notes.find((candidate) => candidate.kind === kind);
     if (note !== undefined) lines.push(noteText(note, fits));
   }
-  if (page !== undefined && !fits) {
+  if (target !== undefined && !fits) {
     lines.push(
-      '# Die Kennung der Kategorie, die GUID oder der Name der Seite hat eine Form, die die Richtlinie nicht annimmt. Darum kein Eintrag. Prüfen Sie die Seite mit ct_wiki_pages_list und den Namen aus output.scope.page.',
+      calendar
+        ? '# Die Kennung oder der Name des Kalenders hat eine Form, die die Richtlinie nicht annimmt. Darum kein Eintrag. Prüfen Sie den Kalender mit ct_calendars_list und den Namen aus output.scope.calendar.'
+        : '# Die Kennung der Kategorie, die GUID oder der Name der Seite hat eine Form, die die Richtlinie nicht annimmt. Darum kein Eintrag. Prüfen Sie die Seite mit ct_wiki_pages_list und den Namen aus output.scope.page.',
     );
   }
   if (fits) {
@@ -224,7 +267,7 @@ export function renderRoutineProposal(input: RoutineProposalInput): string {
       // or a switch, and the policy takes only a text.
       `- routine: ${yamlQuoted(routine)}`,
       `  credential: ${yamlQuoted(credential)}`,
-      `  target: { kind: wiki_page, categoryId: ${String(page.categoryId)}, guid: ${yamlQuoted(page.guid.toLowerCase())}, name: ${yamlQuoted(page.name)} }`,
+      `  target: ${written}`,
       `  tools: [${tool}]`,
       '  maxPerRun: 1',
       `  maxPerDay: ${String(routineMaxPerDay(input.triggersPerDay))}`,

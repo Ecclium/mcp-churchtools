@@ -25,6 +25,7 @@ export {
 } from './proposal.js';
 export {
   renderRoutineProposal,
+  type RoutineProposalCalendar,
   type RoutineProposalInput,
   type RoutineProposalNote,
   type RoutineProposalPage,

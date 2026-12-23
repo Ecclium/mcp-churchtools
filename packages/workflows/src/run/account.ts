@@ -26,8 +26,7 @@ import type { PreparedRun } from './prepare.js';
  * The tools of the prepared routines whose entries of the policy name an
  * alias, and for the alias `runner` also of those without an entry: the
  * read tools of their inputs and of their checks of the core and the write
- * tool of an output in the wiki,
- * each once, in the order of the names. Only a routine that
+ * tool of an output in ChurchTools, each once, in the order of the names. Only a routine that
  * passed its preparation counts, so that every tool is one the catalog
  * knows and a routine that never runs widens nothing.
  *
@@ -51,7 +50,7 @@ export function accountToolsOf(
       for (const tool of checkTools[check]) tools.add(tool);
     }
     const { output } = run.loaded.routine;
-    if (output.target === 'wiki') tools.add(output.tool);
+    if (output.target !== 'draft') tools.add(output.tool);
   }
   return Object.freeze([...tools].sort());
 }

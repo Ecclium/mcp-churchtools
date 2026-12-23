@@ -128,6 +128,25 @@ const routineValueOf = (id: string, options: RoutineOptions = {}) => ({
         },
 });
 
+// A routine that adds an appointment (ADR 0084).
+const calendarValueOf = (id: string, calendar = 'Redaktion') => ({
+  schema: 'routine.v1',
+  id,
+  schedule: '0 6 1 * *',
+  output: {
+    target: 'calendar',
+    tool: 'ct_appointments_create',
+    scope: { calendar },
+    appointment: {
+      title: 'Redaktionsschluss {{month}}',
+      day: '+14d',
+      start: '18:00',
+      end: '18:30',
+    },
+    idempotencyKey: `${id}:{month}`,
+  },
+});
+
 // A routine with the checks of the core instead of a model.
 const checksValueOf = (id: string) => ({
   schema: 'routine.v1',
@@ -189,6 +208,12 @@ interface SetupOptions {
   }[];
   /** The pages of the wiki. */
   readonly pages?: readonly FakePage[];
+  /** The calendars the account sees, the internal «Redaktion» by default. */
+  readonly calendars?: readonly {
+    readonly id: number;
+    readonly name: string;
+    readonly isPublic?: boolean;
+  }[];
 }
 
 const setup = (options: SetupOptions = {}) => {
@@ -280,6 +305,25 @@ const setup = (options: SetupOptions = {}) => {
         return {
           statusCode: 200,
           data: JSON.stringify({ data: wiki.categories }),
+          responseOptions: json,
+        };
+      })
+      .persist();
+    double
+      .intercept({ path: '/api/calendars', method: 'GET', headers: login() })
+      .reply((request) => {
+        sawRequest(request);
+        return {
+          statusCode: 200,
+          data: JSON.stringify({
+            data: (options.calendars ?? [{ id: 8, name: 'Redaktion' }]).map(
+              (calendar) => ({
+                isPublic: false,
+                isPrivate: false,
+                ...calendar,
+              }),
+            ),
+          }),
           responseOptions: json,
         };
       })
@@ -714,6 +758,92 @@ describe('ecclium policy init --routine', () => {
     const checks = await run({ routine: 'pruefung-test' });
     expect(checks.code).toBe(0);
     expect(comments(checks.stdout).at(-1)).toContain('feste Prüfungen');
+  });
+
+  describe('for an appointment', () => {
+    const calendarRun = async (
+      options: SetupOptions = {},
+      calendar?: string,
+    ) => {
+      const t = setup({
+        routines: { [routineId]: calendarValueOf(routineId, calendar) },
+        ...options,
+      });
+      return { ...t, result: await t.run() };
+    };
+
+    it('proposes the entry of the calendar, which the policy takes, with the account of the alias', async () => {
+      const { result, authorizations, accountToken, auditLines } =
+        await calendarRun();
+      expect(result.code).toBe(0);
+      expect(result.stdout.slice(-6)).toEqual([
+        `- routine: "${routineId}"`,
+        '  credential: "berichte"',
+        '  target: { kind: calendar, id: 8, name: "Redaktion" }',
+        '  tools: [ct_appointments_create]',
+        '  maxPerRun: 1',
+        '  maxPerDay: 2',
+      ]);
+      expect(comments(result.stdout).at(-1)).toContain('until');
+      expect(comments(result.stdout).join('\n')).not.toContain('öffentlich');
+      expect(authorizations()).toEqual([`Login ${accountToken.value}`]);
+      expect(
+        auditLines()
+          .filter((line) => line['type'] === 'tool_call')
+          .map((line) => line['tool']),
+      ).toEqual(['ct_calendars_list']);
+    });
+
+    it('matches the name in NFC and says that a calendar is public', async () => {
+      const { result } = await calendarRun(
+        { calendars: [{ id: 9, name: 'Bu\u0308ro', isPublic: true }] },
+        'B\u00fcro',
+      );
+      expect(result.stdout).toContain(
+        '  target: { kind: calendar, id: 9, name: "B\u00fcro" }',
+      );
+      expect(comments(result.stdout).at(-1)).toContain(
+        'Der Kalender ist öffentlich',
+      );
+    });
+
+    it.each([
+      [
+        'a calendar the account does not see',
+        [{ id: 9, name: 'Jugend' }],
+        'nennt ChurchTools dem Konto nicht',
+      ],
+      [
+        'two calendars of the name',
+        [
+          { id: 8, name: 'Redaktion' },
+          { id: 9, name: 'Redaktion' },
+        ],
+        'Mehr als ein Kalender',
+      ],
+      [
+        'a name the redaction changed',
+        [{ id: 8, name: 'Redaktion\u200b' }],
+        'verändert an',
+      ],
+    ])('writes only comments for %s', async (_case, calendars, note) => {
+      const { result } = await calendarRun({ calendars });
+      expect(result.code).toBe(0);
+      expect(comments(result.stdout)).toEqual(result.stdout);
+      expect(result.stdout.at(-1)).toContain(note);
+    });
+
+    it('ends with 69 when ChurchTools gives no calendars', async () => {
+      const t = setup({
+        routines: { [routineId]: calendarValueOf(routineId) },
+      });
+      t.wiki.accepted = t.serverCanary;
+      const result = await t.run();
+      expect(result.code).toBe(69);
+      expect(result.stderr[0]).toBe(
+        accountNamesFailedText('auth', 'calendars'),
+      );
+    });
   });
 
   it('proposes nothing for a draft and asks ChurchTools nothing', async () => {

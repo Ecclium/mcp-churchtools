@@ -69,7 +69,7 @@ export const routineFieldMeanings: Readonly<Record<string, string>> =
     schedule:
       'Zeitplan mit fünf Feldern, siehe «Zeitplan». Die Zeitzone kommt aus `ECCLIUM_TIME_ZONE`.',
     inputs:
-      'Was ein Lauf liest, bevor das Modell etwas sieht. Pflicht mit `generate`, mit `checks` nicht erlaubt, siehe «Eingaben».',
+      'Was ein Lauf liest, bevor das Modell etwas sieht. Pflicht mit `generate`, mit `checks` und beim Ziel `calendar` nicht erlaubt, siehe «Eingaben».',
     'inputs[].name':
       'Name der Eingabe, unter dem das Modell ihre Daten sieht und eine spätere Eingabe sie mit `forEach` nennt.',
     'inputs[].tool':
@@ -84,7 +84,7 @@ export const routineFieldMeanings: Readonly<Record<string, string>> =
     'inputs[].maxItems':
       'Wie viele Einträge die Eingabe höchstens liefert, über alle ihre Aufrufe zusammen.',
     generate:
-      'Der Schritt mit einem Sprachmodell. Eine Routine hat ihn oder `checks`, nicht beides.',
+      'Der Schritt mit einem Sprachmodell. Eine Routine hat ihn oder `checks`, nicht beides, beim Ziel `calendar` keines davon.',
     'generate.prompt':
       'Pfad der Prompt-Datei in Markdown, im Ordner der Routinen oder einem Ordner darunter, etwa `prompts/dienstplan-report.md`.',
     'generate.model':
@@ -117,15 +117,26 @@ export const routineFieldMeanings: Readonly<Record<string, string>> =
     'checks[].maxItems':
       'Wie viele Einträge der Block der Prüfung höchstens hat.',
     template:
-      'Pfad der Vorlage in Markdown, im Ordner der Routinen oder einem Ordner darunter, siehe «Vorlage».',
+      'Pfad der Vorlage in Markdown, im Ordner der Routinen oder einem Ordner darunter, siehe «Vorlage». Pflicht, ausser beim Ziel `calendar`, das keine hat.',
     output: 'Wohin das Ergebnis eines Laufs geht, siehe «Ziele».',
     'output.target': 'Art des Ziels, siehe «Ziele».',
     'output.tool':
-      'Nur bei `wiki`: das Schreib-Tool. Heute nur `ct_wiki_page_append_section`, das einen eigenen Abschnitt je Periode anhängt.',
+      'Nur bei `wiki` und `calendar`: das Schreib-Tool. Bei `wiki` nur `ct_wiki_page_append_section`, das einen eigenen Abschnitt je Periode anhängt, bei `calendar` nur `ct_appointments_create`, das einen neuen Termin anlegt.',
     'output.scope':
-      'Nur bei `wiki`: die Seite über ihre Namen. Die Richtlinie bindet sie an Kennungen.',
-    'output.scope.category': 'Name der Kategorie des Wikis.',
-    'output.scope.page': 'Titel der Seite.',
+      'Nur bei `wiki` und `calendar`: die Seite oder der Kalender über den Namen. Die Richtlinie bindet sie an Kennungen.',
+    'output.scope.category': 'Nur bei `wiki`: Name der Kategorie des Wikis.',
+    'output.scope.page': 'Nur bei `wiki`: Titel der Seite.',
+    'output.scope.calendar': 'Nur bei `calendar`: Name des Kalenders.',
+    'output.appointment':
+      'Nur bei `calendar`: der Termin, den ein Lauf anlegt, siehe «Termine».',
+    'output.appointment.title':
+      'Titel des Termins in einer Zeile. `{{month}}` und `{{period}}` sind erlaubt, siehe «Termine».',
+    'output.appointment.day': `Tag des Termins, gezählt ab dem ersten Tag der Periode, von \`+0d\` bis \`+${swiss(routineLimits.appointmentDays)}d\`, siehe «Termine».`,
+    'output.appointment.start':
+      'Beginn wie `18:00`, in der Zeitzone aus `ECCLIUM_TIME_ZONE`.',
+    'output.appointment.end': 'Ende am selben Tag, nach dem Beginn.',
+    'output.appointment.description':
+      'Beschreibung des Termins als reiner Text, auch mit mehreren Zeilen und mit denselben Platzhaltern wie der Titel.',
     'output.channel': `Nur bei \`draft\`: der Kanal. Im freien Kern ${draftChannels.map((channel) => `\`${channel}\``).join(', ')}.`,
     'output.idempotencyKey':
       'Kennung der Routine, ein Doppelpunkt und genau einer der Platzhalter `{isoWeek}`, `{date}` oder `{month}`, etwa `dienstplan-report:{isoWeek}`. Er legt die Periode fest, siehe «Ziele».',
@@ -183,6 +194,11 @@ const childRows = (
   nodes: readonly JsonSchemaNode[],
   path: string,
 ): FieldRow[] => {
+  // The objects of several branches are one object with the fields of all,
+  // so that a field of one kind of target reads as optional here as well.
+  if (nodes.length > 1 && nodes.every(hasProperties)) {
+    return fieldRows({ oneOf: nodes }, `${path}.`);
+  }
   const rows: FieldRow[] = [];
   for (const node of nodes) {
     if (node.type === 'array' && node.items !== undefined) {
@@ -280,7 +296,7 @@ export function renderRoutineSchema(): string {
       $schema,
       title: 'RoutineV1',
       description:
-        'A routine of Ecclium, version 1, in YAML or JSON. Not expressed here: generate or checks but not both, inputs with generate and never with checks, forEach only on an earlier input without a loop of its own, { field } only with forEach, min not above max, the names of the core for checks, a key that starts with the ID of the routine, the channels the core knows, the rules of the schedule beyond its five fields and the name period, which the template keeps; the loader refuses all of them as well.',
+        'A routine of Ecclium, version 1, in YAML or JSON. Not expressed here: generate or checks but not both, a template with either, none of the four with an appointment, whose end is after its start, inputs with generate and never with checks, forEach only on an earlier input without a loop of its own, { field } only with forEach, min not above max, the names of the core for checks, a key that starts with the ID of the routine, the channels the core knows, the rules of the schedule beyond its five fields and the name period, which the template keeps; the loader refuses all of them as well.',
       ...rest,
     },
     null,
@@ -325,6 +341,26 @@ const example = [
   '  tool: ct_wiki_page_append_section',
   '  scope: { category: Berichte, page: Dienstplan-Auswertung }',
   "  idempotencyKey: 'dienstplan-report:{isoWeek}'",
+  'notify:',
+  '  - channel: stdout',
+];
+
+const appointmentExample = [
+  '# Jeden Monat der Redaktionsschluss am 15., angelegt am Ersten.',
+  'schema: routine.v1',
+  'id: redaktionsschluss-gemeindebrief',
+  "schedule: '0 6 1 * *'",
+  'output:',
+  '  target: calendar',
+  '  tool: ct_appointments_create',
+  '  scope: { calendar: Redaktion }',
+  '  appointment:',
+  "    title: 'Redaktionsschluss Gemeindebrief {{month}}'",
+  "    day: '+14d'",
+  "    start: '18:00'",
+  "    end: '18:30'",
+  '    description: Bitte bis dann alle Texte abgeben.',
+  "  idempotencyKey: 'redaktionsschluss-gemeindebrief:{month}'",
   'notify:',
   '  - channel: stdout',
 ];
@@ -403,7 +439,7 @@ export function renderRoutinesReference(): string {
     '',
     '<!-- Erzeugt aus dem Schema im Paket der Workflows. Ändern Sie den Code und rufen Sie pnpm docs:generate auf, nicht diese Datei. -->',
     '',
-    'Eine Routine beschreibt einen wiederkehrenden Ablauf: wann er läuft, was er in ChurchTools liest, wie ein Sprachmodell oder eine feste Prüfung daraus Blöcke mit festen Feldern füllt, in welche Vorlage die Blöcke kommen und wohin das Ergebnis geht ([ADR 0033](adr/0033-runner-modell-ohne-werkzeuge.md)). Das Modell bekommt nur Daten und die Form der Antwort, nie ein Tool. Ziel und Aktion stehen fest, bevor es etwas sieht, und die Richtlinie entscheidet, ob ein Lauf dorthin schreiben darf ([Richtlinie](policy.md)).',
+    'Eine Routine beschreibt einen wiederkehrenden Ablauf: wann er läuft, was er in ChurchTools liest, wie ein Sprachmodell oder eine feste Prüfung daraus Blöcke mit festen Feldern füllt, in welche Vorlage die Blöcke kommen und wohin das Ergebnis geht ([ADR 0033](adr/0033-runner-modell-ohne-werkzeuge.md)). Eine Routine kann auch ohne Modell und ohne Vorlage einen wiederkehrenden Termin anlegen, dessen Texte in ihr selbst stehen ([ADR 0084](adr/0084-termine-aus-routinen.md)). Das Modell bekommt nur Daten und die Form der Antwort, nie ein Tool. Ziel und Aktion stehen fest, bevor es etwas sieht, und die Richtlinie entscheidet, ob ein Lauf dorthin schreiben darf ([Richtlinie](policy.md)).',
     '',
     `Stand: ${routinesState}`,
     '',
@@ -438,7 +474,7 @@ export function renderRoutinesReference(): string {
       ]),
     ),
     '',
-    '«Pflicht» heisst: in jeder Routine, die den Teil darüber hat. Ein Feld, das nur eine Art von Ziel oder Prüfung kennt, etwa `output.scope` für `wiki` oder `checks[].olderThanDays` für `stalePages`, steht mit «nein» und ist für diese Art Pflicht.',
+    '«Pflicht» heisst: in jeder Routine, die den Teil darüber hat. Ein Feld, das nur eine Art von Ziel oder Prüfung kennt, etwa `output.scope.page` für `wiki` oder `checks[].olderThanDays` für `stalePages`, steht mit «nein» und ist für diese Art Pflicht.',
     '',
     'Namen von Eingaben, Blöcken und Feldern bestehen aus Kleinbuchstaben, Ziffern und `_` und beginnen mit einem Buchstaben. Der Name `period` gehört der Vorlage.',
     '',
@@ -500,11 +536,29 @@ export function renderRoutinesReference(): string {
     '## Ziele',
     '',
     '- `wiki` hängt mit `ct_wiki_page_append_section` einen eigenen Abschnitt je Periode an die Seite in `scope` an. Ein zweiter Lauf derselben Periode ändert diesen Abschnitt oder lässt ihn stehen, er verdoppelt ihn nie. Die Seite braucht einen Eintrag im Teil `unattended` der Richtlinie, sonst startet die Routine nicht. Ecclium sucht die Seite selbst, legt nie eine an und schreibt nicht, wenn es sie nicht gibt oder ihr Titel in der Kategorie zweimal vorkommt.',
-    '- Ein Lauf mit Ziel `wiki` liest und schreibt mit dem Konto, das die Einträge seiner Routine als `credential` nennen: mit dem Token aus der Datei `ct_token_<credential>` im Ordner aus `ECCLIUM_RUNNER_TOKENS_DIR` ([Konfiguration](configuration.md)), bei jedem Lauf neu gelesen. Ist `ECCLIUM_RUNNER_TOKENS_DIR` nicht gesetzt, fehlt die Datei oder weist Ecclium sie ab, läuft die Routine nicht, auch nicht mit dem Token des Servers.',
+    '- Ein Lauf mit Ziel `wiki` oder `calendar` liest und schreibt mit dem Konto, das die Einträge seiner Routine als `credential` nennen: mit dem Token aus der Datei `ct_token_<credential>` im Ordner aus `ECCLIUM_RUNNER_TOKENS_DIR` ([Konfiguration](configuration.md)), bei jedem Lauf neu gelesen. Ist `ECCLIUM_RUNNER_TOKENS_DIR` nicht gesetzt, fehlt die Datei oder weist Ecclium sie ab, läuft die Routine nicht, auch nicht mit dem Token des Servers.',
     '- Eine leere Datei `writes-off-routine-<Kennung>` im Ordner der Kill-Switches, beim Runner aus `ECCLIUM_KILL_SWITCH_DIR`, im Container `/config/stop`, hält das Schreiben der Läufe einer Routine und die Freigabe dessen, was sie in die Warteschlange legten, an, ohne Neustart. Was die Richtlinie nicht abdeckt, legt der Lauf in die Freigabe-Warteschlange ([Richtlinie](policy.md)).',
+    '- `calendar` legt mit `ct_appointments_create` je Periode einen neuen Termin im Kalender in `scope` an, siehe «Termine». Für Eintrag in der Richtlinie, Konto und Kill-Switch gilt dasselbe wie bei `wiki`.',
     '- `draft` gibt einen Entwurf oder Bericht an einen Kanal. Der Kanal `file` schreibt eine Datei je Routine und Periode, die ein zweiter Lauf derselben Periode ersetzt, und schreibt nichts in ChurchTools.',
     '- Die Periode kommt aus der geplanten Auslösung in der Zeitzone aus `ECCLIUM_TIME_ZONE`, nie aus der Zeit des Laufs: `{isoWeek}` wie `2026-W46`, `{date}` wie `2026-11-09`, `{month}` wie `2026-11`.',
     '- Eine Meldung nach dem Lauf nennt Routine, Periode und Ausgang, nie Inhalt.',
+    '',
+    '## Termine',
+    '',
+    'Eine Routine mit dem Ziel `calendar` legt einen wiederkehrenden Termin an, etwa jeden Monat den Redaktionsschluss des Gemeindebriefs. Titel, Beschreibung, Tag und Zeiten stehen in der Routine. Ein solcher Lauf liest keine Eingaben und fragt kein Modell, und `inputs`, `generate`, `checks` und `template` sind nicht erlaubt: Im Kalender steht nur, was Sie selbst geschrieben haben ([ADR 0084](adr/0084-termine-aus-routinen.md)).',
+    '',
+    '```yaml',
+    ...appointmentExample,
+    '```',
+    '',
+    '- **Tag:** `day` zählt ab dem ersten Tag der Periode aus `idempotencyKey`, nicht ab der Auslösung: bei `{month}` ab dem Ersten des Monats, bei `{isoWeek}` ab dem Montag, bei `{date}` ab dem Tag selbst. Im Beispiel ist `+14d` der 15. des Monats. So ergibt jeder Lauf einer Periode denselben Termin.',
+    '- **Zeit:** `start` und `end` gelten am selben Tag in der Zeitzone aus `ECCLIUM_TIME_ZONE`, im Sommer wie im Winter. Lässt der Wechsel zur Sommerzeit den Beginn aus, rückt der Termin um diese Stunde nach hinten. Gibt es eine Zeit beim Wechsel zur Winterzeit zweimal, gilt die erste.',
+    '- **Platzhalter:** `{{month}}` steht für Monat und Jahr des Termins, etwa «November 2026», `{{period}}` für die Periode, etwa `2026-11`. Jedes andere `{{` weist der Lader ab.',
+    '- **Texte:** Titel und Beschreibung gehen durch die ContentPolicy. Eine Webadresse nimmt sie nicht an, eine E-Mail-Adresse oder Telefonnummer nur, wenn sie in `interactive.contacts` der Richtlinie steht. Sonst endet der Lauf mit `run_content_refused`.',
+    '- **Wiederholung:** Steht im Kalender schon ein Termin mit gleichem Titel, Beginn und Ende, legt der Lauf keinen an. Hat jemand den Termin umbenannt, verschoben oder gelöscht und starten Sie die Routine für dieselbe Periode noch einmal von Hand, legt sie ihn neu an.',
+    '- **Vergangenes:** Einen Termin, der schon vorbei ist, legt kein Lauf an, er endet mit `run_appointment_past`. Das kann beim ersten Start einer neuen Routine vorkommen, weil der Runner die letzte Auslösung nachholt.',
+    '- **Grenzen:** Ein Lauf legt einzelne Termine mit Beginn und Ende an, keine Serien und keine ganztägigen. Er ändert und löscht keinen Termin. `ecclium undo --run <Lauf>` nimmt einen Termin zurück, solange ihn niemand geändert hat.',
+    '- **Leserkreis:** Einen Termin in einem öffentlichen Kalender sehen sofort auch Menschen ohne Anmeldung. `ecclium policy init --routine` weist darauf hin.',
   ];
   return `${lines.join('\n')}\n`;
 }

@@ -173,7 +173,7 @@ Die drei Schlüssel erzeugt es selbst. Die Dateien in `secrets/` haben die Recht
 Der Server, den `init` einrichtet, liest nur. Was darüber hinausgeht, tragen Sie selbst ein:
 
 - `config/policy.yaml`: Kontaktdaten unter `interactive.contacts` und unter `targets` die Ziele, auf die bestätigte Schreibvorgänge gehen dürfen ([Richtlinie](../policy.md)). Der Server schreibt erst mit `ECCLIUM_READ_ONLY=false` in `server.env`.
-- `config/routines/`: die Routinen des Runners, wie unter [Runner einrichten](runner-einrichten.md). Eine Routine, die ins Wiki schreibt, braucht einen Eintrag unter `unattended`.
+- `config/routines/`: die Routinen des Runners, wie unter [Runner einrichten](runner-einrichten.md). Eine Routine, die in ChurchTools schreibt, braucht einen Eintrag unter `unattended`.
 - `runner.env`: `ECCLIUM_EGRESS_ALLOW_LAN` für ein Ziel im lokalen Netz, etwa ein Modell in Ihrem Netz. Danach erzeugen Sie die Liste der Ziele neu (Schritt 6).
 - Jede Datei in `secrets/` hat die Rechte 600 und enthält ein Geheimnis. Ein weiteres Konto des Runners, das die Richtlinie nennt, bekommt sein Token in `secrets/runner/ct_token_<Alias>`, etwa so, ohne dass das Token in der Liste Ihrer Befehle landet:
 

@@ -6,7 +6,7 @@
  * checks the plain values against the schema of `routine.v1`, then
  * refuses what the schema cannot see: a schedule that cron reads in more
  * than one way, may fire more than once an hour or never fires, a routine
- * with both a model and checks or with neither,
+ * with both a model and checks or with neither, an appointment with either,
  * an input that names an input it cannot use, a range of numbers that is
  * empty, a key of another routine and a channel the core does not know.
  * A routine that contradicts itself would leave it to chance what a run
@@ -292,24 +292,49 @@ const periodOf = (key: string): RoutinePeriod =>
       ? 'month'
       : 'date';
 
-const freezeOutput = (output: RoutineFile['output']): RoutineOutput =>
-  output.target === 'wiki'
-    ? Object.freeze({
+const freezeOutput = (output: RoutineFile['output']): RoutineOutput => {
+  const { idempotencyKey } = output;
+  const period = periodOf(idempotencyKey);
+  switch (output.target) {
+    case 'wiki':
+      return Object.freeze({
         target: 'wiki',
         tool: output.tool,
         scope: Object.freeze({
           category: output.scope.category.normalize('NFC'),
           page: output.scope.page.normalize('NFC'),
         }),
-        idempotencyKey: output.idempotencyKey,
-        period: periodOf(output.idempotencyKey),
-      })
-    : Object.freeze({
+        idempotencyKey,
+        period,
+      });
+    case 'draft':
+      return Object.freeze({
         target: 'draft',
         channel: output.channel,
-        idempotencyKey: output.idempotencyKey,
-        period: periodOf(output.idempotencyKey),
+        idempotencyKey,
+        period,
       });
+    case 'calendar': {
+      const { title, day, start, end, description } = output.appointment;
+      return Object.freeze({
+        target: 'calendar',
+        tool: output.tool,
+        scope: Object.freeze({
+          calendar: output.scope.calendar.normalize('NFC'),
+        }),
+        appointment: Object.freeze({
+          title,
+          day,
+          start,
+          end,
+          ...(description === undefined ? {} : { description }),
+        }),
+        idempotencyKey,
+        period,
+      });
+    }
+  }
+};
 
 /**
  * The blocks a run fills: those of the step with a model, or one block
@@ -385,13 +410,29 @@ export function checkRoutine(value: unknown): RoutineCheckResult {
     return refuse(scheduleCodes[schedule.reason], 'schedule');
   }
 
-  // A run is filled either by a model or by fixed checks of the core,
-  // never both, so that one routine has one source of its blocks.
-  if ((file.generate === undefined) === (file.checks === undefined)) {
-    return refuse(
-      'routine_generate_or_checks',
-      file.generate === undefined ? undefined : 'checks',
+  if (file.output.target === 'calendar') {
+    // The texts of an appointment come from the routine alone, so nothing
+    // a run reads and no model can reach a calendar (ADR 0084).
+    const extra = (['inputs', 'generate', 'checks', 'template'] as const).find(
+      (name) => file[name] !== undefined,
     );
+    if (extra !== undefined) return refuse('routine_contradiction', extra);
+    // Both have two digits for each part, so the texts compare as times.
+    if (file.output.appointment.start >= file.output.appointment.end) {
+      return refuse('routine_contradiction', 'output.appointment.end');
+    }
+  } else {
+    // A run is filled either by a model or by fixed checks of the core,
+    // never both, so that one routine has one source of its blocks.
+    if ((file.generate === undefined) === (file.checks === undefined)) {
+      return refuse(
+        'routine_generate_or_checks',
+        file.generate === undefined ? undefined : 'checks',
+      );
+    }
+    if (file.template === undefined) {
+      return refuse('routine_invalid', 'template');
+    }
   }
   // A model needs data; the checks of the core read for themselves.
   if ((file.generate === undefined) !== (file.inputs === undefined)) {
@@ -463,7 +504,7 @@ export function checkRoutine(value: unknown): RoutineCheckResult {
             checks.map((check): RoutineCheck => Object.freeze({ ...check })),
           ),
         }),
-    template: file.template,
+    ...(file.template === undefined ? {} : { template: file.template }),
     output: freezeOutput(file.output),
     notify: Object.freeze(
       notify.map((entry) => Object.freeze({ channel: entry.channel })),

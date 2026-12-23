@@ -54,18 +54,23 @@ const quote = (text: string): string => `‹${text}›`;
 // One routine that starts, without any value of ChurchTools.
 const routineLine = (run: PreparedRun): string => {
   const { routine } = run.loaded;
+  const { output } = routine;
   const target =
-    routine.output.target === 'wiki'
+    output.target === 'wiki'
       ? 'Abschnitt im Wiki'
-      : `Entwurf über den Kanal ${quote(routine.output.channel)}`;
+      : output.target === 'calendar'
+        ? 'Termin im Kalender'
+        : `Entwurf über den Kanal ${quote(output.channel)}`;
   const account =
     run.credential === undefined
       ? 'eigenes Konto des Runners'
       : `Konto ${quote(run.credential)}`;
-  // A routine with checks of the core has no model and no level to it.
+  // Checks of the core and an appointment have no model and no level to it.
   const filled =
     run.model === undefined
-      ? `ohne Modell, mit den Prüfungen ${(routine.checks ?? []).map(({ check }) => quote(check)).join(' und ')}`
+      ? routine.checks === undefined
+        ? 'ohne Modell, mit den Texten aus der Routine'
+        : `ohne Modell, mit den Prüfungen ${routine.checks.map(({ check }) => quote(check)).join(' und ')}`
       : `Modell ${quote(run.model)}, Maskierung zum Modell ${quote(run.redaction)}`;
   return `  - ${quote(routine.id)}: Zeitplan ${quote(routine.schedule)}, ${target}, ${account}, ${filled}`;
 };
@@ -130,11 +135,11 @@ export function checkRunnerConfig(options: RunnerCheckOptions): ExitCode {
       case 'credential_mixed':
         output.stdout(runnerStartTexts.credential_mixed(problem.routineId));
         break;
-      case 'read_only_wiki':
-        output.stdout(runnerStartTexts.read_only_wiki(problem.routineId));
+      case 'read_only_writes':
+        output.stdout(runnerStartTexts.read_only_writes(problem.routineId));
         break;
-      case 'snapshots_off_wiki':
-        output.stdout(runnerStartTexts.snapshots_off_wiki(problem.routineId));
+      case 'snapshots_off_writes':
+        output.stdout(runnerStartTexts.snapshots_off_writes(problem.routineId));
         break;
       // The configuration passed above, and no routine is named.
       case 'config':
