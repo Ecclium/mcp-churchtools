@@ -141,6 +141,7 @@ import type { PolicyQueueReason } from '../policy/engine.js';
 import type { Policy } from '../policy/schema.js';
 import {
   type CalendarIntent,
+  type CalendarPlan,
   calendarSentences,
   isCalendarIntent,
   planCalendar,
@@ -256,7 +257,7 @@ export const writeSentences = Object.freeze({
   pageOpen:
     'The page ends in a block that would take in the section and its marking, such as an open block of code or an open comment. Ask a person to close it in ChurchTools.',
   notForRun:
-    'A run of a routine writes only a section of a page of the wiki with a tool of the core that may run unattended.',
+    'A run of a routine writes only a section of a page of the wiki or a new appointment, with a tool of the core that may run unattended.',
   ...calendarSentences,
 } as const);
 
@@ -952,8 +953,15 @@ type WikiIntent = Extract<WriteIntent, { categoryId: number }>;
 /** The writes that change a page that exists. */
 type PageIntent = Extract<WriteIntent, { guid: string }>;
 
-/** The write that adds a section, the only one of a run. */
+/** The write that adds a section, the only one of the wiki for a run. */
 type SectionIntent = Extract<WriteIntent, { kind: 'wikiSectionAppend' }>;
+
+// What a run may write (ADR 0084): only what adds, and only where a second
+// run of the same period finds that it is done already.
+const runIntents: readonly WriteIntent['kind'][] = Object.freeze([
+  'wikiSectionAppend',
+  'appointmentCreate',
+]);
 
 // What a person sees to confirm a write of the wiki: the page as read
 // and the text it would get, or for a new page its title and text.
@@ -1008,10 +1016,6 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     clock,
     categoryName: (ctx, categoryId) =>
       client.writes.wikiCategoryName(ctx, categoryId),
-    calendarName: async (ctx, calendarId) =>
-      (await client.writes.calendarFacts(ctx, calendarId))?.name,
-    resourceName: (ctx, resourceId) =>
-      client.writes.resourceName(ctx, resourceId),
   });
   // What the plans of appointments and bookings are made from.
   const calendars = Object.freeze({
@@ -1023,6 +1027,10 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
   // it changes, as read right before.
   const factsOf = (derived: Derived): WriteFacts =>
     derived.kind === 'change' ? { pageTitle: derived.before.title } : {};
+
+  // The calendar or the resource, as its plan read it right before.
+  const placeOf = (plan: CalendarPlan): WriteFacts =>
+    plan.placeName === undefined ? {} : { placeName: plan.placeName };
 
   // Writing off for this tenant, for the routine of a run, read-only, or
   // blocked after a failed line of the audit: checked before every plan
@@ -1374,13 +1382,14 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       ctx.log.warn('write_refused', { code: 'policy_denied' });
       throw refuse('policy_denied', writeSentences.notRun);
     }
-    // A run writes nothing but a section of the wiki, with a tool of the
-    // core that may run unattended, and only in the mode of a run: the
-    // proof of the policy exists for nothing else (ADR 0029, ADR 0071).
+    // A run writes nothing but a section of the wiki or a new appointment,
+    // with a tool of the core that may run unattended, and only in the mode
+    // of a run: the proof of the policy exists for nothing else (ADR 0029,
+    // ADR 0071, ADR 0084).
     if (
       run !== undefined &&
       (ctx.mode !== 'unattended' ||
-        intent.kind !== 'wikiSectionAppend' ||
+        !runIntents.includes(intent.kind) ||
         rules.module !== 'core' ||
         rules.unattended !== 'policy' ||
         request.origin !== 'core')
@@ -1527,24 +1536,42 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
 
   // Plans a write of an appointment or a booking: texts, rights, the read
   // of the target, the policy, and a plan sealed on what was read. It adds
-  // no marking (ADR 0032).
+  // no marking (ADR 0032). The texts of a run come from its routine alone,
+  // never from the data it read, so they may hold only the contact values
+  // of the policy (ADR 0084).
   const planCalendarOnce = async (
     request: PlanRequest,
     value: CalendarIntent,
     rules: IntentRules,
     day: IsoDate | undefined,
   ): Promise<PlanResult> => {
-    const { ctx } = request;
+    const { ctx, run } = request;
     const intent = checkIntentContent(ctx, value, contacts);
-    await checkRights(ctx, intent, rules);
+    const permissions = await checkRights(ctx, intent, rules);
     const plan = await planCalendar(calendars, ctx, intent, request.tool);
-    const queue = await policy.check(ctx, request.tool, rules, {}, 'plan');
+    const policyQueue = await policy.check(
+      ctx,
+      request.tool,
+      rules,
+      placeOf(plan),
+      'plan',
+      run === undefined
+        ? undefined
+        : { routine: run.routine, runWrites: run.runWrites },
+    );
+    const drift =
+      run === undefined
+        ? 'none'
+        : rightsDriftOf(ctx, run, permissions.granted, day);
     if (plan.skip !== undefined) {
       return Object.freeze({
         outcome: Object.freeze({ kind: 'skipped', reason: plan.skip }),
         target: rules.target,
       });
     }
+    // The rights first, as for a section.
+    const queue: PlanQueueReason | undefined =
+      drift === 'queue' ? 'rights_drift' : policyQueue;
     const sealed = sealPlan({
       tenantId: ctx.tenantId,
       actor: ctx.actor,
@@ -1556,12 +1583,16 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       sealedAt: clock.now(),
       ...(day === undefined ? {} : { day }),
       snapshots: reversible,
+      ...(run === undefined
+        ? {}
+        : { run: { routine: run.routine, period: run.period, contacts: [] } }),
     });
     return Object.freeze({
       outcome: Object.freeze({ kind: 'planned', plan: sealed }),
       target: rules.target,
       text: plan.text,
       ...(queue === undefined ? {} : { queue }),
+      ...(drift === 'accepted' ? { rightsDriftAccepted: true as const } : {}),
     });
   };
 
@@ -1888,7 +1919,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
       return {
         contentHash: plan.contentHash,
         serverTime: plan.serverTime,
-        facts: {},
+        facts: placeOf(plan),
         ...(plan.skip === undefined ? {} : { skip: plan.skip }),
         before: plan.before,
         send: async (path, undo) =>

@@ -62,10 +62,11 @@ const toSeal = (value: QueueEntryContent = content): QueueEntryToSeal => ({
 });
 
 describe('the reasons of the queue', () => {
-  it('name the five of the policy first, three of the way, the marking and the rights of a run, frozen', () => {
+  it('name the six of the policy first, three of the way, the marking and the rights of a run, frozen', () => {
     expect(queueReasons).toEqual([
       'queue_only',
       'no_entry',
+      'entry_expired',
       'name_changed',
       'limit_reached',
       'count_unavailable',

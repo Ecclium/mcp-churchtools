@@ -3340,6 +3340,22 @@ describe('loadConfig and the policy', () => {
     }
   });
 
+  // The last day of an entry is measured from the day of the start (ADR 0084).
+  it('refuses a last day too far ahead of today', () => {
+    const until = (days: number) =>
+      new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    const entry = (day: string) =>
+      `schema: policy.v1\nunattended:\n  - { routine: redaktionsschluss, credential: termine, target: { kind: calendar, id: 8, name: Redaktion }, tools: [ct_appointments_create], maxPerRun: 1, maxPerDay: 2, until: ${day} }\n`;
+    expect(withPolicy(entry(until(360))).ok).toBe(true);
+    expect(withPolicy(entry(until(400))).report.problems).toEqual([
+      {
+        code: 'policy_invalid',
+        variable: 'ECCLIUM_POLICY_FILE',
+        field: 'unattended[0].until',
+      },
+    ]);
+  });
+
   it('names the field or the line of a problem in the file, never a value', () => {
     const field = withPolicy(
       'schema: policy.v1\ninteractive: { readBudgetPerDay: 1001 }\n',

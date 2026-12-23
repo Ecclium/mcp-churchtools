@@ -55,8 +55,6 @@ const gate = createPolicyGate({
   }),
   clock,
   categoryName: () => Promise.resolve('Berichte'),
-  calendarName: () => Promise.resolve(undefined),
-  resourceName: () => Promise.resolve(undefined),
 });
 const quiet = (): void => undefined;
 const ctx = {

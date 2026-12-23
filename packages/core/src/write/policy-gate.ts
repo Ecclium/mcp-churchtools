@@ -62,6 +62,8 @@ export const policySentences = Object.freeze({
     'This server writes only when a person confirms it in a conversation.',
   outside:
     'This write is outside what the policy of this server allows, so nothing was written. Ask the operator.',
+  expired:
+    'The time for which the policy of this server lets this routine write has passed, so nothing was written. Ask the operator.',
   nameChanged:
     'The target in ChurchTools does not have the name the policy of this server expects, so nothing was written. Ask the operator.',
   limitReached:
@@ -73,6 +75,7 @@ export const policySentences = Object.freeze({
 const sentenceOf: Readonly<Record<PolicyQueueReason, string>> = Object.freeze({
   queue_only: policySentences.outside,
   no_entry: policySentences.outside,
+  entry_expired: policySentences.expired,
   name_changed: policySentences.nameChanged,
   limit_reached: policySentences.limitReached,
   count_unavailable: policySentences.countUnavailable,
@@ -83,6 +86,7 @@ const sentenceOf: Readonly<Record<PolicyQueueReason, string>> = Object.freeze({
 const eventOf = Object.freeze({
   queue_only: 'policy_queue_only',
   no_entry: 'policy_no_entry',
+  entry_expired: 'policy_entry_expired',
   name_changed: 'policy_name_changed',
   limit_reached: 'policy_limit_reached',
   count_unavailable: 'policy_count_unavailable',
@@ -92,6 +96,11 @@ const eventOf = Object.freeze({
 export interface WriteFacts {
   /** The title of the page the write changes, as read right before. */
   readonly pageTitle?: string;
+  /**
+   * The name of the calendar or the resource the write reaches, as its
+   * plan read it right before.
+   */
+  readonly placeName?: string;
 }
 
 /** What the gate of the policy is built from. */
@@ -109,16 +118,6 @@ export interface PolicyGateOptions {
   readonly categoryName: (
     ctx: TenantContext,
     categoryId: number,
-  ) => Promise<string | undefined>;
-  /** Reads the name of a calendar. */
-  readonly calendarName: (
-    ctx: TenantContext,
-    calendarId: number,
-  ) => Promise<string | undefined>;
-  /** Reads the name of a resource. */
-  readonly resourceName: (
-    ctx: TenantContext,
-    resourceId: number,
   ) => Promise<string | undefined>;
 }
 
@@ -187,9 +186,8 @@ export function createPolicyGate(options: PolicyGateOptions): PolicyGate {
       case 'wiki_page':
         return Promise.resolve(facts.pageTitle);
       case 'calendar':
-        return options.calendarName(ctx, expected.of.id);
       case 'resource':
-        return options.resourceName(ctx, expected.of.id);
+        return Promise.resolve(facts.placeName);
       default:
         return Promise.resolve(undefined);
     }
@@ -275,6 +273,8 @@ export function createPolicyGate(options: PolicyGateOptions): PolicyGate {
       throw new EccliumError('policy_denied', sentenceOf[reason]);
     };
     if (match.kind === 'queue') return refuse(match.reason);
+    const today = isoDateOf(clock.now());
+    const day = today === undefined ? {} : { day: today };
     const names = await Promise.all(
       match.names.map((expected) => nameOf(ctx, expected, facts)),
     );
@@ -285,6 +285,7 @@ export function createPolicyGate(options: PolicyGateOptions): PolicyGate {
       count: 0,
       counted: true,
       runCount: 0,
+      ...day,
     });
     // Then the writes of the run, which only the counter in memory of the
     // run holds, before the counter of the day, so that a write beyond the
@@ -299,6 +300,7 @@ export function createPolicyGate(options: PolicyGateOptions): PolicyGate {
         names,
         count: 0,
         counted: phase === 'commit',
+        ...day,
         ...(runCount === undefined ? {} : { runCount }),
       });
     }
@@ -307,6 +309,7 @@ export function createPolicyGate(options: PolicyGateOptions): PolicyGate {
         names,
         count: await countOf(ctx, match.counter, phase),
         counted: phase === 'commit',
+        ...day,
         ...(runCount === undefined ? {} : { runCount }),
       });
     }

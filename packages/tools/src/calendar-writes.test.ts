@@ -125,6 +125,8 @@ const withoutDescription = (
 const cases = [
   {
     tool: appointmentsCreateTool,
+    // The only one a routine relies on (ADR 0084).
+    routineStable: true,
     input: createInput,
     intent: { kind: 'appointmentCreate', ...createInput },
     domain: 'appointments',
@@ -136,6 +138,7 @@ const cases = [
   },
   {
     tool: appointmentsUpdateTool,
+    routineStable: false,
     input: updateInput,
     intent: { kind: 'appointmentUpdate', ...updateInput },
     domain: 'appointments',
@@ -147,6 +150,7 @@ const cases = [
   },
   {
     tool: bookingsCreateTool,
+    routineStable: false,
     input: bookingInput,
     intent: { kind: 'bookingCreate', ...bookingInput },
     domain: 'bookings',
@@ -160,7 +164,7 @@ const cases = [
 
 describe.each(cases)(
   '$tool.name',
-  ({ tool, input, intent, domain, rights, replayGuard }) => {
+  ({ tool, input, intent, domain, rights, replayGuard, routineStable }) => {
     it('hands exactly its intent to the write port and gives back its plan', async () => {
       const { port, intents } = portOf(() => Promise.resolve(planned));
       await expect(run(tool, input, port)).resolves.toBe(planned);
@@ -211,7 +215,7 @@ describe.each(cases)(
         tier: 'free',
         sensitivity: 'personal',
         unattended: 'policy',
-        routineStable: false,
+        routineStable,
         reversible: 'snapshot',
         replayGuard,
       });

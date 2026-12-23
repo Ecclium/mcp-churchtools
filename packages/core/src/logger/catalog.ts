@@ -322,6 +322,7 @@ export const logEvents = Object.freeze({
   policy_not_interactive: entry('warn'),
   policy_queue_only: entry('warn'),
   policy_no_entry: entry('warn'),
+  policy_entry_expired: entry('warn'),
   policy_name_changed: entry('warn'),
   policy_limit_reached: entry('warn'),
   policy_count_unavailable: entry('warn'),

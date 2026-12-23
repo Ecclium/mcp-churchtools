@@ -59,6 +59,8 @@ export const policyLimits = Object.freeze({
    * span, its first and its last day included.
    */
   rightsDriftDays: 30,
+  /** The most days from today to the last day of an unattended entry. */
+  untilDays: 366,
 } as const);
 
 /**
@@ -161,6 +163,8 @@ const unattendedEntry = z.strictObject({
   tools,
   maxPerRun: z.int().min(1).max(policyLimits.maxPerRun),
   maxPerDay,
+  // The last UTC day the entry lets a run write (ADR 0084).
+  until: day.optional(),
   // The exception for rights the account should not have, from its first
   // to its last UTC day (ADR 0032).
   acceptRightsDrift: z.strictObject({ from: day, until: day }).optional(),
@@ -224,6 +228,13 @@ export interface UnattendedEntry {
   readonly tools: readonly string[];
   readonly maxPerRun: number;
   readonly maxPerDay: number;
+  /**
+   * The last UTC day on which the entry lets a run write (ADR 0084). After
+   * it the routine still runs, and what it writes waits in the queue. Only
+   * when the file names it, so that the hash of a policy without it stays
+   * the same.
+   */
+  readonly until?: IsoDate;
   /**
    * The days on which the runs of the routine write although the account
    * has rights no tool of its routines needs, with a note in the audit

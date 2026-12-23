@@ -22,7 +22,8 @@
  * writes to groups and services, which go to the queue. With entries the
  * list is final: a target without an entry, a name that changed or a
  * limit reached goes to the queue, not to a refusal, so that the person
- * stays able to act. A run of a routine writes in the mode `unattended`
+ * stays able to act. So does a write of a run after the last day of its
+ * entry (ADR 0084). A run of a routine writes in the mode `unattended`
  * only within the entries of its routine in the unattended part, each with
  * a limit per run and per day; there is no default that allows more, and
  * everything else goes to the queue (ADR 0032). Any other write outside
@@ -31,6 +32,7 @@
  * @packageDocumentation
  */
 import {
+  type IsoDate,
   type Mode,
   writeQuotaKey,
   type WriteQuotaKey,
@@ -51,6 +53,8 @@ export type PolicyQueueReason =
   | 'queue_only'
   /** The interactive part has entries, but none for this tool and target. */
   | 'no_entry'
+  /** The last day of the entry of a routine has passed (ADR 0084). */
+  | 'entry_expired'
   /** A name in ChurchTools is not the one the operator expects. */
   | 'name_changed'
   /** The limit of the entry for the day is reached. */
@@ -62,6 +66,7 @@ export type PolicyQueueReason =
 export const policyQueueReasons: readonly PolicyQueueReason[] = Object.freeze([
   'queue_only',
   'no_entry',
+  'entry_expired',
   'name_changed',
   'limit_reached',
   'count_unavailable',
@@ -339,6 +344,11 @@ export interface PolicyFacts {
    * counter.
    */
   readonly runCount?: number;
+  /**
+   * The UTC day of the write. Without it, as with a clock that gives none,
+   * an entry with a last day counts as expired.
+   */
+  readonly day?: IsoDate;
 }
 
 /**
@@ -361,6 +371,11 @@ export function judgeMatch(
   facts: PolicyFacts,
 ): PolicyVerdict {
   if (match.kind !== 'entry') return match;
+  const until = 'until' in match.entry ? match.entry.until : undefined;
+  // Days of the form YYYY-MM-DD compare as text in the order of time.
+  if (until !== undefined && (facts.day === undefined || facts.day > until)) {
+    return queue('entry_expired');
+  }
   const changed = match.names.some(
     (expected, index) =>
       facts.names[index]?.normalize('NFC') !== expected.name.normalize('NFC'),

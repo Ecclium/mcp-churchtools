@@ -169,6 +169,8 @@ export const reasonTexts: Readonly<Record<QueueReason, string>> = Object.freeze(
     queue_only: 'Diese Art Schreibvorgang braucht immer Ihre Freigabe.',
     no_entry:
       'Die Richtlinie hat für dieses Tool und dieses Ziel keinen Eintrag.',
+    entry_expired:
+      'Der Eintrag der Routine in der Richtlinie ist abgelaufen. Verlängern Sie ‹until›, wenn die Routine weiter selbst schreiben soll.',
     name_changed:
       'Das Ziel in ChurchTools trägt nicht den Namen, den die Richtlinie erwartet.',
     limit_reached:

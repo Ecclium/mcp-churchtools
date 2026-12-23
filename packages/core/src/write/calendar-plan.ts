@@ -166,6 +166,8 @@ export interface CalendarPlan {
   readonly contentHash: string;
   /** The time of ChurchTools of the read, null without one. */
   readonly serverTime: number | null;
+  /** The name of the calendar or the resource, for the policy. */
+  readonly placeName?: string;
   /** Why nothing needs to be written, if so. */
   readonly skip?: SkipReason;
   /** What a person sees to confirm the write. */
@@ -399,6 +401,7 @@ const planAppointmentCreate = async (
   return Object.freeze({
     contentHash,
     serverTime,
+    ...(facts === undefined ? {} : { placeName: facts.name }),
     ...(done ? { skip: 'already_written' as const } : {}),
     text: datedConfirmationTextOf({
       kind: 'appointmentCreate',
@@ -524,6 +527,7 @@ const planAppointmentUpdate = async (
   return Object.freeze({
     contentHash,
     serverTime,
+    ...(facts === undefined ? {} : { placeName: facts.name }),
     ...(sameFields(now, fields) ? { skip: 'unchanged' as const } : {}),
     text: datedConfirmationTextOf({
       kind: 'appointmentUpdate',
@@ -677,6 +681,7 @@ const planBookingCreate = async (
   return Object.freeze({
     contentHash,
     serverTime,
+    ...(name === undefined ? {} : { placeName: name }),
     ...(done ? { skip: 'already_written' as const } : {}),
     text: datedConfirmationTextOf({
       kind: 'bookingCreate',
