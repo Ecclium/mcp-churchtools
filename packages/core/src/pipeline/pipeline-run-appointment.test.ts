@@ -373,6 +373,17 @@ describe('a new appointment of a run', () => {
     expect(await dayCount()).toBe(1);
   });
 
+  it('is written without a description when the routine states none', async () => {
+    const { pipeline, stored } = setup();
+    const { description, ...bare } = appointment;
+    expect(description).toBeDefined();
+    expect(
+      await pipeline.writeForRun(requestOf({ appointment: bare })),
+    ).toMatchObject({ ok: true, state: 'verified' });
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.description ?? null).toBeNull();
+  });
+
   it('sends no more requests than a stopping container waits for', async () => {
     const { double, pipeline } = setup();
     await pipeline.writeForRun(requestOf());
