@@ -660,7 +660,7 @@ describe('ecclium doctor', () => {
     const { code, stdout } = await doctor();
     expect(code).toBe(exitCodes.dataError);
     expect(stdout).toContain(
-      `  Befund: ${runnerStartTexts.snapshots_off_writes(wikiRoutine)}`,
+      `Befund: ${runnerStartTexts.snapshots_off_writes(wikiRoutine)}`,
     );
   });
 
