@@ -2,7 +2,7 @@
 
 <!-- Erzeugt aus dem Schema im Paket der Workflows. Ändern Sie den Code und rufen Sie pnpm docs:generate auf, nicht diese Datei. -->
 
-Eine Routine beschreibt einen wiederkehrenden Ablauf: wann er läuft, was er in ChurchTools liest, wie ein Sprachmodell oder eine feste Prüfung daraus Blöcke mit festen Feldern füllt, in welche Vorlage die Blöcke kommen und wohin das Ergebnis geht ([ADR 0033](adr/0033-runner-modell-ohne-werkzeuge.md)). Eine Routine kann auch ohne Modell und ohne Vorlage einen wiederkehrenden Termin anlegen, dessen Texte in ihr selbst stehen ([ADR 0084](adr/0084-termine-aus-routinen.md)). Das Modell bekommt nur Daten und die Form der Antwort, nie ein Tool. Ziel und Aktion stehen fest, bevor es etwas sieht, und die Richtlinie entscheidet, ob ein Lauf dorthin schreiben darf ([Richtlinie](policy.md)).
+Eine Routine beschreibt einen wiederkehrenden Ablauf: wann er läuft, was er in ChurchTools liest, wie ein Sprachmodell oder eine feste Prüfung daraus Blöcke mit festen Feldern füllt, in welche Vorlage die Blöcke kommen und wohin das Ergebnis geht ([ADR 0033](adr/0033-runner-modell-ohne-werkzeuge.md)). Eine Routine kann auch ohne Modell und ohne Vorlage einen wiederkehrenden Termin anlegen oder eine Buchung anfragen, deren Texte in ihr selbst stehen ([ADR 0084](adr/0084-termine-aus-routinen.md)). Das Modell bekommt nur Daten und die Form der Antwort, nie ein Tool. Ziel und Aktion stehen fest, bevor es etwas sieht, und die Richtlinie entscheidet, ob ein Lauf dorthin schreiben darf ([Richtlinie](policy.md)).
 
 Stand: Der Runner führt Routinen von Hand mit `ecclium run-once` aus und als Daemon mit `ecclium runner` zu ihrer Zeit ([Runner](betrieb/runner.md)). `ecclium policy init --routine` lädt die Routinen, um den Eintrag einer Routine in der Richtlinie vorzuschlagen ([Richtlinie](policy.md)). Der Server liest den Ordner der Routinen nicht.
 
@@ -69,7 +69,7 @@ notify:
 | `schema` | `routine.v1` | ja | Format der Datei, immer `routine.v1`. Ohne diese Angabe oder mit einer anderen nimmt Ecclium die Routine nicht an. |
 | `id` | Text nach festem Muster, höchstens 63 Zeichen | ja | Kennung der Routine, gleich dem Namen ihrer Datei ohne `.yaml`, etwa `dienstplan-report`. Unter dieser Kennung nennt die Richtlinie die Routine. |
 | `schedule` | Text nach festem Muster, höchstens 100 Zeichen | ja | Zeitplan mit fünf Feldern, siehe «Zeitplan». Die Zeitzone kommt aus `ECCLIUM_TIME_ZONE`. |
-| `inputs` | Liste mit 1 bis 10 Einträgen | nein | Was ein Lauf liest, bevor das Modell etwas sieht. Pflicht mit `generate`, mit `checks` und beim Ziel `calendar` nicht erlaubt, siehe «Eingaben». |
+| `inputs` | Liste mit 1 bis 10 Einträgen | nein | Was ein Lauf liest, bevor das Modell etwas sieht. Pflicht mit `generate`, mit `checks` und bei den Zielen `calendar` und `resource` nicht erlaubt, siehe «Eingaben». |
 | `inputs[].name` | Text nach festem Muster, höchstens 32 Zeichen | ja | Name der Eingabe, unter dem das Modell ihre Daten sieht und eine spätere Eingabe sie mit `forEach` nennt. |
 | `inputs[].tool` | Text nach festem Muster, höchstens 63 Zeichen | ja | Das Lese-Tool, etwa `ct_events_list`. Nur Lese-Tools, auf die sich Routinen verlassen können, siehe «Eingaben». |
 | `inputs[].forEach` | Text nach festem Muster, höchstens 32 Zeichen | nein | Name einer früheren Eingabe: Das Tool läuft dann einmal je Eintrag dieser Eingabe. |
@@ -77,7 +77,7 @@ notify:
 | `inputs[].params.<Parameter>` | Text, ganze Zahl, Wahrheitswert, Liste ganzer Zahlen oder Verweis auf ein Feld | nein | Ein Text, eine Zahl, ein Wahrheitswert oder eine Liste von 1 bis 10 Kennungen. Ein Text wie `+14d` oder `-30d` zählt Tage ab der geplanten Auslösung. Eine Liste wie `calendarIds: [3, 7]` nennt ganze Zahlen ab 1, jede einmal. Mit `forEach` setzt `{ field: id }` das Feld `id` des jeweiligen Eintrags ein. |
 | `inputs[].params.<Parameter>.field` | Text nach festem Muster, höchstens 32 Zeichen | nein | Das Feld eines Eintrags der Eingabe aus `forEach`. |
 | `inputs[].maxItems` | ganze Zahl von 1 bis 200 | ja | Wie viele Einträge die Eingabe höchstens liefert, über alle ihre Aufrufe zusammen. |
-| `generate` | Objekt | nein | Der Schritt mit einem Sprachmodell. Eine Routine hat ihn oder `checks`, nicht beides, beim Ziel `calendar` keines davon. |
+| `generate` | Objekt | nein | Der Schritt mit einem Sprachmodell. Eine Routine hat ihn oder `checks`, nicht beides, bei den Zielen `calendar` und `resource` keines davon. |
 | `generate.prompt` | Text nach festem Muster, höchstens 130 Zeichen | ja | Pfad der Prompt-Datei in Markdown, im Ordner der Routinen oder einem Ordner darunter, etwa `prompts/dienstplan-report.md`. |
 | `generate.model` | Text nach festem Muster, höchstens 63 Zeichen | ja | Das Modell als Name aus der Konfiguration der Anbieter, etwa `default`, nie der Name eines Anbieters. |
 | `generate.redaction` | `strict` oder `standard` | nein | Wunsch für die Maskierung der Daten zum Modell, `strict` oder `standard`. Die Richtlinie entscheidet, und der Wunsch macht höchstens strenger. Voreingestellt ist `strict`. |
@@ -96,14 +96,15 @@ notify:
 | `checks[].check` | `stalePages` oder `brokenLinks` | ja | Name der Prüfung. |
 | `checks[].olderThanDays` | ganze Zahl von 30 bis 3'650 | nein | Nur bei `stalePages`: nach wie vielen Tagen ohne Änderung eine Seite zählt. |
 | `checks[].maxItems` | ganze Zahl von 1 bis 100 | ja | Wie viele Einträge der Block der Prüfung höchstens hat. |
-| `template` | Text nach festem Muster, höchstens 130 Zeichen | nein | Pfad der Vorlage in Markdown, im Ordner der Routinen oder einem Ordner darunter, siehe «Vorlage». Pflicht, ausser beim Ziel `calendar`, das keine hat. |
+| `template` | Text nach festem Muster, höchstens 130 Zeichen | nein | Pfad der Vorlage in Markdown, im Ordner der Routinen oder einem Ordner darunter, siehe «Vorlage». Pflicht, ausser bei den Zielen `calendar` und `resource`, die keine haben. |
 | `output` | Objekt einer Art | ja | Wohin das Ergebnis eines Laufs geht, siehe «Ziele». |
-| `output.target` | `wiki`, `draft` oder `calendar` | ja | Art des Ziels, siehe «Ziele». |
-| `output.tool` | `ct_wiki_page_append_section` oder `ct_appointments_create` | nein | Nur bei `wiki` und `calendar`: das Schreib-Tool. Bei `wiki` nur `ct_wiki_page_append_section`, das einen eigenen Abschnitt je Periode anhängt, bei `calendar` nur `ct_appointments_create`, das einen neuen Termin anlegt. |
-| `output.scope` | Objekt | nein | Nur bei `wiki` und `calendar`: die Seite oder der Kalender über den Namen. Die Richtlinie bindet sie an Kennungen. |
+| `output.target` | `wiki`, `draft`, `calendar` oder `resource` | ja | Art des Ziels, siehe «Ziele». |
+| `output.tool` | `ct_wiki_page_append_section`, `ct_appointments_create` oder `ct_bookings_create` | nein | Nicht bei `draft`: das Schreib-Tool. Bei `wiki` nur `ct_wiki_page_append_section`, das einen eigenen Abschnitt je Periode anhängt, bei `calendar` nur `ct_appointments_create`, das einen neuen Termin anlegt, bei `resource` nur `ct_bookings_create`, das eine Buchung anfragt. |
+| `output.scope` | Objekt | nein | Nicht bei `draft`: die Seite, der Kalender oder die Ressource über den Namen. Die Richtlinie bindet sie an Kennungen. |
 | `output.scope.category` | Text von 1 bis 255 Zeichen ohne Steuerzeichen | nein | Nur bei `wiki`: Name der Kategorie des Wikis. |
 | `output.scope.page` | Text von 1 bis 255 Zeichen ohne Steuerzeichen | nein | Nur bei `wiki`: Titel der Seite. |
 | `output.scope.calendar` | Text von 1 bis 255 Zeichen ohne Steuerzeichen | nein | Nur bei `calendar`: Name des Kalenders. |
+| `output.scope.resource` | Text von 1 bis 255 Zeichen ohne Steuerzeichen | nein | Nur bei `resource`: Name der Ressource. |
 | `output.idempotencyKey` | Text nach festem Muster, höchstens 80 Zeichen | ja | Kennung der Routine, ein Doppelpunkt und genau einer der Platzhalter `{isoWeek}`, `{date}` oder `{month}`, etwa `dienstplan-report:{isoWeek}`. Er legt die Periode fest, siehe «Ziele». |
 | `output.channel` | Text nach festem Muster, höchstens 63 Zeichen | nein | Nur bei `draft`: der Kanal. Im freien Kern `file`. |
 | `output.appointment` | Objekt | nein | Nur bei `calendar`: der Termin, den ein Lauf anlegt, siehe «Termine». |
@@ -112,6 +113,12 @@ notify:
 | `output.appointment.start` | Text nach festem Muster, höchstens 5 Zeichen | ja | Beginn wie `18:00`, in der Zeitzone aus `ECCLIUM_TIME_ZONE`. |
 | `output.appointment.end` | Text nach festem Muster, höchstens 5 Zeichen | ja | Ende am selben Tag, nach dem Beginn. |
 | `output.appointment.description` | Text von 1 bis 1'000 Zeichen ohne Steuerzeichen | nein | Beschreibung des Termins als reiner Text, auch mit mehreren Zeilen und mit denselben Platzhaltern wie der Titel. |
+| `output.booking` | Objekt | nein | Nur bei `resource`: die Buchung, die ein Lauf anfragt, siehe «Buchungsanfragen». |
+| `output.booking.title` | Text von 1 bis 150 Zeichen ohne Steuerzeichen | ja | Titel der Buchung in einer Zeile, mit denselben Platzhaltern wie der Titel eines Termins. |
+| `output.booking.day` | Text nach festem Muster, höchstens 5 Zeichen | ja | Tag der Buchung, gezählt wie bei einem Termin, von `+0d` bis `+366d`. |
+| `output.booking.start` | Text nach festem Muster, höchstens 5 Zeichen | ja | Beginn wie `18:00`, in der Zeitzone aus `ECCLIUM_TIME_ZONE`. |
+| `output.booking.end` | Text nach festem Muster, höchstens 5 Zeichen | ja | Ende am selben Tag, nach dem Beginn. |
+| `output.booking.description` | Text von 1 bis 1'000 Zeichen ohne Steuerzeichen | nein | Beschreibung der Buchung als reiner Text, auch mit mehreren Zeilen. Die Verwalter der Ressource bekommen sie per Mail. |
 | `notify` | Liste mit 1 bis 2 Einträgen | nein | Meldungen nach einem Lauf, ohne Inhalt. |
 | `notify[].channel` | Text nach festem Muster, höchstens 63 Zeichen | ja | Der Kanal der Meldung. Im freien Kern `file` oder `stdout`. |
 
@@ -186,9 +193,10 @@ Alle Dienste sind besetzt.
 ## Ziele
 
 - `wiki` hängt mit `ct_wiki_page_append_section` einen eigenen Abschnitt je Periode an die Seite in `scope` an. Ein zweiter Lauf derselben Periode ändert diesen Abschnitt oder lässt ihn stehen, er verdoppelt ihn nie. Die Seite braucht einen Eintrag im Teil `unattended` der Richtlinie, sonst startet die Routine nicht. Ecclium sucht die Seite selbst, legt nie eine an und schreibt nicht, wenn es sie nicht gibt oder ihr Titel in der Kategorie zweimal vorkommt.
-- Ein Lauf mit Ziel `wiki` oder `calendar` liest und schreibt mit dem Konto, das die Einträge seiner Routine als `credential` nennen: mit dem Token aus der Datei `ct_token_<credential>` im Ordner aus `ECCLIUM_RUNNER_TOKENS_DIR` ([Konfiguration](configuration.md)), bei jedem Lauf neu gelesen. Ist `ECCLIUM_RUNNER_TOKENS_DIR` nicht gesetzt, fehlt die Datei oder weist Ecclium sie ab, läuft die Routine nicht, auch nicht mit dem Token des Servers.
+- Ein Lauf mit Ziel `wiki`, `calendar` oder `resource` liest und schreibt mit dem Konto, das die Einträge seiner Routine als `credential` nennen: mit dem Token aus der Datei `ct_token_<credential>` im Ordner aus `ECCLIUM_RUNNER_TOKENS_DIR` ([Konfiguration](configuration.md)), bei jedem Lauf neu gelesen. Ist `ECCLIUM_RUNNER_TOKENS_DIR` nicht gesetzt, fehlt die Datei oder weist Ecclium sie ab, läuft die Routine nicht, auch nicht mit dem Token des Servers.
 - Eine leere Datei `writes-off-routine-<Kennung>` im Ordner der Kill-Switches, beim Runner aus `ECCLIUM_KILL_SWITCH_DIR`, im Container `/config/stop`, hält das Schreiben der Läufe einer Routine und die Freigabe dessen, was sie in die Warteschlange legten, an, ohne Neustart. Was die Richtlinie nicht abdeckt, legt der Lauf in die Freigabe-Warteschlange ([Richtlinie](policy.md)).
 - `calendar` legt mit `ct_appointments_create` je Periode einen neuen Termin im Kalender in `scope` an, siehe «Termine». Für Eintrag in der Richtlinie, Konto und Kill-Switch gilt dasselbe wie bei `wiki`.
+- `resource` fragt mit `ct_bookings_create` je Periode eine Buchung der Ressource in `scope` an, siehe «Buchungsanfragen». Auch dafür gilt dasselbe wie bei `wiki`.
 - `draft` gibt einen Entwurf oder Bericht an einen Kanal. Der Kanal `file` schreibt eine Datei je Routine und Periode, die ein zweiter Lauf derselben Periode ersetzt, und schreibt nichts in ChurchTools.
 - Die Periode kommt aus der geplanten Auslösung in der Zeitzone aus `ECCLIUM_TIME_ZONE`, nie aus der Zeit des Laufs: `{isoWeek}` wie `2026-W46`, `{date}` wie `2026-11-09`, `{month}` wie `2026-11`.
 - Eine Meldung nach dem Lauf nennt Routine, Periode und Ausgang, nie Inhalt.
@@ -225,3 +233,30 @@ notify:
 - **Vergangenes:** Einen Termin, der schon vorbei ist, legt kein Lauf an, er endet mit `run_appointment_past`. Das kann beim ersten Start einer neuen Routine vorkommen, weil der Runner die letzte Auslösung nachholt.
 - **Grenzen:** Ein Lauf legt einzelne Termine mit Beginn und Ende an, keine Serien und keine ganztägigen. Er ändert und löscht keinen Termin. `ecclium undo --run <Lauf>` nimmt einen Termin zurück, solange ihn niemand geändert hat.
 - **Leserkreis:** Einen Termin in einem öffentlichen Kalender sehen sofort auch Menschen ohne Anmeldung. `ecclium policy init --routine` weist darauf hin.
+
+## Buchungsanfragen
+
+Eine Routine mit dem Ziel `resource` fragt je Periode eine Buchung einer Ressource an, etwa den Saal für die monatliche Sitzung. Tag, Zeit, Platzhalter, Texte, Wiederholung, Vergangenes und Grenzen gelten wie bei einem Termin, siehe «Termine». Die Felder stehen unter `booking` statt `appointment`.
+
+```yaml
+# Jeden Monat der Saal für die Sitzung am zweiten Tag des Monats.
+schema: routine.v1
+id: saal-sitzung
+schedule: '0 6 1 * *'
+output:
+  target: resource
+  tool: ct_bookings_create
+  scope: { resource: Saal }
+  booking:
+    title: 'Sitzung {{month}}'
+    day: '+1d'
+    start: '19:00'
+    end: '21:00'
+  idempotencyKey: 'saal-sitzung:{month}'
+notify:
+  - channel: stdout
+```
+
+- **Genehmigung:** Über die Anfrage entscheiden die Verwalter der Ressource in ChurchTools, Ecclium genehmigt nichts. Vor jeder Anfrage liest Ecclium, ob die Ressource Anfragen selbst genehmigt. Tut sie das, oder sagt ChurchTools es nicht, geht die Anfrage in die Freigabe-Warteschlange, und Sie entscheiden.
+- **Mail:** ChurchTools schickt den Verwaltern bei jeder Anfrage sofort eine Mail mit Titel, Beschreibung und Zeit. Eine Rücknahme löscht die Anfrage, holt die Mail aber nicht zurück.
+- **Belegte Zeit:** Ist die Ressource zu dieser Zeit schon belegt, fragt der Lauf trotzdem an. Den Konflikt sehen die Verwalter.
