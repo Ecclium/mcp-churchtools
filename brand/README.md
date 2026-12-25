@@ -5,9 +5,9 @@
 
 # Markenrichtlinie Ecclium
 
-Version 1.3, Stand 26.09.2026
+Version 1.5, Stand 23.12.2026
 
-Neu in 1.3: Der feste Begriff «Rezept» heisst neu «Routine» (Kapitel 7 und 9, auch in der Kennzeichnung). Das Icon `icon-rezept.svg` ist durch `icon-routine.svg` mit neuem Motiv ersetzt.
+Neu in 1.5: Die Kennzeichnung in Kapitel 9 hat neben der Fassung für Routinen eine für Texte aus einem Gespräch mit dem KI-Assistenten. Kapitel 9 sagt auch, was keine Kennzeichnung trägt. Der Kurzbeschrieb verspricht nicht mehr, dass jede Änderung vorher gezeigt und gekennzeichnet wird.
 
 Dieser Ordner enthält Logo, Icons, Farben, Schriften und die Regeln, nach denen Ecclium auftritt. Er richtet sich an alle, die Dokumentation, Oberflächen, Vorträge oder Beiträge über Ecclium gestalten. Für den Gebrauch von Name und Logo durch Dritte gilt [TRADEMARKS.md](../TRADEMARKS.md).
 
@@ -195,6 +195,7 @@ Ecclium spricht wie jemand, der in der Gemeinde Verantwortung trägt: ruhig, gen
 - Deutsch für alles, was Menschen lesen, Englisch nur für Code, Befehle und Kennungen. Schweizer Schreibweise mit `ss`, Anführungszeichen «so», keine Geviertstriche, keine Ausrufezeichen, keine Emoji.
 - Formate: 28.09.2026, 06:00, «Woche 40», Kennung `2026-W40`, 4'000, CHF 49.
 - Nicht verwenden: revolutionär, nahtlos, einzigartig, smart, magisch, mühelos, «100 % sicher», «einfach», wo es nicht einfach ist.
+- Nicht «quelloffen» oder «Open Source»: Die Elastic License 2.0 ist keine Open-Source-Lizenz. Stattdessen sagen, dass der Quellcode öffentlich ist, und die Lizenz nennen: «Der Quellcode ist öffentlich und steht unter der Elastic License 2.0.»
 
 ### Feste Begriffe
 
@@ -205,7 +206,7 @@ Routine, Richtlinie, Lauf, Vorschau, Freigabe, Kennzeichnung, Protokoll, Rückna
 | Vorschlag | info | geplant, noch nichts geschrieben |
 | Wartet auf Freigabe | warning | in der Freigabe-Warteschlange |
 | Konflikt | warning | Seite wurde inzwischen von Hand geändert |
-| Ausgeführt | success | geschrieben, gekennzeichnet, rücknehmbar |
+| Ausgeführt | success | geschrieben, protokolliert, rücknehmbar |
 | Zurückgenommen | neutral | per Rücknahme wiederhergestellt |
 | Abgelehnt | danger | durch Richtlinie oder Mensch verworfen |
 
@@ -221,14 +222,22 @@ Jede Meldung sagt, was geschieht oder geschah, warum, und was Sie jetzt tun kön
 
 ### Kennzeichnung
 
-Jeder Inhalt, den Ecclium erzeugt, trägt am Ende diese Zeile, in DM Mono mit einem Quadrat in Messing davor:
+Jede Seite und jeder Abschnitt, die Ecclium dem Wiki hinzufügt, trägt am Ende eine Zeile mit festem Wortlaut, in DM Mono mit einem Quadrat in Messing davor.
+
+Aus einer Routine, mit Routine und Lauf:
 
 > Automatisch erstellt am 28.09.2026 durch Ecclium, Routine dienstplan-report, Lauf 2026-W40, Prüfcode k1:ABCDEFGHIJKLM. Rückfragen an [Verantwortliche Person].
 
+Aus einem Gespräch mit dem KI-Assistenten, mit «interaktiv» an der Stelle von Routine und Lauf:
+
+> Automatisch erstellt am 01.11.2026 durch Ecclium, interaktiv, Prüfcode k1:ABCDEFGHIJKLM. Rückfragen an [Verantwortliche Person].
+
+Legt eine Routine ihren Text nur als Entwurf in einer Datei ab, steht die Zeile ohne Prüfcode. Änderungen an bestehendem Text, Termine und Buchungen tragen keine Kennzeichnung.
+
 ### Kernsätze
 
-- **Kurzbeschrieb:** Ecclium verbindet KI-Assistenten mit der Gemeindesoftware ChurchTools. Der Assistent kann Daten lesen und, wo die Gemeinde es erlaubt, auch schreiben. Wiederkehrende Aufgaben wie der wöchentliche Dienstplan-Bericht laufen nach Zeitplan. Jede Änderung wird vorher gezeigt, gekennzeichnet und protokolliert und lässt sich zurücknehmen. Ecclium ist quelloffen, lässt sich selbst betreiben und legt besonderen Wert auf Daten- und Informationssicherheit. Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.
-- **Profil:** Kontrolle ist eingebaut, nicht versprochen. Offen und selbst betreibbar. Gemacht für Gemeinden, egal welcher Prägung.
+- **Kurzbeschrieb:** Ecclium verbindet KI-Assistenten mit der Gemeindesoftware ChurchTools. Der Assistent kann Daten lesen und, wo die Gemeinde es erlaubt, auch schreiben. Wiederkehrende Aufgaben wie der wöchentliche Dienstplan-Bericht laufen nach Zeitplan. Jede Änderung im Gespräch wird vorher gezeigt. Eine Routine schreibt nur, was die Richtlinie der Gemeinde ihr erlaubt. Jede Änderung wird protokolliert und lässt sich in der Voreinstellung 30 Tage lang zurücknehmen, und was Ecclium dem Wiki hinzufügt, trägt eine Kennzeichnung. Der Quellcode ist öffentlich und steht unter der Elastic License 2.0. Ecclium lässt sich selbst betreiben und legt besonderen Wert auf Daten- und Informationssicherheit. Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.
+- **Profil:** Kontrolle ist eingebaut, nicht versprochen. Selbst betreibbar, mit öffentlichem Quellcode unter der Elastic License 2.0. Gemacht für Gemeinden, egal welcher Prägung.
 - **Für Gemeindeleitende:** «KI-Anbindung» statt «MCP». Der Zusatz MCP ist für IT-Verantwortliche gedacht, die danach suchen.
 
 Solange Version 0.1.0 nicht erschienen ist, stehen diese Sätze nur mit dem Hinweis «in Entwicklung».
