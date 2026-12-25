@@ -147,7 +147,7 @@ services:
   egress:
     <<: *hardened
     # Dasselbe Image wie im Kopf von egress/squid.conf.
-    image: ubuntu/squid:7.2-26.04_edge@sha256:385450caa9d4d97cb6f98736964884918445241e1489a8eefbbc7c48086db2e3
+    image: ubuntu/squid:7.2-26.04_edge@sha256:ce85cbfd7261f87b3679b2972e65e275cbf32676219b3bd01ba4039f1fb6fd44
     entrypoint: [/usr/sbin/squid-gnutls, -f, /etc/squid/squid.conf, -N]
     restart: unless-stopped
     tmpfs: [/tmp, /run, /var/run/squid, /var/spool/squid, /var/log/squid]
