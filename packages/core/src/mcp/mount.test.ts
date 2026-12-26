@@ -1646,7 +1646,7 @@ describe.each(eras)('the prompts in the $name era', (era) => {
       name: 'test_wochenende',
       arguments: { samstag: 20261031, stichworte: 'Kaffee' },
     });
-    expect(at(reply, 'error', 'code')).toBe(-32603);
+    expect(at(reply, 'error', 'code')).toBe(-32602);
     expect(at(reply, 'result')).toBeUndefined();
     expect(String(at(reply, 'error', 'message'))).not.toContain('20261031');
     expect(logs().slice(before)).toEqual([]);
