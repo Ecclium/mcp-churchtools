@@ -36,7 +36,7 @@ Gewählt ist die dritte Option, mit einer Einstellung.
 - Eine bestehende Installation, deren Konto `view alldata` nicht hat, nennt nach dem Update im Dienstplan niemanden mehr, auch nicht in der Routine `dienstplan-report` und im Prompt `dienstplan_wochenende`. Der Betreiber gibt dem Konto das Recht für die gewünschten Bereiche oder setzt `all`.
 - Das Recht gilt für Routinen, die Einteilungen lesen, nicht mehr als zu weit ([ADR 0032](0032-richtlinie-und-pruefcode.md)).
 - **Restrisiken:**
-  - Die Listen möglicher Personen eines Dienstes in der Escape Hatch (`/events/…/candidates`) bleiben offen. Sie sind `special` und nur mit dem Toolset `api` erreichbar.
+  - Die Liste möglicher Personen eines Dienstes in der Escape Hatch (`/events/{serviceId}/candidates`) bleibt offen. Sie ist `special` und nur mit dem Toolset `api` erreichbar. Die Liste je Event, die auch Einteilungen und Abwesenheiten nennt, ist seit dem 26.12.2026 ausgeschlossen ([ADR 0067](0067-generischer-lesezugriff.md), Umsetzung).
   - Namen, die jemand in den Titel oder die Notiz eines Events schreibt, prüft niemand gegen die Rechte.
   - Zwischen dem Lesen des Events und der Prüfung kann sich ein Recht ändern.
 - **Nicht belegt:** die Antwort von `GET /api/persons` auf mehrere `ids[]` zugleich und bei archivierten Personen. Fehlt eine Person deshalb zu Unrecht, nennt der Dienstplan einen Namen zu wenig, nicht einen zu viel.
