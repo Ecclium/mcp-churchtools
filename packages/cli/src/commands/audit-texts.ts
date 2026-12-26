@@ -466,6 +466,7 @@ const pathWords = Object.freeze({
   elicitation: 'Rückfrage',
   echo: 'Echo',
   policy: 'Richtlinie',
+  standing: 'Dauerfreigabe',
   operator: 'Betreiber',
 });
 

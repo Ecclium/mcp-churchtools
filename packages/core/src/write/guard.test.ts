@@ -2648,3 +2648,197 @@ describe('a line of the marking in a text of a tool', () => {
     }
   });
 });
+
+describe('a standing approval in the write guard', () => {
+  const tool = 'ct_wiki_page_update';
+  const id = 'stdio:geplante-aufgabe';
+  const page = {
+    kind: 'wiki_page',
+    categoryId: 12,
+    guid: guid.toLowerCase(),
+    name: 'Dienstplan',
+  };
+  const policyOf = (until = '2026-12-01', maxPerDay = 2): Policy => {
+    const result = checkPolicy({
+      schema: 'policy.v1',
+      interactive: {
+        targets: [
+          {
+            target: page,
+            tools: [tool],
+            maxPerDay,
+            standing: [{ identity: id, until }],
+          },
+        ],
+      },
+    });
+    if (!result.ok) throw new Error(result.code);
+    return result.policy;
+  };
+  const snapshots: WriteSnapshots = {
+    save: () => Promise.resolve(),
+    load: () => Promise.resolve({ kind: 'missing' }),
+  };
+  const eventId = 'a1b2c3d4-0000-4000-8000-000000000001';
+  const planned = async (
+    limits: Parameters<typeof setup>[2] = {},
+    actorId = id,
+    change: Partial<PlanRequest> = {},
+  ) => {
+    const parts = setup(fakeOf(), dir, {
+      policy: policyOf(),
+      snapshots,
+      ...limits,
+    });
+    const ctx = contextOf(logged, { id: actorId });
+    const plan = planOf(
+      await parts.guard.plan(
+        { ...parts.request, ctx, tool, ...change },
+        update,
+      ),
+    );
+    return { ...parts, ctx, plan };
+  };
+  const switchFile = () => join(dir, 'writes-off-standing');
+
+  it('gives a proof for the named identity, and the write counts', async () => {
+    const { fake, guard, ctx, plan, quota } = await planned();
+    const proof = guard.standingProof(ctx, plan);
+    expect(proof).toBeDefined();
+    expect(await guard.commit(ctx, plan, proof, eventId)).toMatchObject({
+      ok: true,
+      path: 'standing',
+    });
+    expect(fake.sent).toEqual(['# Neu']);
+    const key = writeQuotaKey(tool, `wiki_page:12/${guid.toLowerCase()}`);
+    expect(await quota?.read(ctx, key, day)).toBe(1);
+    // A proof counts once.
+    expect((await guard.commit(ctx, plan, proof, eventId)).ok).toBe(false);
+  });
+
+  it.each<[string, Parameters<typeof setup>[2], string, Partial<PlanRequest>]>([
+    ['another identity', {}, 'stdio:local-stdio', {}],
+    ['an approval that ended', { policy: policyOf('2026-11-30') }, id, {}],
+    ['a plugin', {}, id, { origin: 'plugin' }],
+    ['no snapshots', { snapshots: undefined }, id, {}],
+    ['no approval in the policy', { policy: defaultPolicy }, id, {}],
+  ])('gives none for %s', async (_name, limits, actorId, change) => {
+    const { guard, ctx, plan } = await planned(limits, actorId, change);
+    expect(guard.standingProof(ctx, plan)).toBeUndefined();
+  });
+
+  it('gives none for a value that is no plan', async () => {
+    const { guard, ctx } = await planned();
+    expect(
+      guard.standingProof(ctx, {} as unknown as PlannedWrite),
+    ).toBeUndefined();
+  });
+
+  it('gives none while writes-off-standing is there, and one again without it', async () => {
+    const { guard, ctx, plan } = await planned();
+    writeFileSync(switchFile(), '');
+    expect(guard.standingProof(ctx, plan)).toBeUndefined();
+    rmSync(switchFile());
+    expect(guard.standingProof(ctx, plan)).toBeDefined();
+  });
+
+  it('writes nothing and counts nothing when the approval is suspended during the read before', async () => {
+    const { fake, guard, ctx, plan, quota } = await planned();
+    const proof = guard.standingProof(ctx, plan);
+    fake.onRead = () => {
+      writeFileSync(switchFile(), '');
+    };
+    const result = await guard.commit(ctx, plan, proof, eventId);
+    expect(result).toMatchObject({
+      ok: false,
+      state: 'denied',
+      sent: false,
+      path: 'standing',
+      error: {
+        code: 'policy_denied',
+        message: policySentences.standingEnded,
+      },
+    });
+    expect(fake.sent).toEqual([]);
+    const key = writeQuotaKey(tool, `wiki_page:12/${guid.toLowerCase()}`);
+    expect(await quota?.read(ctx, key, day)).toBe(0);
+  });
+
+  it('writes nothing when the last day ends during the read before', async () => {
+    const clock = createTestClock(Date.UTC(2026, 11, 1, 23, 59, 59));
+    const { fake, guard, ctx, plan } = await planned({ clock });
+    const proof = guard.standingProof(ctx, plan);
+    expect(proof).toBeDefined();
+    fake.onRead = () => {
+      clock.advance(2_000);
+    };
+    const result = await guard.commit(ctx, plan, proof, eventId);
+    expect(!result.ok && result.error.message).toBe(
+      policySentences.standingEnded,
+    );
+    expect(fake.sent).toEqual([]);
+  });
+
+  it('looks again after the count', async () => {
+    const store = createMemoryQuotaStore();
+    const quota: QuotaStore = {
+      ...noLastUse,
+      read: (ctx, key, at) => store.read(ctx, key, at),
+      increment: (ctx, key, at) => {
+        writeFileSync(switchFile(), '');
+        return store.increment(ctx, key, at);
+      },
+    };
+    const { fake, guard, ctx, plan } = await planned({ quota });
+    const result = await guard.commit(
+      ctx,
+      plan,
+      guard.standingProof(ctx, plan),
+      eventId,
+    );
+    expect(!result.ok && result.error.message).toBe(
+      policySentences.standingEnded,
+    );
+    expect(fake.sent).toEqual([]);
+  });
+
+  it('counter-check: a write the person confirmed goes on when the approval is suspended', async () => {
+    const { fake, guard, ctx, plan } = await planned();
+    writeFileSync(switchFile(), '');
+    const proof = issueProof(plan, 'elicitation', now);
+    expect((await guard.commit(ctx, plan, proof, eventId)).ok).toBe(true);
+    expect(fake.sent).toEqual(['# Neu']);
+  });
+
+  it('stops at the other kill switches, a changed name and the limit of the day like any write', async () => {
+    const stopped = await planned();
+    const proof = stopped.guard.standingProof(stopped.ctx, stopped.plan);
+    writeFileSync(join(dir, 'writes-off'), '');
+    expect(
+      await stopped.guard.commit(stopped.ctx, stopped.plan, proof, eventId),
+    ).toMatchObject({ error: { message: writeSentences.switchedOff } });
+    rmSync(join(dir, 'writes-off'));
+
+    const renamed = await planned();
+    const other = renamed.guard.standingProof(renamed.ctx, renamed.plan);
+    renamed.fake.page = { ...renamed.fake.page, title: 'Anderes' };
+    expect(
+      await renamed.guard.commit(renamed.ctx, renamed.plan, other, eventId),
+    ).toMatchObject({ error: { message: policySentences.nameChanged } });
+
+    const limited = await planned({ policy: policyOf('2026-12-01', 1) });
+    const key = writeQuotaKey(tool, `wiki_page:12/${guid.toLowerCase()}`);
+    await limited.quota?.increment(limited.ctx, key, day);
+    expect(
+      await limited.guard.commit(
+        limited.ctx,
+        limited.plan,
+        limited.guard.standingProof(limited.ctx, limited.plan),
+        eventId,
+      ),
+    ).toMatchObject({ error: { message: policySentences.limitReached } });
+    for (const { fake } of [stopped, renamed, limited]) {
+      expect(fake.sent).toEqual([]);
+    }
+  });
+});

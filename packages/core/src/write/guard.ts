@@ -154,7 +154,11 @@ import {
   type ConfirmationText,
   confirmationTextOf,
 } from './confirmation-text.js';
-import { checkKillSwitches, checkRunKillSwitches } from './kill-switch.js';
+import {
+  checkKillSwitches,
+  checkRunKillSwitches,
+  checkStandingKillSwitch,
+} from './kill-switch.js';
 import { adoptionCheckOf, contentHashOf } from './plan-hash.js';
 import { isoDateOf } from '../quota/budget.js';
 import type { LoadedSnapshot } from '../snapshots/keeper.js';
@@ -166,9 +170,15 @@ import type {
 import {
   createPolicyGate,
   type GateRun,
+  policySentences,
   type WriteFacts,
 } from './policy-gate.js';
-import { issueProof, useProof } from './proof.js';
+import {
+  issueProof,
+  standingFits,
+  useProof,
+  type WriteProof,
+} from './proof.js';
 import {
   type IntentRules,
   rulesOf,
@@ -753,6 +763,18 @@ export interface WriteGuard {
     beforeSend?: BeforeSend,
   ): Promise<CommitResult>;
   /**
+   * Issues the proof of a standing approval for a plan of this call when
+   * the policy approves it for the caller today and no kill switch suspends
+   * such approvals (ADR 0085). The commit checks both again right before the
+   * send. It does not know why a plan has to go to the queue: the pipeline
+   * asks only for a plan that would otherwise be confirmed.
+   *
+   * @param ctx - The context of the call that planned.
+   * @param plan - The plan the tool returned.
+   * @returns The proof, or undefined when the write needs a confirmation.
+   */
+  standingProof(ctx: TenantContext, plan: PlannedWrite): WriteProof | undefined;
+  /**
    * Commits a plan of a run of a routine that the policy covers, with a
    * proof of the policy the guard issues itself, only in the mode
    * `unattended` and only for a plan sealed for a run (ADR 0029, ADR 0032).
@@ -1064,6 +1086,26 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         ? writeSentences.switchedOff
         : writeSentences.switchUnknown,
     );
+  };
+
+  // Whether a standing approval confirms a plan for the caller now
+  // (ADR 0085): the plan is one it may confirm, no kill switch suspends such
+  // approvals, and the policy names this actor for this target until today
+  // or later. Asked before the way of the confirmation is chosen and again
+  // right before the send.
+  const standingHolds = (ctx: TenantContext, view: PlanView): boolean =>
+    standingFits(view) &&
+    checkStandingKillSwitch(killSwitchDir) === 'on' &&
+    policy.standing(ctx, view.tool, view.rules);
+
+  const standingProof = (
+    ctx: TenantContext,
+    plan: PlannedWrite,
+  ): WriteProof | undefined => {
+    const view = readPlan(plan);
+    return view !== undefined && standingHolds(ctx, view)
+      ? issueProof(plan, 'standing', clock.now())
+      : undefined;
   };
 
   // The rights as advice: ChurchTools enforces them, the core only names a
@@ -1804,8 +1846,16 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         path,
       );
     }
-    // Writing may have been switched off during the read.
-    const stopNow = stopped(ctx, routine);
+    // Writing may have been switched off during the read, or the standing
+    // approval that stands in for the confirmation may have ended (ADR 0085).
+    const halted = (): EccliumError | undefined => {
+      const stop = stopped(ctx, routine);
+      if (stop !== undefined) return stop;
+      if (path !== 'standing' || standingHolds(ctx, view)) return undefined;
+      ctx.log.warn('write_refused', { code: 'policy_denied' });
+      return refuse('policy_denied', policySentences.standingEnded);
+    };
+    const stopNow = halted();
     if (stopNow !== undefined) return denied(stopNow, target, path);
     if (!serverTimeFits(now, derived.serverTime)) {
       ctx.log.warn('write_refused', { code: 'policy_denied' });
@@ -1845,7 +1895,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     // The policy may have read ChurchTools and waited for its counter, so
     // the switches once more: a write counted and then stopped stays
     // counted, as one that fails after its count (ADR 0029, ADR 0032).
-    const stopLate = stopped(ctx, routine);
+    const stopLate = halted();
     if (stopLate !== undefined) return denied(stopLate, target, path);
     // The state before the write, kept before the one send: a snapshot
     // that cannot be kept stops the write, so that every write the core
@@ -2785,6 +2835,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
   return Object.freeze({
     plan,
     commit,
+    standingProof,
     commitForRun,
     undo,
     adopt,

@@ -47,6 +47,7 @@ import {
   judgeMatch,
   matchPolicy,
   type PolicyQueueReason,
+  standingApproves,
 } from '../policy/engine.js';
 import type { Policy } from '../policy/schema.js';
 import { isoDateOf, quotaTimeoutMs } from '../quota/budget.js';
@@ -68,6 +69,8 @@ export const policySentences = Object.freeze({
     'The target in ChurchTools does not have the name the policy of this server expects, so nothing was written. Ask the operator.',
   limitReached:
     'The limit of writes of this tool to this target is reached, for today or for this run of a routine. The limit of a day resets at 00:00 UTC.',
+  standingEnded:
+    'The standing approval for this write ended before it was sent, so nothing was written. Plan the write again to have it confirmed.',
   countUnavailable:
     'The server cannot count this write against the limit of its policy now, so nothing was written. Ask the operator to check the folder of state.',
 } as const);
@@ -146,6 +149,17 @@ export interface PolicyGate {
     phase: 'plan' | 'commit' | 'approve',
     run?: GateRun,
   ): Promise<PolicyQueueReason | undefined>;
+  /**
+   * Tells whether a standing approval of the policy covers a write of the
+   * caller now, so that nobody is asked (ADR 0085). It replaces only the
+   * confirmation: {@link PolicyGate.check} judges the write all the same.
+   *
+   * @param ctx - The context of the call, for its mode and its actor.
+   * @param tool - The name of the tool that planned the write.
+   * @param rules - The rules the core derived for the write.
+   * @returns Whether an approval for this actor holds today.
+   */
+  standing(ctx: TenantContext, tool: string, rules: IntentRules): boolean;
 }
 
 /**
@@ -318,5 +332,21 @@ export function createPolicyGate(options: PolicyGateOptions): PolicyGate {
     return refuse((verdict as { readonly reason: PolicyQueueReason }).reason);
   };
 
-  return Object.freeze({ check });
+  const standing = (
+    ctx: TenantContext,
+    tool: string,
+    rules: IntentRules,
+  ): boolean =>
+    standingApproves(
+      matchPolicy(policy, {
+        mode: ctx.mode,
+        tool,
+        target: rules.target,
+        alwaysQueue: rules.alwaysQueue,
+      }),
+      ctx.actor.id,
+      isoDateOf(clock.now()),
+    );
+
+  return Object.freeze({ check, standing });
 }
