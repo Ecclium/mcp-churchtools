@@ -18,6 +18,7 @@ Die Spalte «Server nur über stdio» sagt, ob der Server die Variable nur im Be
 | `ECCLIUM_READ_ONLY` | `true`, `false` | `true` | nein | nein | ja |
 | `ECCLIUM_REDACTION` | `standard`, `off`, `strict` | `standard` | nein | nein | ja |
 | `ECCLIUM_ASSIGNMENT_NAMES` | `visible-persons`, `all` | `visible-persons` | nein | nein | ja |
+| `ECCLIUM_ABSENCE_DETAILS` | `hidden`, `shown` | `hidden` | nein | nein | nein |
 | `ECCLIUM_PSEUDONYM_KEY_FILE` | absoluter Pfad | keine | nein | nein | ja |
 | `ECCLIUM_PSEUDONYM_KEY_PREVIOUS_FILE` | absoluter Pfad | keine | nein | nein | ja |
 | `ECCLIUM_TOOLSETS` | Liste aus `persons`, `events`, `calendars`, `wiki`, `songs`, `docs`, `api`, mit Komma getrennt, oder `all` für alle ausser `api`, oder `all,api` | leer | nein | nein | nein |
@@ -91,6 +92,10 @@ Stufe der Maskierung. `standard` maskiert E-Mail-Adressen, Telefonnummern und Ge
 ## `ECCLIUM_ASSIGNMENT_NAMES`
 
 Welche Personen der Dienstplan nennt, also die Einteilungen in die Dienste eines Events. Mit `visible-persons` nennt er nur Personen, die das Dienstkonto in ChurchTools sehen darf, mit dem Recht «Personen eines Bereiches sehen» (`churchdb: view alldata`) für ihren Bereich. Bei allen anderen Einteilungen steht, dass der Platz besetzt ist, ohne Name und Kennung. Ohne dieses Recht nennt er also höchstens das Konto selbst. Mit `all` nennt er jede Person, die ChurchTools zum Event liefert, auch aus Bereichen, die das Konto nicht sehen darf, und jeder Start warnt. Dienste, die in ChurchTools die Namen verbergen, bleiben in beiden Fällen ohne Namen. Mit dem Toolset `api` blendet `visible-persons` in den Antworten die Felder `eventServices` und `responsible` ganz aus. Server und Runner haben je ihre eigene Einstellung.
+
+## `ECCLIUM_ABSENCE_DETAILS`
+
+Legt fest, ob der lesende Zugriff auf die API (Toolset `api`) Abwesenheiten von Personen zeigt. ChurchTools nennt sie in der Liste möglicher Personen eines Dienstes an einem Event, mit Zeitraum, Grund, etwa Krankheit, und Kommentar. Mit `hidden` blendet Ecclium das Feld `absences` in jeder Antwort ganz aus. Dass eine Person abwesend ist, bleibt in der Liste sichtbar, weil ChurchTools es in `scoreHints` als Abzug nennt. Mit `shown` erreichen Grund und Kommentar den KI-Assistenten, und jeder Start warnt. Abfragen, die nur Abwesenheiten lesen, bleiben in beiden Fällen gesperrt. Der Runner kennt die Variable nicht, weil er das Toolset `api` nicht anbietet.
 
 ## `ECCLIUM_PSEUDONYM_KEY_FILE`
 

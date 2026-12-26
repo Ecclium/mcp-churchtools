@@ -166,6 +166,17 @@ describe('the build of the pipeline', () => {
     ).toEqual(['visible-persons', 'all']);
   });
 
+  // ADR 0067: the escape hatch of the server shows absences only then.
+  it('gives the pipeline whether absences are shown', () => {
+    setup().build();
+    setup(configOf({ ECCLIUM_ABSENCE_DETAILS: 'shown' })).build();
+    expect(
+      built.options.map(
+        (options) => (options as ToolPipelineOptions).absenceDetails,
+      ),
+    ).toEqual(['hidden', 'shown']);
+  });
+
   // A server that writes asks the person before a write (ADR 0029): its
   // pipeline gets the setting and the stores of the questions, in memory;
   // one that only reads gets the setting alone and asks nobody.

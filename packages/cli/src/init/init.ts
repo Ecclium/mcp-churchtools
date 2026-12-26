@@ -250,6 +250,7 @@ const knownVariables: readonly string[] = Object.freeze([
   'ECCLIUM_READ_ONLY',
   'ECCLIUM_REDACTION',
   'ECCLIUM_ASSIGNMENT_NAMES',
+  'ECCLIUM_ABSENCE_DETAILS',
   'ECCLIUM_OAUTH_ISSUER',
   'ECCLIUM_OAUTH_RESOURCE',
 ]);

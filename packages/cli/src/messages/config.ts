@@ -1925,6 +1925,13 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
     'Die Einteilungen in die Dienste nennen damit auch Personen aus Bereichen, die das Dienstkonto in ChurchTools nicht sehen darf. Dienste, die in ChurchTools die Namen verbergen, bleiben ohne Namen.',
     `Setzen Sie ${quote('ECCLIUM_ASSIGNMENT_NAMES')} auf ‹visible-persons› oder entfernen Sie die Variable, wenn das nicht gewollt ist.`,
   ),
+  // On every start, because absences can say that somebody is ill (ADR
+  // 0067).
+  absence_details_shown: message(
+    `${quote('ECCLIUM_ABSENCE_DETAILS')} steht auf ‹shown›.`,
+    'Mit dem Toolset api erreichen Abwesenheiten von Personen den KI-Assistenten, mit Grund, etwa Krankheit, und Kommentar.',
+    `Setzen Sie ${quote('ECCLIUM_ABSENCE_DETAILS')} auf ‹hidden› oder entfernen Sie die Variable, wenn das nicht gewollt ist.`,
+  ),
   // On every start, because the previous key is a second secret on the
   // disk that serves only for a day (ADR 0069). A pseudonym holds for the
   // day it is made and the next, so from the second day after the change

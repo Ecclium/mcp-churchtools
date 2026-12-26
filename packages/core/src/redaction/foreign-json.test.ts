@@ -316,6 +316,27 @@ describe('renderForeignJson', () => {
     }
   });
 
+  // ADR 0067: the list of candidates for a service at an event names them.
+  it('hides the absences of a person, at every level, and keeps the hint that there is one', () => {
+    const root = {
+      data: [
+        {
+          person: { title: 'Person A' },
+          scoreHints: [{ reason: 'absence', score: -1000 }],
+          absences: [{ absenceReason: { name: 'Krank' }, comment: 'Grippe' }],
+        },
+      ],
+    };
+    for (const level of ['off', 'standard'] as const) {
+      const written = renderForeignJson(root, level, false);
+      expect(written.ok && JSON.parse(written.text)).toEqual({
+        data: [{ ...root.data[0], absences: '[masked]' }],
+      });
+      const shown = renderForeignJson(root, level, true, false);
+      expect(shown.ok && JSON.parse(shown.text)).toEqual(root);
+    }
+  });
+
   it('refuses an answer in which two keys are the same after the mask', () => {
     expect(
       renderForeignJson(

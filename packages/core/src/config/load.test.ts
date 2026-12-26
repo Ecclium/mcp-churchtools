@@ -698,6 +698,7 @@ describe('loadConfig with a good configuration', () => {
       readOnly: true,
       redaction: 'standard',
       assignmentNames: 'visible-persons',
+      absenceDetails: 'hidden',
       toolsets: [],
       stateDir: undefined,
       keysDir: undefined,
@@ -782,6 +783,12 @@ describe('loadConfig with a good configuration', () => {
         'ECCLIUM_ASSIGNMENT_NAMES',
         'default',
         { kind: 'choice', value: 'visible-persons' },
+      ],
+      [
+        'absenceDetails',
+        'ECCLIUM_ABSENCE_DETAILS',
+        'default',
+        { kind: 'choice', value: 'hidden' },
       ],
       ['pseudonymKey', 'ECCLIUM_PSEUDONYM_KEY_FILE', 'unset', { kind: 'none' }],
       [
@@ -983,6 +990,21 @@ describe('loadConfig with a good configuration', () => {
         'visible-persons',
       );
       expect(visible.report.warnings).not.toContain('assignment_names_all');
+    },
+  );
+
+  // ADR 0067: only showing the absences warns.
+  it.each(['stdio', 'http'] as const)(
+    'takes whether absences are shown over %s and warns for shown',
+    (transport) => {
+      const given = (value: string) =>
+        load({ ...valid(), ECCLIUM_ABSENCE_DETAILS: value }, transport);
+      const shown = given('shown');
+      expect(shown.ok && shown.config.absenceDetails).toBe('shown');
+      expect(shown.report.warnings).toContain('absence_details_shown');
+      const hidden = given('hidden');
+      expect(hidden.ok && hidden.config.absenceDetails).toBe('hidden');
+      expect(hidden.report.warnings).not.toContain('absence_details_shown');
     },
   );
 
@@ -4910,6 +4932,8 @@ describe('loadConfig and its problems', () => {
     redaction_off: () => load({ ...valid(), ECCLIUM_REDACTION: 'off' }),
     assignment_names_all: () =>
       load({ ...valid(), ECCLIUM_ASSIGNMENT_NAMES: 'all' }),
+    absence_details_shown: () =>
+      load({ ...valid(), ECCLIUM_ABSENCE_DETAILS: 'shown' }),
     toolsets_without_state_dir: () =>
       load({ ...valid(), ECCLIUM_TOOLSETS: 'persons' }),
     writes_without_state_dir: () =>

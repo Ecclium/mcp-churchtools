@@ -60,6 +60,7 @@ const labels: Readonly<Record<SettingKey, string>> = Object.freeze({
   readOnly: 'Nur lesen',
   redaction: 'Maskierung',
   assignmentNames: 'Namen im Dienstplan',
+  absenceDetails: 'Abwesenheiten',
   pseudonymKey: 'Pseudonym-Schlüssel',
   pseudonymKeyPrevious: 'Früherer Schlüssel',
   toolsets: 'Toolsets',

@@ -747,6 +747,36 @@ describe('the escape hatch in the read access', () => {
     );
   });
 
+  it('hides the absences of an answer unless the operator shows them', async () => {
+    const { client } = fakeClient(() =>
+      Promise.resolve({
+        operationId: 'get-events-eventId-services-serviceId-candidates',
+        sensitivity: 'special',
+        root: { absences: [{ comment: 'Grippe' }] },
+      }),
+    );
+    const readWith = async (absences?: 'hidden' | 'shown') => {
+      const { read } = createReadAccess(
+        client,
+        ctxWith('standard'),
+        'special',
+        true,
+        'api',
+        undefined,
+        undefined,
+        absences,
+      );
+      return (
+        await read.operation({
+          operationId: 'get-events-eventId-services-serviceId-candidates',
+        })
+      ).json;
+    };
+    expect(await readWith()).toBe('{"absences":"[masked]"}');
+    expect(await readWith('hidden')).toBe('{"absences":"[masked]"}');
+    expect(await readWith('shown')).toBe('{"absences":[{"comment":"Grippe"}]}');
+  });
+
   it('passes the answer unmasked with the level off, but cleaned', async () => {
     const zeroWidth = String.fromCodePoint(0x200b);
     const { client } = fakeClient(() =>

@@ -701,6 +701,8 @@ export const classification: Readonly<Record<string, Classification>> =
     'get-events-id-agenda-songs': allowed('personal'),
     'get-events-eventId-facts': allowed('personal'),
     'get-events-eventId-facts-factId': allowed('personal'),
+    // Names the absences of each person; the mask hides them unless the
+    // operator shows them (ADR 0067).
     'get-events-eventId-services-serviceId-candidates': allowed('special'),
     'get-events-serviceId-candidates': allowed('special'),
     'get-eventtemplates': allowed('none'),

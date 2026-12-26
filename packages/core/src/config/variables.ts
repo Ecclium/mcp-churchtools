@@ -60,6 +60,7 @@ export const variableNames = Object.freeze([
   'ECCLIUM_READ_ONLY',
   'ECCLIUM_REDACTION',
   'ECCLIUM_ASSIGNMENT_NAMES',
+  'ECCLIUM_ABSENCE_DETAILS',
   'ECCLIUM_PSEUDONYM_KEY_FILE',
   'ECCLIUM_PSEUDONYM_KEY_PREVIOUS_FILE',
   'ECCLIUM_TOOLSETS',
@@ -347,6 +348,16 @@ export const assignmentNamesValues = Object.freeze([
 
 /** Which persons the assignments to services name (ADR 0083). */
 export type AssignmentNames = (typeof assignmentNamesValues)[number];
+
+/**
+ * Whether the escape hatch shows the absences of persons, frozen, as
+ * `ECCLIUM_ABSENCE_DETAILS` names it (ADR 0067): `hidden` replaces them
+ * whole, `shown` passes on their dates, reasons and comments.
+ */
+export const absenceDetailsValues = Object.freeze(['hidden', 'shown'] as const);
+
+/** Whether the escape hatch shows the absences of persons (ADR 0067). */
+export type AbsenceDetails = (typeof absenceDetailsValues)[number];
 
 /**
  * The ways a write gets confirmed, frozen, as `ECCLIUM_WRITE_CONFIRMATION`
@@ -887,6 +898,18 @@ export const variables: readonly Variable[] = Object.freeze([
     stdioOnly: false,
     runner: true,
   }),
+  // Whether the escape hatch shows absences with reason and comment (ADR
+  // 0067). The runner never offers the toolset api, so it takes no value.
+  row({
+    name: 'ECCLIUM_ABSENCE_DETAILS',
+    kind: 'choice',
+    maxLength: 6,
+    choices: absenceDetailsValues,
+    defaultValue: 'hidden',
+    secret: false,
+    stdioOnly: false,
+    runner: false,
+  }),
   row({
     name: 'ECCLIUM_PSEUDONYM_KEY_FILE',
     kind: 'path',
@@ -1403,6 +1426,7 @@ export const variableSchemas: Readonly<
   ECCLIUM_READ_ONLY: choiceOf('ECCLIUM_READ_ONLY'),
   ECCLIUM_REDACTION: choiceOf('ECCLIUM_REDACTION'),
   ECCLIUM_ASSIGNMENT_NAMES: choiceOf('ECCLIUM_ASSIGNMENT_NAMES'),
+  ECCLIUM_ABSENCE_DETAILS: choiceOf('ECCLIUM_ABSENCE_DETAILS'),
   ECCLIUM_PSEUDONYM_KEY_FILE: z
     .string()
     .min(1)
@@ -1599,6 +1623,7 @@ export const environmentSchema = z.strictObject({
   ECCLIUM_READ_ONLY: variableSchemas.ECCLIUM_READ_ONLY.optional(),
   ECCLIUM_REDACTION: variableSchemas.ECCLIUM_REDACTION.optional(),
   ECCLIUM_ASSIGNMENT_NAMES: variableSchemas.ECCLIUM_ASSIGNMENT_NAMES.optional(),
+  ECCLIUM_ABSENCE_DETAILS: variableSchemas.ECCLIUM_ABSENCE_DETAILS.optional(),
   ECCLIUM_PSEUDONYM_KEY_FILE:
     variableSchemas.ECCLIUM_PSEUDONYM_KEY_FILE.optional(),
   ECCLIUM_PSEUDONYM_KEY_PREVIOUS_FILE:

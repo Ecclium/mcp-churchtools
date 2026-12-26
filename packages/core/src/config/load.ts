@@ -83,6 +83,7 @@ import {
   parseTrustedProxies,
 } from './trusted-proxies.js';
 import {
+  type AbsenceDetails,
   type AssignmentNames,
   debugVariableName,
   defaultHttpWriteConfirmation,
@@ -150,6 +151,11 @@ export interface EccliumConfig {
    * warns at every start.
    */
   readonly assignmentNames: AssignmentNames;
+  /**
+   * Whether the escape hatch shows the absences of persons with reason and
+   * comment (ADR 0067); `shown` warns at every start.
+   */
+  readonly absenceDetails: AbsenceDetails;
   /**
    * The secret for the pseudonyms of the level `strict`, or undefined when
    * the variable is not set (ADR 0069).
@@ -419,6 +425,7 @@ export type SettingKey =
   | 'readOnly'
   | 'redaction'
   | 'assignmentNames'
+  | 'absenceDetails'
   | 'pseudonymKey'
   | 'pseudonymKeyPrevious'
   | 'toolsets'
@@ -1354,6 +1361,12 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
   const names = choose('ECCLIUM_ASSIGNMENT_NAMES');
   show('assignmentNames', 'ECCLIUM_ASSIGNMENT_NAMES', names, 'choice');
   if (names?.value === 'all') warnings.add('assignment_names_all');
+
+  // Absences name reasons such as illness. They stay hidden unless the
+  // operator shows them, which every start says (ADR 0067).
+  const absences = choose('ECCLIUM_ABSENCE_DETAILS');
+  show('absenceDetails', 'ECCLIUM_ABSENCE_DETAILS', absences, 'choice');
+  if (absences?.value === 'shown') warnings.add('absence_details_shown');
 
   // The secret for pseudonyms and, while the operator changes it, the
   // previous one (ADR 0069). Both may stay unset, unless the level is
@@ -3076,6 +3089,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     readOnly === undefined ||
     redaction === undefined ||
     names === undefined ||
+    absences === undefined ||
     !keyValid ||
     !previousValid ||
     toolsets === undefined ||
@@ -3125,6 +3139,7 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
       readOnly: readOnly.value === 'true',
       redaction: redaction.value as RedactionLevel,
       assignmentNames: names.value as AssignmentNames,
+      absenceDetails: absences.value as AbsenceDetails,
       pseudonymKey: current.key,
       pseudonymKeyPrevious: previous.key,
       toolsets: toolsets.value,
