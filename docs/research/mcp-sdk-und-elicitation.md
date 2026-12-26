@@ -350,7 +350,17 @@ Am 08.11.2026 liefen Claude Code 2.1.318 und Claude Desktop 4.23118.0 unter macO
 
 Ein Modus, in dem der Client Tools ohne Nachfrage ausführt, wirkt damit wie «immer erlauben» für `ct_write_confirm` und macht das Echo wirkungslos. Das Echo bleibt auf Schreibvorgänge beschränkt, die sich zurücknehmen lassen und niemanden benachrichtigen, und das Audit nennt den Weg. Wer einen solchen Modus nutzt, setzt `ECCLIUM_WRITE_CONFIRMATION` auf `elicitation-or-queue` oder `queue` ([`docs/security.md`](../security.md#bestätigung-vor-dem-schreiben)).
 
+### Geplante Aufgabe im Code-Tab
+
+Am 26.12.2026 liefen Claude Desktop 20.5529.0 und Claude Code 2.1.355 unter macOS 27.3 mit dem gebauten Server (Commit `311bb56`) gegen die Testinstanz, über einen Eintrag in `claude_desktop_config.json` mit einem Konto, das nur einen Kalender bearbeiten darf, dem Toolset `calendars` und `echo-allowed`. Ausgewertet sind die Audit-Datei und der Bericht der Aufgabe.
+
+- **Geplante Aufgabe, Code-Tab:** Eine einmalige Aufgabe auf dem Rechner startete zur geplanten Zeit und rief `ct_calendars_list` und danach einmal `ct_appointments_create` auf. Beide Aufrufe kamen an, im Audit mit dem Modus `interactive`. Eine Rückfrage gab es nicht: Ecclium antwortete mit dem Plan und dem Token des Echos, und weil die Aufgabe `ct_write_confirm` nicht aufrufen sollte, wurde nichts geschrieben.
+- **Chat:** derselbe Weg in einem gewöhnlichen Gespräch, ohne geplante Aufgabe.
+
+Ein Schreib-Tool ist aus einer geplanten Aufgabe also erreichbar. Ob ihr Client `ct_write_confirm` ohne Nachfrage ausführt, hängt von seinen Freigaben ab und ist hier nicht geprüft.
+
 ## Offene Punkte
 
+- Ob eine geplante Aufgabe ausserhalb des Code-Tabs und eine Aufgabe in der Cloud über einen Connector ein Schreib-Tool von Ecclium erreichen.
 - Wie der Code-Tab von Claude Desktop eine Rückfrage ablehnt und abbricht (Lauf 7 B und C). Mit einem Eintrag in `claude_desktop_config.json` kündigte er im November 2026 keine Rückfrage an (Lauf 8, siehe «Abnahme von Phase 5»). Ob ein Eintrag nur in Claude Code dort wieder eine Rückfrage ergibt, wie im Oktober 2026, ist nicht geprüft.
 - Wie sich andere Clients als Claude Code und Claude Desktop bei Rückfragen verhalten.
