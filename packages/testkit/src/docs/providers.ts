@@ -44,7 +44,7 @@ export const providersFieldMeanings: Readonly<Record<string, string>> =
     'providers[].vendor':
       'Der Anbieter in Kleinbuchstaben, Ziffern und Bindestrichen, etwa `example`. Er steht in jedem Ereignis eines Laufs im Audit.',
     'providers[].model':
-      'Das Modell, wie der Anbieter es nennt, mit Buchstaben, Ziffern, `.`, `_`, `:` und `-` und höchstens einem `/` zwischen Hersteller und Modell, etwa `example-maker/example-model-1`. Ecclium schickt es dem Anbieter im Feld `model`.',
+      'Das Modell, wie der Anbieter es nennt, mit Buchstaben, Ziffern, `.`, `_`, `:` und `-` und höchstens einem `/` zwischen Hersteller und Modell, etwa `example-maker/example-model-1`. Ecclium schickt es dem Anbieter im Feld `model`. Wählen Sie ein Modell ohne eigene Werkzeuge beim Anbieter, etwa ohne Websuche: Ecclium gibt ihm keine, erkennt aber nicht, ob der Anbieter selbst welche einsetzt ([Sicherheit](security.md#modell-eines-laufs)).',
     'providers[].hostingCountry':
       'Das Land des Rechenzentrums als Code nach ISO 3166-1 aus zwei Grossbuchstaben, etwa `CH` oder `DE`. Es entscheidet, ob es eine Grundlage der Übermittlung braucht, siehe unten.',
     'providers[].endpoint':
