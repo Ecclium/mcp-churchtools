@@ -1165,6 +1165,7 @@ describe('an approval of the operator (ADR 0029)', () => {
           mode: 'operator',
           actor: line?.['actor'],
           writeState: 'started',
+          confirmation: 'operator',
           eventId: line?.['eventId'],
           policyHash: line?.['policyHash'],
           objectRefs: ['wiki_category:12', `wiki_page:${guid}`],

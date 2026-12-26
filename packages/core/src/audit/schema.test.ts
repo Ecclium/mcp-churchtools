@@ -71,6 +71,7 @@ const everyConfirmation: Readonly<Record<ConfirmationPath, true>> = {
   elicitation: true,
   echo: true,
   policy: true,
+  standing: true,
   operator: true,
 };
 

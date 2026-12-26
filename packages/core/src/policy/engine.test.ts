@@ -8,6 +8,7 @@ import {
   type PolicyMatch,
   type PolicyRequest,
   policyQueueReasons,
+  standingApproves,
 } from './engine.js';
 import type { Policy } from './schema.js';
 
@@ -662,5 +663,104 @@ describe('judgeMatch with a limit per run', () => {
         runCount: 0,
       }),
     ).toEqual({ kind: 'queue', reason: 'count_unavailable' });
+  });
+});
+
+describe('standingApproves', () => {
+  const tool = 'ct_wiki_page_update';
+  const approved = 'stdio:geplante-aufgabe';
+  const policy = policyOf([
+    {
+      ...entry(page, [tool]),
+      standing: [
+        { identity: approved, until: '2026-12-31' },
+        { identity: 'bearer:office', until: '2026-11-30' },
+      ],
+    },
+    entry({ kind: 'calendar', id: 3, name: 'Gottesdienste' }, [
+      'ct_appointments_create',
+    ]),
+  ]);
+  const match = matchPolicy(policy, request('wiki_page', `12/${guid}`, tool));
+  const day = (value: string) => value as IsoDate;
+
+  it('holds for the named identity up to its last day, that day included', () => {
+    expect(standingApproves(match, approved, day('2026-12-01'))).toBe(true);
+    expect(standingApproves(match, approved, day('2026-12-31'))).toBe(true);
+    expect(standingApproves(match, approved, day('2027-01-01'))).toBe(false);
+  });
+
+  it('takes the last day of the identity itself, not of another one', () => {
+    expect(standingApproves(match, 'bearer:office', day('2026-12-01'))).toBe(
+      false,
+    );
+  });
+
+  it('holds for no other identity, not even one that only begins the same', () => {
+    for (const id of [
+      'stdio:local-stdio',
+      'bearer:geplante-aufgabe',
+      'stdio:geplante-aufgabe-2',
+      'stdio:geplante',
+      '',
+    ]) {
+      expect(standingApproves(match, id, day('2026-12-01')), id).toBe(false);
+    }
+  });
+
+  it('counts as expired without a day', () => {
+    expect(standingApproves(match, approved, undefined)).toBe(false);
+  });
+
+  it('comes only from the entry that covers the write', () => {
+    for (const other of [
+      request('wiki_page', `12/${otherGuid}`, tool),
+      request('wiki_page', `12/${guid}`, 'ct_wiki_page_append_section'),
+      request('calendar', '3', 'ct_appointments_create'),
+      request('wiki_page', `12/${guid}`, tool, { alwaysQueue: true }),
+      request('wiki_page', `12/${guid}`, tool, { mode: 'operator' }),
+      request('wiki_page', `12/${guid}`, tool, { mode: 'unattended' }),
+    ]) {
+      expect(
+        standingApproves(
+          matchPolicy(policy, other),
+          approved,
+          day('2026-12-01'),
+        ),
+      ).toBe(false);
+    }
+    expect(
+      standingApproves(
+        matchPolicy(defaultPolicy, request('wiki_page', `12/${guid}`, tool)),
+        approved,
+        day('2026-12-01'),
+      ),
+    ).toBe(false);
+  });
+
+  it('comes from no entry of a routine', () => {
+    const result = checkPolicy({
+      schema: 'policy.v1',
+      unattended: [
+        {
+          routine: 'dienstplan-report',
+          credential: 'bericht',
+          target: page,
+          tools: [tool],
+          maxPerRun: 1,
+          maxPerDay: 1,
+        },
+      ],
+    });
+    if (!result.ok) throw new Error(result.code);
+    const own = matchPolicy(
+      result.policy,
+      request('wiki_page', `12/${guid}`, tool, {
+        mode: 'unattended',
+        routine: 'dienstplan-report',
+      }),
+    );
+    expect(own.kind).toBe('entry');
+    expect(standingApproves(own, approved, day('2026-12-01'))).toBe(false);
   });
 });

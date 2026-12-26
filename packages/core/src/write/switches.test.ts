@@ -14,9 +14,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   checkKillSwitches,
   checkRunKillSwitches,
+  checkStandingKillSwitch,
   globalKillSwitch,
   type KillSwitchFileSystem,
   routineKillSwitchOf,
+  standingKillSwitch,
   tenantKillSwitchOf,
 } from './kill-switch.js';
 import { maxClockSkewMs, serverTimeFits } from './server-clock.js';
@@ -237,6 +239,37 @@ describe('the kill switches', () => {
         fsOf(join(dir, routineKillSwitchOf(routine))),
       ),
     ).toBe('unknown');
+  });
+});
+
+describe('the kill switch of the standing approvals', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'ecclium-stop-'));
+  });
+
+  afterEach(() => {
+    chmodSync(dir, 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('suspends them with writes-off-standing, and stops no write', () => {
+    expect(checkStandingKillSwitch(dir)).toBe('on');
+    expect(standingKillSwitch).toBe('writes-off-standing');
+    writeFileSync(join(dir, standingKillSwitch), '');
+    expect(checkStandingKillSwitch(dir)).toBe('off');
+    expect(checkKillSwitches(dir, tenant)).toBe('on');
+    // A tenant of that name shares the file: both stop, neither opens.
+    expect(checkKillSwitches(dir, 'standing')).toBe('off');
+  });
+
+  it('suspends them when the core cannot look', () => {
+    expect(checkStandingKillSwitch(undefined)).toBe('unknown');
+    expect(checkStandingKillSwitch('relative/stop')).toBe('unknown');
+    expect(checkStandingKillSwitch(join(dir, 'missing'))).toBe('unknown');
+    chmodSync(dir, 0o000);
+    expect(checkStandingKillSwitch(dir)).toBe('unknown');
   });
 });
 

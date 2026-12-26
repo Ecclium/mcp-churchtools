@@ -154,7 +154,11 @@ import {
   type ConfirmationText,
   confirmationTextOf,
 } from './confirmation-text.js';
-import { checkKillSwitches, checkRunKillSwitches } from './kill-switch.js';
+import {
+  checkKillSwitches,
+  checkRunKillSwitches,
+  checkStandingKillSwitch,
+} from './kill-switch.js';
 import { adoptionCheckOf, contentHashOf } from './plan-hash.js';
 import { isoDateOf } from '../quota/budget.js';
 import type { LoadedSnapshot } from '../snapshots/keeper.js';
@@ -166,9 +170,15 @@ import type {
 import {
   createPolicyGate,
   type GateRun,
+  policySentences,
   type WriteFacts,
 } from './policy-gate.js';
-import { issueProof, useProof } from './proof.js';
+import {
+  issueProof,
+  standingFits,
+  useProof,
+  type WriteProof,
+} from './proof.js';
 import {
   type IntentRules,
   rulesOf,
@@ -323,9 +333,14 @@ export interface WriteGuardOptions {
  * sent and halts writing, as a lost line of a write does.
  *
  * @param target - What the write changes, for the IDs of the line.
+ * @param path - The way it was confirmed, which only this line tells when
+ *   the process ends before the next one.
  * @returns Whether the line is on the disk.
  */
-export type BeforeSend = (target: WriteTarget) => boolean;
+export type BeforeSend = (
+  target: WriteTarget,
+  path: ConfirmationPath,
+) => boolean;
 
 /**
  * How the core keeps snapshots (ADR 0031): the write guard seals a part of
@@ -753,6 +768,18 @@ export interface WriteGuard {
     beforeSend?: BeforeSend,
   ): Promise<CommitResult>;
   /**
+   * Issues the proof of a standing approval for a plan of this call when
+   * the policy approves it for the caller today and no kill switch suspends
+   * such approvals (ADR 0085). The commit checks both again right before the
+   * send. It does not know why a plan has to go to the queue: the pipeline
+   * asks only for a plan that would otherwise be confirmed.
+   *
+   * @param ctx - The context of the call that planned.
+   * @param plan - The plan the tool returned.
+   * @returns The proof, or undefined when the write needs a confirmation.
+   */
+  standingProof(ctx: TenantContext, plan: PlannedWrite): WriteProof | undefined;
+  /**
    * Commits a plan of a run of a routine that the policy covers, with a
    * proof of the policy the guard issues itself, only in the mode
    * `unattended` and only for a plan sealed for a run (ADR 0029, ADR 0032).
@@ -1064,6 +1091,26 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         ? writeSentences.switchedOff
         : writeSentences.switchUnknown,
     );
+  };
+
+  // Whether a standing approval confirms a plan for the caller now
+  // (ADR 0085): the plan is one it may confirm, no kill switch suspends such
+  // approvals, and the policy names this actor for this target until today
+  // or later. Asked before the way of the confirmation is chosen and again
+  // right before the send.
+  const standingHolds = (ctx: TenantContext, view: PlanView): boolean =>
+    standingFits(view) &&
+    checkStandingKillSwitch(killSwitchDir) === 'on' &&
+    policy.standing(ctx, view.tool, view.rules);
+
+  const standingProof = (
+    ctx: TenantContext,
+    plan: PlannedWrite,
+  ): WriteProof | undefined => {
+    const view = readPlan(plan);
+    return view !== undefined && standingHolds(ctx, view)
+      ? issueProof(plan, 'standing', clock.now())
+      : undefined;
   };
 
   // The rights as advice: ChurchTools enforces them, the core only names a
@@ -1710,7 +1757,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
   // what the model asks for, and add nothing to its counters (ADR 0031,
   // ADR 0032). An approval runs it in a phase of its own, which only
   // counts (ADR 0029).
-  const commitPlan = async (
+  const commitInTurn = async (
     ctx: TenantContext,
     view: PlanView,
     proof: unknown,
@@ -1804,8 +1851,16 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
         path,
       );
     }
-    // Writing may have been switched off during the read.
-    const stopNow = stopped(ctx, routine);
+    // Writing may have been switched off during the read, or the standing
+    // approval that stands in for the confirmation may have ended (ADR 0085).
+    const halted = (): EccliumError | undefined => {
+      const stop = stopped(ctx, routine);
+      if (stop !== undefined) return stop;
+      if (path !== 'standing' || standingHolds(ctx, view)) return undefined;
+      ctx.log.warn('write_refused', { code: 'policy_denied' });
+      return refuse('policy_denied', policySentences.standingEnded);
+    };
+    const stopNow = halted();
     if (stopNow !== undefined) return denied(stopNow, target, path);
     if (!serverTimeFits(now, derived.serverTime)) {
       ctx.log.warn('write_refused', { code: 'policy_denied' });
@@ -1845,7 +1900,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     // The policy may have read ChurchTools and waited for its counter, so
     // the switches once more: a write counted and then stopped stays
     // counted, as one that fails after its count (ADR 0029, ADR 0032).
-    const stopLate = stopped(ctx, routine);
+    const stopLate = halted();
     if (stopLate !== undefined) return denied(stopLate, target, path);
     // The state before the write, kept before the one send: a snapshot
     // that cannot be kept stops the write, so that every write the core
@@ -1855,6 +1910,28 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     const untraced = trace(ctx, beforeSend, target, path);
     if (untraced !== undefined) return untraced;
     return derived.send(path, undo);
+  };
+
+  // The commits of one target one after the other, from the read before to
+  // the read after: two calls at once would both find the state they were
+  // planned on, so an appointment came twice and a page lost a text. Only a
+  // standing approval lets one client send both without an answer between
+  // them (ADR 0085). Another process is not held.
+  const turns = new Map<string, Promise<unknown>>();
+  const commitPlan = (
+    ...args: Parameters<typeof commitInTurn>
+  ): Promise<CommitResult> => {
+    const [ctx, view] = args;
+    const { kind, key } = view.rules.target;
+    const name = JSON.stringify([ctx.tenantId, kind, key]);
+    const next = (): Promise<CommitResult> => commitInTurn(...args);
+    const turn = (turns.get(name) ?? Promise.resolve()).then(next, next);
+    turns.set(name, turn);
+    const leave = (): void => {
+      if (turns.get(name) === turn) turns.delete(name);
+    };
+    turn.then(leave, leave);
+    return turn;
   };
 
   // Keeps the part before of the snapshot of a write: where it was kept,
@@ -1906,7 +1983,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     let recorded: boolean;
     try {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-boolean-literal-compare -- only true counts
-      recorded = beforeSend(target) === true;
+      recorded = beforeSend(target, path) === true;
     } catch {
       recorded = false;
     }
@@ -2785,6 +2862,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
   return Object.freeze({
     plan,
     commit,
+    standingProof,
     commitForRun,
     undo,
     adopt,

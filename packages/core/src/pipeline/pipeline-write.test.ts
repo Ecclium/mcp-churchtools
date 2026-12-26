@@ -468,6 +468,7 @@ describe('a write tool in the pipeline', () => {
           tool: 'ct_example_note_write',
           outcome: 'ok',
           writeState: 'started',
+          confirmation: 'elicitation',
           policyHash: policyHashOf(marking(defaultPolicy)),
           objectRefs: ['wiki_category:12', `wiki_page:${guid}`],
           durationMs: 0,
@@ -2125,5 +2126,213 @@ describe('the text of a confirmation in strict', () => {
     const message = await asked('standard');
     expect(message).toContain(`«Kontakt ${mail}»`);
     expect(message).toContain(`\n-${phone}\n`);
+  });
+});
+
+describe('a standing approval in the pipeline', () => {
+  const name = 'ct_wiki_page_update';
+  const snapshots: WriteSnapshots = {
+    save: () => Promise.resolve(),
+    load: () => Promise.resolve({ kind: 'missing' }),
+  };
+  const policyOf = (
+    change: {
+      identity?: string;
+      until?: string;
+      maxPerDay?: number;
+      title?: string;
+    } = {},
+  ): Policy => {
+    const result = checkPolicy({
+      schema: 'policy.v1',
+      interactive: {
+        targets: [
+          {
+            target: {
+              kind: 'wiki_page',
+              categoryId: 12,
+              guid,
+              name: change.title ?? 'Dienstplan',
+            },
+            tools: [name],
+            maxPerDay: change.maxPerDay ?? 3,
+            standing: [
+              {
+                identity: change.identity ?? 'stdio:local-stdio',
+                until: change.until ?? '2026-11-02',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    if (!result.ok) throw new Error(result.code);
+    return result.policy;
+  };
+  const toolOf = (text: string = update.text): ToolDefinition =>
+    customTool(name, (write) => write.plan({ ...update, text }));
+  const approved = (
+    options: Parameters<typeof setup>[0] = {},
+    text?: string,
+  ) => {
+    const parts = setup({
+      snapshots,
+      policy: policyOf(),
+      coreTools: [toolOf(text)],
+      ...options,
+    });
+    parts.planReads();
+    return parts;
+  };
+  const commitReads = (double: ReturnType<typeof setup>['double']) => {
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(3, '# Plan'), json);
+    double
+      .intercept({ path: pagePath, method: 'PATCH' })
+      .reply(200, '{}', json);
+    double
+      .intercept({ path: pagePath, method: 'GET' })
+      .reply(200, page(4, '# Neu'), json);
+  };
+
+  it.each([
+    ['takes no question', {}, {}],
+    ['can be asked', { elicitation: true }, {}],
+    ['could confirm by echo', {}, { echo: true }],
+    [
+      'takes no question, with elicitation-or-queue',
+      {},
+      { confirmation: 'elicitation-or-queue' as const },
+    ],
+  ])(
+    'writes in one call for a client that %s, and says how in the audit',
+    async (_name, change, options) => {
+      const { double, pipeline, events, started } = approved(options);
+      commitReads(double);
+      const outcome = await pipeline.call(name, { text: 'x' }, request(change));
+      expect(outcome.ok && outcome.data).toMatchObject({
+        state: 'verified',
+        version: 4,
+      });
+      expect(events()).toHaveLength(1);
+      expect(events()[0]).toMatchObject({
+        tool: name,
+        mode: 'interactive',
+        outcome: 'ok',
+        writeState: 'verified',
+        confirmation: 'standing',
+        objectRefs: ['wiki_category:12', `wiki_page:${guid}`],
+      });
+      expect(started()).toEqual([
+        {
+          event: expect.objectContaining({
+            writeState: 'started',
+            confirmation: 'standing',
+          }) as unknown,
+          sentBefore: 0,
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ['another identity', { policy: policyOf({ identity: 'stdio:other' }) }],
+    [
+      'an approval that ended yesterday',
+      { policy: policyOf({ until: '2026-11-01' }) },
+    ],
+    ['a write that cannot be taken back', { snapshots: undefined }],
+  ])('asks as before for %s', async (_name, options) => {
+    const { double, pipeline, events } = approved(options);
+    const outcome = await pipeline.call(
+      name,
+      { text: 'x' },
+      request({ elicitation: true }),
+    );
+    expect(!outcome.ok && outcome.question).toBeDefined();
+    assertOnlyReads(double);
+    expect(events()[0]).toMatchObject({ writeState: 'planned' });
+  });
+
+  it('asks as before for a tool of a plugin with the same name', async () => {
+    const { double, pipeline } = approved({
+      coreTools: [],
+      tools: [toolOf()],
+    });
+    const outcome = await pipeline.call(
+      name,
+      { text: 'x' },
+      request({ elicitation: true }),
+    );
+    expect(!outcome.ok && outcome.question).toBeDefined();
+    assertOnlyReads(double);
+  });
+
+  it('asks again while writes-off-standing is there', async () => {
+    const { double, pipeline } = approved();
+    writeFileSync(join(dir, 'writes-off-standing'), '');
+    const outcome = await pipeline.call(
+      name,
+      { text: 'x' },
+      request({ elicitation: true }),
+    );
+    expect(!outcome.ok && outcome.question).toBeDefined();
+    assertOnlyReads(double);
+  });
+
+  // What waits for the operator keeps waiting: without a queue in this
+  // pipeline such a write is refused, and nothing is sent.
+  it.each([
+    ['the setting queue', { confirmation: 'queue' as const }, undefined],
+    [
+      'a diff too long for a dialog',
+      {},
+      Array.from({ length: 121 }, (_, index) => `Zeile ${String(index)}`)
+        .join('\n')
+        .concat('\n'),
+    ],
+    ['a target with another name', { policy: policyOf({ title: 'X' }) }, ''],
+  ])('leaves %s to the queue', async (_name, options, text) => {
+    const { double, pipeline, events } = approved(
+      options,
+      text === '' ? undefined : text,
+    );
+    const outcome = await pipeline.call(name, { text: 'x' }, request());
+    expect(!outcome.ok && outcome.error.code).toBe('confirmation_required');
+    assertOnlyReads(double);
+    expect(events()[0]).toMatchObject({ writeState: 'denied' });
+  });
+
+  it('leaves a write past the limit of the day to the queue', async () => {
+    const { double, pipeline, planReads } = approved({
+      policy: policyOf({ maxPerDay: 1 }),
+    });
+    commitReads(double);
+    expect((await pipeline.call(name, { text: 'x' }, request())).ok).toBe(true);
+    const sent = double.calls().filter((call) => call.method === 'PATCH');
+    planReads();
+    const second = await pipeline.call(name, { text: 'x' }, request());
+    expect(!second.ok && second.error.code).toBe('confirmation_required');
+    expect(
+      double.calls().filter((call) => call.method === 'PATCH'),
+    ).toHaveLength(sent.length);
+  });
+
+  it('writes nothing once the client cancelled the call', async () => {
+    const controller = new AbortController();
+    const tool = customTool(name, async (write) => {
+      const outcome = await write.plan(update);
+      controller.abort();
+      return outcome;
+    });
+    const { double, pipeline } = approved({ coreTools: [tool] });
+    const outcome = await pipeline.call(
+      name,
+      { text: 'x' },
+      request({ signal: controller.signal }),
+    );
+    expect(!outcome.ok && outcome.error.code).toBe('network');
+    assertOnlyReads(double);
   });
 });

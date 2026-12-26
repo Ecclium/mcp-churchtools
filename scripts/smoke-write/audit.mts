@@ -82,7 +82,7 @@ const errorCodes = [
   'license_required',
   'internal',
 ];
-const confirmations = ['elicitation', 'echo', 'policy', 'operator'];
+const confirmations = ['elicitation', 'echo', 'policy', 'standing', 'operator'];
 
 /** The fixed words the differences use, for the allow list of the guard. */
 export const differenceWords = [

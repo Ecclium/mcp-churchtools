@@ -303,6 +303,7 @@ describe('the undo of the pipeline (ADR 0031)', () => {
           mode: 'operator',
           outcome: 'ok',
           writeState: 'started',
+          confirmation: 'operator',
           undoes: written,
           eventId: outcome.undoId,
           objectRefs: ['wiki_category:12', `wiki_page:${guid}`],
@@ -800,6 +801,7 @@ describe('the undo of the pipeline (ADR 0031)', () => {
         event: {
           type: 'undo',
           writeState: 'started',
+          confirmation: 'operator',
           undoes: written,
           objectRefs: ['calendar:8', 'appointment:21'],
         },

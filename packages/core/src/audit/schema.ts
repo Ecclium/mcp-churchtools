@@ -125,6 +125,7 @@ export const confirmationPaths: readonly ConfirmationPath[] = Object.freeze([
   'elicitation',
   'echo',
   'policy',
+  'standing',
   'operator',
 ]);
 
