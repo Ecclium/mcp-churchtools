@@ -223,12 +223,17 @@ describe.each(cases)(
     });
 
     // Each description stands for itself (ADR 0065): it names no other
-    // tool, says that a confirmation comes before every write, and how the
-    // model gives the times and the text.
+    // tool, says that a confirmation comes before every write or that a
+    // standing approval may stand in for it (ADR 0085), and how the model
+    // gives the times and the text.
     it('names no other tool and says the confirmation, the times and the text', () => {
       const text = Object.values(tool.description).join(' ');
       expect(text).not.toContain('ct_');
-      expect(text).toContain('Writes only after a confirmation');
+      expect(text).toMatch(
+        tool.name === 'ct_appointments_create'
+          ? /No preview: writes after a confirmation, or at once if the operator pre-approved it/u
+          : /Writes only after a confirmation/u,
+      );
       expect(text).toContain(
         'Times in UTC on the full minute as YYYY-MM-DDTHH:MM:00Z',
       );
