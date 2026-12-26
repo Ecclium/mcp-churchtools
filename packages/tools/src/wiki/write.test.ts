@@ -146,11 +146,16 @@ describe.each(cases)('$tool.name', ({ tool, input, intent }) => {
   });
 
   // Each description stands for itself (ADR 0065): it names no other tool
-  // and says that a confirmation comes before every write.
-  it('names no other tool and says that it writes only after a confirmation', () => {
+  // and says that a confirmation comes before every write, or that a
+  // standing approval may stand in for it (ADR 0085).
+  it('names no other tool and says when it writes', () => {
     const text = Object.values(tool.description).join(' ');
     expect(text).not.toContain('ct_');
-    expect(text).toContain('Writes only after a confirmation');
+    expect(text).toMatch(
+      tool === wikiPageCreateTool
+        ? /Writes only after a confirmation/u
+        : /No preview: writes after a confirmation, or at once if the operator pre-approved it/u,
+    );
     expect(text).toContain('no links, web addresses, images, HTML');
   });
 });

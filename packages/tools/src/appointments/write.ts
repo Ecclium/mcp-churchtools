@@ -70,6 +70,13 @@ export const calendarDescription = classify(
 export const confirmedSentence =
   'Writes only after a confirmation by the person or the operator; the result says whether it was written, skipped, or waits.';
 
+/**
+ * What a write says that a standing approval may cover: every identity
+ * reads the same description, so it promises no confirmation (ADR 0085).
+ */
+export const confirmedOrApprovedSentence =
+  'No preview: writes after a confirmation, or at once if the operator pre-approved it; the result says if it wrote, skipped, or waits.';
+
 /** What a write that tells people outside the client says of the echo. */
 export const noEchoSentence = 'Never confirmed by echo.';
 
@@ -114,7 +121,7 @@ const createDescription: ToolDescription = {
     'A person asked for the appointment and agreed on its calendar, title, times and text.',
   avoidWhen:
     'It repeats, lasts whole days, or needs an event, a place or a link: create it in ChurchTools.',
-  limits: `${confirmedSentence} ${timesSentence} ${plainSentence} The same title, start and end in the calendar is skipped.`,
+  limits: `${confirmedOrApprovedSentence} ${timesSentence} ${plainSentence} The same title, start and end in the calendar is skipped.`,
 };
 
 const updateDescription: ToolDescription = {
