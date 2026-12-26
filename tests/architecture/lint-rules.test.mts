@@ -319,6 +319,10 @@ const probes: readonly {
     concerns: ['mcp-register', 'mcp-sdk'],
   },
   {
+    code: "import { nodeWebhookSender } from '@modelcontextprotocol/server/ext/events/node';",
+    concerns: ['mcp-register', 'mcp-sdk'],
+  },
+  {
     code: 'mcp.server.setRequestHandler(schema, () => ({}));',
     concerns: ['mcp-register'],
   },

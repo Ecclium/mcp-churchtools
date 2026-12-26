@@ -182,7 +182,7 @@ const networkModules = [
  * Methods and properties of the MCP SDK that register tools, prompts,
  * resources or handlers, remove or announce them, or swap the handler of a
  * registered resource. The rule matches them by name, so the plugin API must
- * not use these names for its own methods. Checked against version 2.5.0 of
+ * not use these names for its own methods. Checked against version 2.6.0 of
  * the SDK (ADR 0053). Since 2.5.0 an instance also takes middleware for a
  * method with use(), and an extension gets an instance and use() in its
  * setup, and acceptResultType() changes how results are read. These names
@@ -205,7 +205,9 @@ const registration =
  * a resource template, handlers of its own and capabilities on an instance.
  * The name attach is too common for a rule that matches names, so the rule
  * forbids the import of these subpaths outside the places that may register
- * (ADR 0024, ADR 0059).
+ * (ADR 0024, ADR 0059). Since 2.6.0 there are also ./ext/tasks, ./ext/events
+ * and ./ext/events/node, whose webhook sender opens connections of its own
+ * past the outbound path (ADR 0053).
  */
 const extensionPaths = '^@modelcontextprotocol/server/ext(/|$)';
 
@@ -252,7 +254,7 @@ const josePaths = '^jose/';
  * every version of the SDK. fromJsonSchema compiles with a validator of its
  * own module, so the throwing validator that the mount gives every instance
  * does not cover it. Like registration, the rule matches them by name.
- * Checked against version 2.5.0 of the SDK (ADR 0059).
+ * Checked against version 2.6.0 of the SDK (ADR 0059).
  */
 const jsonSchemaNames =
   'fromJsonSchema|elicitInput|DefaultJsonSchemaValidator|AjvJsonSchemaValidator';
