@@ -25,7 +25,7 @@
     "@ecclium/mcp-churchtools-core": "workspace:*",
     "@ecclium/mcp-churchtools-plugin-api": "workspace:*",
     "@modelcontextprotocol/hono": "2.0.2",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "hono": "4.13.27"
   },
   "devDependencies": {
