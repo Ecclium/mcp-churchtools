@@ -680,6 +680,22 @@ describe('ecclium doctor for a server', () => {
     expect(lines[1]).toContain('Eintrag 3 für stdio:[verborgen], bis und mit');
   });
 
+  // The entry of a page stands for its category, so an account that may
+  // write to another one is reported (ADR 0085).
+  it('reports a right to write beyond the page of a standing approval', async () => {
+    const found = async (granted: readonly number[]) => {
+      const { stdout } = await setup({
+        writing: { categories: [], standing: ['2026-12-06'] },
+        rights: rightsOf({ readOnly: false, toolsets: ['wiki'] }, granted),
+      }).doctor();
+      return findings(stdout);
+    };
+    expect(await found([1])).toEqual([]);
+    expect(await found([1, 2])).toEqual([
+      'Befund: Rechte, die seine Tools nicht brauchen: ‹churchwiki› ‹edit category›.',
+    ]);
+  });
+
   it('counts the empty interactive part only when the server offers tools to write', async () => {
     const counted =
       '  Der Befund zum leeren interaktiven Teil zählt für den Exit-Code, weil der Server Tools zum Schreiben anbietet. Ohne solche Tools, etwa mit ‹ECCLIUM_READ_ONLY›, zählt er nicht.';

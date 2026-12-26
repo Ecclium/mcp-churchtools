@@ -3435,6 +3435,12 @@ describe('loadConfig and the policy', () => {
       ),
     ).toEqual(['standing_approval']);
     expect(warnings([['oauth:person-1', 5]])).toEqual(['standing_approval']);
+    // The runner confirms with its own entries, so none counts there.
+    expect(
+      withStanding([[identity, 5]], {}, 'runner').report.warnings.filter(
+        (code) => code.startsWith('standing_'),
+      ),
+    ).toEqual([]);
   });
 
   // The last day of an entry is measured from the day of the start (ADR 0084).
