@@ -146,6 +146,10 @@ describe('summarizeAuditFiles', () => {
           write({}),
           write({}),
           write({ confirmation: 'elicitation' }),
+          // Of a standing approval counts what was written, not the line
+          // before the send (ADR 0085).
+          write({ confirmation: 'standing', writeState: 'started' }),
+          write({ confirmation: 'standing' }),
           write({
             writeState: 'conflict',
             outcome: 'error',
@@ -155,7 +159,8 @@ describe('summarizeAuditFiles', () => {
       }),
     });
     expect(summary.echoConfirmed).toBe(2);
-    expect(summary.lines).toBe(4);
+    expect(summary.standingConfirmed).toBe(1);
+    expect(summary.lines).toBe(6);
   });
 
   it('counts a write once by the line of its end, and the line before its send only without one (ADR 0029)', () => {
@@ -277,6 +282,7 @@ describe('summarizeAuditFiles', () => {
       lines: 8,
       skipped: 0,
       echoConfirmed: 0,
+      standingConfirmed: 0,
       hits: [],
       hitsOmitted: 0,
       partial: 0,

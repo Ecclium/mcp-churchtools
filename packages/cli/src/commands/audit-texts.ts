@@ -328,6 +328,12 @@ const footer = (summary: AuditSummary): string[] => {
       `Per Echo bestätigt: ${count(summary.echoConfirmed, 'Schreibvorgang', 'Schreibvorgänge')}.`,
     );
   }
+  // No person saw these writes before (ADR 0085).
+  if (summary.standingConfirmed > 0) {
+    lines.push(
+      `Per Dauerfreigabe bestätigt: ${count(summary.standingConfirmed, 'Schreibvorgang', 'Schreibvorgänge')}.`,
+    );
+  }
   // What waits for the operator is named, so that nobody overlooks it
   // (ADR 0031).
   if (summary.queued > 0) {

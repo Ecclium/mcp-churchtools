@@ -183,13 +183,16 @@ async function runRunnerDoctor(options: DoctorOptions): Promise<ExitCode> {
   write(providers.lines);
   findings += providers.findings;
 
-  const policy = policyLines(config.policy);
+  const now = options.now ?? (() => systemClock.now());
+  const policy = policyLines(config.policy, {
+    showValues,
+    today: new Date(now()).toISOString().slice(0, 10),
+  });
   write(policy);
   const policyFindings = countFindings(policy);
   const result = (): string =>
     resultText({ target, findings, policyFindings, policyCounted: false });
   // The clock from the answers of the reads of the accounts (ADR 0080).
-  const now = options.now ?? (() => systemClock.now());
   const clock = watchClock(now, options.createTransport);
   // The clock, the age of the image and the result, at the end of each
   // report.

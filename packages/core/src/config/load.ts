@@ -1881,6 +1881,29 @@ export function loadConfig(sources: ConfigSources): ConfigResult {
     }
   }
 
+  // Every start that may write names the standing approvals that still run
+  // (ADR 0085). The runner has none, its routines bring their own proof.
+  const approvals = (policy?.interactive.targets ?? []).flatMap(
+    (entry) => entry.standing ?? [],
+  );
+  const today = approvals.length > 0 ? isoDateOf(systemClock.now()) : undefined;
+  const standing = approvals.filter(
+    ({ until }) => today !== undefined && until >= today,
+  );
+  if (!runner && readOnly?.value === 'false' && standing.length > 0) {
+    if (confirmation?.value === 'queue' || snapshots?.value === 'off') {
+      warnings.add('standing_approval_resting');
+    } else {
+      warnings.add('standing_approval');
+      if (
+        transport === 'http' &&
+        standing.some(({ identity }) => identity.startsWith('oauth:'))
+      ) {
+        warnings.add('standing_approval_oauth');
+      }
+    }
+  }
+
   // The secret behind the check codes of the marking (ADR 0032). It may
   // stay unset; the file gets the checks of the token file, and no report
   // holds its path. The key of the pseudonyms in its place would tie two

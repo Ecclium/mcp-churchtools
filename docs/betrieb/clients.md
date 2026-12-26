@@ -17,7 +17,7 @@ Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Herstel
 
 ## Bestätigen, bevor Ecclium schreibt
 
-Bevor Ecclium schreibt, bestätigt eine Person den Schreibvorgang, auf einem von drei Wegen ([Sicherheit](../security.md#bestätigung-vor-dem-schreiben)):
+Bevor Ecclium schreibt, bestätigt eine Person den Schreibvorgang, auf einem von drei Wegen ([Sicherheit](../security.md#bestätigung-vor-dem-schreiben)). Ausgenommen ist nur, was eine [Dauerfreigabe](geplante-aufgaben.md) in Ihrer Richtlinie im Voraus erlaubt:
 
 - **Rückfrage im Client:** Der Client zeigt einen Dialog mit dem, was geschrieben würde. Erst ein «Ja» schreibt. Den Dialog zeigt die Oberfläche des Clients, das Modell sieht ihn nicht. Sagt das Modell danach, es habe keine Rückfrage gegeben, gilt das nicht: Ob und wie bestätigt wurde, steht im Audit ([Betrieb über stdio](stdio.md), «Audit prüfen und auswerten»).
 - **Echo mit `ct_write_confirm`:** Kann ein Client keine Rückfrage zeigen, ruft das Modell nach dem «Ja» der Person im Chat `ct_write_confirm` auf. Das gilt nur für Schreibvorgänge, die sich zurücknehmen lassen und niemanden benachrichtigen, und beweist nicht, dass ein Mensch zugestimmt hat. Über HTTP gibt es das Echo nur mit `ECCLIUM_WRITE_CONFIRMATION=echo-allowed`.
@@ -32,6 +32,8 @@ Hängt das Modell denselben Abschnitt mit demselben Text am selben Tag ein zweit
 Der Chat von Claude Desktop startet Ecclium über stdio aus `claude_desktop_config.json` ([Betrieb über stdio](stdio.md#claude-desktop)). Er kündigt keine Rückfrage an, auch nicht mit Version 18.44023.0 am 07.12.2026. Mit der Voreinstellung `echo-allowed` bietet Ecclium ihm deshalb `ct_write_confirm` an; was sich nicht zurücknehmen lässt oder jemanden benachrichtigt, geht in die Freigabe-Warteschlange. Das Echo im Chat ist am 08.11.2026 mit Version 4.23118.0 geprüft ([Phase 5](../status/phase-5.md)).
 
 Der Code-Tab von Claude Desktop führte `ct_write_confirm` am 08.11.2026 im Modus «Auto» ohne Nachfrage aus ([Befunde zu Rückfragen](../research/mcp-sdk-und-elicitation.md)). Lassen Sie ihn mit einem Server, der schreibt, nicht in diesem Modus laufen.
+
+Wie eine geplante Aufgabe im Code-Tab ohne Rückfrage auf ein bestimmtes Ziel schreibt, steht unter [Geplante Aufgabe in der Claude-App](geplante-aufgaben.md).
 
 ## Claude Code
 

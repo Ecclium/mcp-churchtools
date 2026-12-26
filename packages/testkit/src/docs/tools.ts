@@ -239,7 +239,7 @@ export function renderToolsReference(): string {
   } else {
     legend.push(
       '',
-      'Die Tools, die schreiben, bietet der Server nur mit `ECCLIUM_READ_ONLY=false` an. Sie planen nur: Den Schreibvorgang führt der Kern nach einer Bestätigung aus, und ihr Ergebnis baut er selbst ([ADR 0029](adr/0029-write-guard.md)). «Rücknahme» und «Schutz vor Wiederholung» stehen bei jedem von ihnen.',
+      'Die Tools, die schreiben, bietet der Server nur mit `ECCLIUM_READ_ONLY=false` an. Sie planen nur: Den Schreibvorgang führt der Kern nach einer Bestätigung oder mit einer Dauerfreigabe der [Richtlinie](policy.md) aus, und ihr Ergebnis baut er selbst ([ADR 0029](adr/0029-write-guard.md)). «Rücknahme» und «Schutz vor Wiederholung» stehen bei jedem von ihnen.',
     );
   }
   for (const entry of entries) {

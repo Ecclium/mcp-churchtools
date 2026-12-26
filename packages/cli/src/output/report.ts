@@ -40,6 +40,11 @@ export interface ReportOptions {
    */
   readonly policy?: Policy | undefined;
   /**
+   * The UTC day, to mark the standing approvals that ended (ADR 0085);
+   * without it none is marked.
+   */
+  readonly today?: string | undefined;
+  /**
    * The checked providers of a valid configuration, for their summary:
    * alias, vendor, model, country and basis of transfer, the host of the
    * endpoint only with `showValues` (ADR 0033). Never the path of a key.
@@ -481,6 +486,15 @@ const entries = (count: number): string =>
       ? '1 Eintrag'
       : `${formatNumber(count)} Einträge`;
 
+const isDefaultIdentity = (identity: string): boolean =>
+  identity === `stdio:${defaultStdioSubject}`;
+
+// The kind of sign-in stays, the name of the token or the person does not.
+const maskedIdentity = (identity: string): string =>
+  isDefaultIdentity(identity)
+    ? quote(identity)
+    : `${identity.slice(0, identity.indexOf(':') + 1)}${masked}`;
+
 /**
  * The summary of the policy: its hash, as every audit line of a write
  * names it, the size of both parts and the read budget, then its findings,
@@ -488,13 +502,18 @@ const entries = (count: number): string =>
  * the output fits into a public issue as well.
  *
  * @param policy - The checked policy.
+ * @param options - Whether to name the identities of standing approvals,
+ *   and the UTC day that tells which ended.
  * @returns The lines; a finding starts with «Befund» after the indent.
  * @example
  * ```ts
- * policyLines(config.policy);
+ * policyLines(config.policy, { showValues: false, today: '2027-01-10' });
  * ```
  */
-export const policyLines = (policy: Policy): readonly string[] => {
+export const policyLines = (
+  policy: Policy,
+  options: Pick<ReportOptions, 'showValues' | 'today'>,
+): readonly string[] => {
   const budget = policy.interactive.readBudgetPerDay;
   const row = (label: string, value: string): string =>
     `  ${label.padEnd(valueColumn)}${value}`;
@@ -506,6 +525,15 @@ export const policyLines = (policy: Policy): readonly string[] => {
       `${entries(policy.unattended.length)}, sie gelten nur für Läufe des Runners`,
     ),
     row('Lesebudget', `${formatNumber(budget)} Aufrufe je Akteur und UTC-Tag`),
+    // By the number of the entry, as a target can name the parish (ADR 0085).
+    ...policy.interactive.targets.flatMap(({ standing = [] }, index) =>
+      standing.map(({ identity, until }) =>
+        row(
+          'Dauerfreigabe',
+          `Eintrag ${String(index + 1)} für ${options.showValues ? quote(identity) : maskedIdentity(identity)}, ${until < (options.today ?? '') ? 'abgelaufen am Ende des UTC-Tags' : 'bis und mit UTC-Tag'} ${until}`,
+        ),
+      ),
+    ),
   ];
   if (policy.interactive.targets.length === 0) {
     lines.push(
@@ -605,6 +633,14 @@ export function renderConfigReport(
       `  ${labels[setting.key].padEnd(valueColumn)}${value.text} (${originOf(setting, relaxed)})`,
     );
   }
+  if (
+    !options.showValues &&
+    options.policy?.interactive.targets.some(({ standing = [] }) =>
+      standing.some(({ identity }) => !isDefaultIdentity(identity)),
+    ) === true
+  ) {
+    hidden.add('subject');
+  }
   if (hidden.size > 0) {
     // In the order of the note, whatever the order of the settings.
     lines.push(
@@ -630,7 +666,9 @@ export function renderConfigReport(
       ),
     );
   }
-  if (options.policy !== undefined) lines.push(...policyLines(options.policy));
+  if (options.policy !== undefined) {
+    lines.push(...policyLines(options.policy, options));
+  }
   if (options.providers !== undefined) {
     lines.push(...providerLines(options.providers, options.showValues));
   }

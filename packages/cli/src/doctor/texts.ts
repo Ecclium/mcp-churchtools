@@ -62,7 +62,7 @@ export const findingPrefix = 'Befund: ';
  * @returns How many of them are findings.
  * @example
  * ```ts
- * countFindings(policyLines(config.policy));
+ * countFindings(policyLines(config.policy, { showValues: false }));
  * ```
  */
 export const countFindings = (lines: readonly string[]): number =>

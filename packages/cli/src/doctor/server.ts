@@ -127,7 +127,11 @@ export async function runServerDoctor(
     write([`${findingPrefix}${secretFileCheckRelaxedText}`]);
   }
 
-  const policy = policyLines(config.policy);
+  const now = options.now ?? (() => systemClock.now());
+  const policy = policyLines(config.policy, {
+    showValues: options.showValues,
+    today: new Date(now()).toISOString().slice(0, 10),
+  });
   write(policy);
   let policyFindings = countFindings(policy);
   const openWrites =
@@ -139,7 +143,6 @@ export async function runServerDoctor(
   }
 
   // The clock from the answers of the reads below (ADR 0080).
-  const now = options.now ?? (() => systemClock.now());
   const clock = watchClock(now, options.createTransport);
   const { stateDir } = config;
   if (stateDir === undefined) {

@@ -170,6 +170,12 @@ export const configWarningCodes = Object.freeze([
   'runner_writes_enabled',
   'snapshots_off',
   'echo_over_http',
+  // An identity writes without a confirmation, for a person of the sign-in
+  // service in a conversation as well, or the operator turned off what a
+  // standing approval needs (ADR 0085).
+  'standing_approval',
+  'standing_approval_oauth',
+  'standing_approval_resting',
   'trust_store_extended',
   // An option that loads code before Ecclium (ADR 0056).
   'preload_option_set',

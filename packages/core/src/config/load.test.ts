@@ -290,6 +290,42 @@ const policyYaml = [
   '',
 ].join('\n');
 
+/** A UTC day so many days after today. */
+const dayFromNow = (days: number): string =>
+  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+/** A server that writes, with standing approvals of a calendar (ADR 0085). */
+const withStanding = (
+  approvals: readonly (readonly [identity: string, days: number])[],
+  extra: Environment = {},
+  transport: Transport = 'stdio',
+): ConfigResult =>
+  load(
+    {
+      ...valid(),
+      ECCLIUM_POLICY_FILE: policyPath,
+      ECCLIUM_READ_ONLY: 'false',
+      ECCLIUM_STATE_DIR: stateDirPath,
+      ECCLIUM_KEYS_DIR: keysDirPath,
+      ECCLIUM_KILL_SWITCH_DIR: killSwitchPath,
+      ...extra,
+    },
+    transport,
+    pathFiles({
+      [tokenPath]: memoryFiles().fs,
+      [policyPath]: memoryFiles(
+        `schema: policy.v1\ninteractive:\n  targets:\n    - { target: { kind: calendar, id: 8, name: Redaktion }, tools: [ct_appointments_create], maxPerDay: 2, standing: [${approvals
+          .map(
+            ([identity, days]) =>
+              `{ identity: '${identity}', until: ${dayFromNow(days)} }`,
+          )
+          .join(', ')}] }\n`,
+      ).fs,
+    }),
+    undefined,
+    memoryFolder().fs,
+  );
+
 const failingPolicy = (code: string): TokenFileSystem =>
   memoryFiles(policyYaml, {
     open: () => {
@@ -3362,10 +3398,54 @@ describe('loadConfig and the policy', () => {
     }
   });
 
+  // An approval counts until the end of its last day, and only where it can
+  // confirm a write (ADR 0085).
+  it('warns of the standing approvals that still run', () => {
+    const warnings = (...args: Parameters<typeof withStanding>) => {
+      const result = withStanding(...args);
+      expect(problems(result)).toEqual([]);
+      return result.report.warnings.filter((code) =>
+        code.startsWith('standing_'),
+      );
+    };
+    const identity = 'stdio:geplante-aufgabe';
+    expect(warnings([[identity, -2]])).toEqual([]);
+    expect(
+      warnings([
+        [identity, -2],
+        ['stdio:andere-aufgabe', 5],
+      ]),
+    ).toEqual(['standing_approval']);
+    expect(warnings([[identity, 5]], { ECCLIUM_READ_ONLY: 'true' })).toEqual(
+      [],
+    );
+    expect(warnings([[identity, 5]], { ECCLIUM_SNAPSHOTS: 'off' })).toEqual([
+      'standing_approval_resting',
+    ]);
+    // An approval that ended warns of no person, and over stdio nobody
+    // signs in with OAuth.
+    expect(
+      warnings(
+        [
+          ['bearer:aufgabe', 5],
+          ['oauth:person-1', -2],
+        ],
+        {},
+        'http',
+      ),
+    ).toEqual(['standing_approval']);
+    expect(warnings([['oauth:person-1', 5]])).toEqual(['standing_approval']);
+    // The runner confirms with its own entries, so none counts there.
+    expect(
+      withStanding([[identity, 5]], {}, 'runner').report.warnings.filter(
+        (code) => code.startsWith('standing_'),
+      ),
+    ).toEqual([]);
+  });
+
   // The last day of an entry is measured from the day of the start (ADR 0084).
   it('refuses a last day too far ahead of today', () => {
-    const until = (days: number) =>
-      new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    const until = dayFromNow;
     const entry = (day: string) =>
       `schema: policy.v1\nunattended:\n  - { routine: redaktionsschluss, credential: termine, target: { kind: calendar, id: 8, name: Redaktion }, tools: [ct_appointments_create], maxPerRun: 1, maxPerDay: 2, until: ${day} }\n`;
     expect(withPolicy(entry(until(360))).ok).toBe(true);
@@ -4929,6 +5009,13 @@ describe('loadConfig and its problems', () => {
       }),
     echo_over_http: () =>
       load({ ...valid(), ECCLIUM_WRITE_CONFIRMATION: 'echo-allowed' }, 'http'),
+    standing_approval: () => withStanding([['stdio:geplante-aufgabe', 0]]),
+    standing_approval_oauth: () =>
+      withStanding([['oauth:person-1', 30]], {}, 'http'),
+    standing_approval_resting: () =>
+      withStanding([['stdio:geplante-aufgabe', 30]], {
+        ECCLIUM_WRITE_CONFIRMATION: 'queue',
+      }),
     redaction_off: () => load({ ...valid(), ECCLIUM_REDACTION: 'off' }),
     assignment_names_all: () =>
       load({ ...valid(), ECCLIUM_ASSIGNMENT_NAMES: 'all' }),
@@ -5260,17 +5347,22 @@ describe('loadConfig and its problems', () => {
   });
 
   // Snapshots matter only to a server that writes, so their warning comes
-  // with the one that says writing is on (ADR 0029, ADR 0031); the targets
+  // with the one that says writing is on (ADR 0029, ADR 0031), as do those
+  // of the standing approvals (ADR 0085); the targets
   // in the local network do nothing only for a runner with off (ADR 0035).
   it.each([...configWarningCodes])('can report the warning %s', (code) => {
     const result = cases[code]();
     expect(result.ok).toBe(true);
     expect(result.report.warnings).toEqual(
-      code === 'snapshots_off'
-        ? ['writes_enabled', code]
-        : code === 'egress_allow_lan_unused'
-          ? ['egress_off', code]
-          : [code],
+      code === 'standing_approval_oauth'
+        ? ['writes_enabled', 'standing_approval', code]
+        : code === 'snapshots_off' ||
+            code === 'standing_approval' ||
+            code === 'standing_approval_resting'
+          ? ['writes_enabled', code]
+          : code === 'egress_allow_lan_unused'
+            ? ['egress_off', code]
+            : [code],
     );
   });
 

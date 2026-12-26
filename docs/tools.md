@@ -52,7 +52,7 @@ Die Beschreibungen der Tools sind englisch und stehen hier genau so, wie das Mod
 
 «Unbeaufsichtigt» sagt, ob eine Routine das Tool ohne Aufsicht aufrufen darf: nie oder nur so, wie die Richtlinie des Betreibers es erlaubt. «Für Routinen stabil» heisst, dass Routinen sich auf Name und Eingabe des Tools verlassen dürfen, eine inkompatible Änderung daran ist eine neue Hauptversion. «Lesebudget» sagt, ob jeder Aufruf mit gültiger Eingabe gegen das gemeinsame Lesebudget je Akteur und UTC-Tag zählt und das Tool sein Ergebnis erst herausgibt, wenn seine Zeile in der Audit-Datei steht. Das gilt für jedes Tool mit besonders schützenswerten Daten und für jedes andere, das Namen oder Kennungen anderer Personen ausgibt. «Angeboten» nennt die Einstellungen, ohne die der Server das Tool nicht anbietet. Statt des Namens eines Toolsets genügt `all` in `ECCLIUM_TOOLSETS`, ausser für `api`, das nur `all,api` oder der eigene Name einschaltet.
 
-Die Tools, die schreiben, bietet der Server nur mit `ECCLIUM_READ_ONLY=false` an. Sie planen nur: Den Schreibvorgang führt der Kern nach einer Bestätigung aus, und ihr Ergebnis baut er selbst ([ADR 0029](adr/0029-write-guard.md)). «Rücknahme» und «Schutz vor Wiederholung» stehen bei jedem von ihnen.
+Die Tools, die schreiben, bietet der Server nur mit `ECCLIUM_READ_ONLY=false` an. Sie planen nur: Den Schreibvorgang führt der Kern nach einer Bestätigung oder mit einer Dauerfreigabe der [Richtlinie](policy.md) aus, und ihr Ergebnis baut er selbst ([ADR 0029](adr/0029-write-guard.md)). «Rücknahme» und «Schutz vor Wiederholung» stehen bei jedem von ihnen.
 
 ## `ct_api_execute_read`
 

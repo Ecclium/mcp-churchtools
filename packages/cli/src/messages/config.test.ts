@@ -575,6 +575,21 @@ describe('the catalog of messages', () => {
     expect(warningText('echo_over_http')).toBe(textOf(message));
   });
 
+  // While a standing approval runs, every start says so and how to stop it
+  // (ADR 0085).
+  it('warns of standing approvals, of those for a person and of resting ones', () => {
+    const running = warningMessage('standing_approval');
+    expect(running.why).toContain('vorher sieht');
+    expect(running.action).toContain('‹ecclium config check›');
+    expect(running.action).toContain('‹writes-off-standing›');
+    expect(warningMessage('standing_approval_oauth').why).toContain(
+      'auch im gewöhnlichen Gespräch',
+    );
+    const resting = warningMessage('standing_approval_resting').why;
+    expect(resting).toContain('‹ECCLIUM_WRITE_CONFIRMATION› auf ‹queue›');
+    expect(resting).toContain('‹ECCLIUM_SNAPSHOTS› auf ‹off›');
+  });
+
   it('lists the three ways to confirm a write', () => {
     const message = problemMessage({
       code: 'invalid_choice',

@@ -107,6 +107,7 @@ export function checkRunnerConfig(options: RunnerCheckOptions): ExitCode {
     valid: loaded.ok,
     showValues: options.showValues,
     policy: loaded.ok ? loaded.config.policy : undefined,
+    today: new Date().toISOString().slice(0, 10),
     providers: loaded.ok ? loaded.config.providers : undefined,
     withoutEnding: true,
   })) {

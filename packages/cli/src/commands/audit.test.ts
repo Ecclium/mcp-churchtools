@@ -754,6 +754,7 @@ const verifyReport = (
 
 const summary = (changes: Partial<AuditSummary> = {}): AuditSummary => ({
   echoConfirmed: 0,
+  standingConfirmed: 0,
   queued: 3,
   unended: 0,
   files: 1_234,
@@ -923,6 +924,10 @@ const rendered = (): readonly (readonly [string, readonly string[]])[] => [
     ),
   ],
   ['a summary', renderSummary(summary(), { since: '2026-10-01' })],
+  [
+    'a summary with standing approvals',
+    renderSummary(summary({ standingConfirmed: 1_234 }), {}),
+  ],
   ['a summary with writes begun', renderSummary(summary({ unended: 2 }), {})],
   [
     'an empty summary in a range',
