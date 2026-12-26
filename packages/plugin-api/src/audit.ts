@@ -67,7 +67,8 @@ export type AuditRunStep = 'input' | 'model' | 'answer' | 'content' | 'write';
 export type AuditOutcome = 'ok' | 'error' | 'denied';
 
 /** How a write was confirmed: by the client, by echo, by policy or by the operator. */
-export type ConfirmationPath = 'elicitation' | 'echo' | 'policy' | 'operator';
+export type ConfirmationPath =
+  'elicitation' | 'echo' | 'policy' | 'standing' | 'operator';
 
 /**
  * The state of a write at the end of a call (ADR 0029): planned and

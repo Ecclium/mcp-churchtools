@@ -2266,7 +2266,8 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       };
 
   // Confirms the plan the tool returned, in the order of ADR 0029: a
-  // question to the client, then the echo, then the queue. A plan the
+  // question to the client, then the echo, then the queue, unless a standing
+  // approval of the policy confirms it (ADR 0085). A plan the
   // policy sends to the queue goes there, whatever the client can. The
   // tool must return exactly the outcome its plan gave; anything else is a
   // fault of the tool.
@@ -2307,6 +2308,15 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
             outcome.plan,
           )
         : ({ way: 'queue', reason: policyReason } as const);
+    // A standing approval of the policy stands in for the confirmation, never
+    // for the operator: only a write that would be asked about, or that waits
+    // in the queue solely because this client takes no question (ADR 0085).
+    if (route.way !== 'queue' || route.reason === 'no_question') {
+      const proof = guard.standingProof(ctx, outcome.plan);
+      if (proof !== undefined) {
+        return commitWrite(run, ctx, outcome.plan, proof, refs);
+      }
+    }
     if (route.way === 'queue') {
       return enqueue(run, ctx, outcome.plan, text, route.reason, target);
     }

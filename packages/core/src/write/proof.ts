@@ -8,17 +8,18 @@
  * allows and is at most 600 seconds old. A proof counts once: committing
  * uses it up, also when it then refuses.
  *
- * A proof comes from three sources only: a checked confirmation by the
- * client or by echo, the policy of an unattended run, and an approval of
- * the operator. Each source gets its own function with its way. Today
- * `confirm.ts` issues the proofs of a question answered with yes and of
+ * A proof comes from four sources only: a checked confirmation by the
+ * client or by echo, the policy of an unattended run, a standing approval of
+ * the policy for one identity, and an approval of the operator. Each source
+ * gets its own function with its way. Today `confirm.ts` issues the proofs of a question answered with yes and of
  * the echo, and the write guard issues the proof of the operator for an
  * undo (ADR 0031) and for an approval of an entry of the queue (ADR 0029),
  * each asked for on the command line, and the proof of the policy for a
  * write of a run of a routine that the policy covers (ADR 0032). The way
  * of the policy holds only for a plan sealed for a run, of an intent of
  * the core that may run unattended, never for an intent of the Pro module.
- * Like
+ * The write guard issues the proof of a standing approval as well, only for
+ * the three writes such an approval may cover (ADR 0085). Like
  * the sealed plan, the proof is a class with private fields behind a key
  * that only this module holds, so that no tool and no plugin can make
  * one, and the package exports no way to make one for tests. Only the
@@ -101,14 +102,23 @@ class Proof {
 Object.freeze(Proof.prototype);
 Object.freeze(Proof);
 
+// The writes a standing approval may confirm (ADR 0085). The echo also
+// confirms a new page, whose target would be a whole category.
+const standingIntents: readonly string[] = Object.freeze([
+  'wikiPageUpdate',
+  'wikiSectionAppend',
+  'appointmentCreate',
+]);
+
 // Whether a plan allows a way of confirmation. None for an intent the
 // core does not run. Only the operator for one that always goes to the
 // queue, such as an operation of the escape hatch. Otherwise the echo only
 // where the plan was derived to allow it, the policy only for a write of
 // the core that may run unattended, was planned for a run and can be taken
-// back from its snapshot, as no person saw it (ADR 0031), and the
-// client and the operator for
-// any plan that reaches them (ADR 0029, ADR 0071).
+// back from its snapshot, as no person saw it (ADR 0031), a standing
+// approval only where the echo is allowed as well, for its three writes and
+// never for a run (ADR 0085), and the client and the operator for any plan
+// that reaches them (ADR 0029, ADR 0071).
 const allows = (plan: PlanView, path: ConfirmationPath): boolean => {
   const { rules } = plan;
   if (!rules.runs) return false;
@@ -123,11 +133,32 @@ const allows = (plan: PlanView, path: ConfirmationPath): boolean => {
         rules.reversible === 'snapshot' &&
         plan.run !== undefined
       );
+    case 'standing':
+      return (
+        plan.echo &&
+        plan.run === undefined &&
+        standingIntents.includes(plan.intent.kind)
+      );
     case 'elicitation':
     case 'operator':
       return true;
   }
 };
+
+/**
+ * Tells whether a standing approval may confirm a plan at all, whoever
+ * calls and whatever the policy says (ADR 0085).
+ *
+ * @param plan - The fields of the sealed plan.
+ * @returns Whether a proof on the way `standing` can be issued for it.
+ * @example
+ * ```ts
+ * standingFits(readPlan(plan)); // false for a new page of the wiki
+ * ```
+ */
+export function standingFits(plan: PlanView): boolean {
+  return allows(plan, 'standing');
+}
 
 /**
  * Issues a proof for a sealed plan, on a way the plan allows.

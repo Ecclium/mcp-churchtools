@@ -6,8 +6,9 @@
  * plans and again right before it commits. `writes-off` in the folder
  * stops every write, `writes-off-<tenant>` those of one tenant, and
  * `writes-off-routine-<routine>` those of the runs of one routine and the
- * approvals of what they queued. Only that the file is there
- * counts, never what it holds, and the core follows no link to find it. A
+ * approvals of what they queued. `writes-off-standing` stops no write but
+ * every standing approval, so that a person is asked again (ADR 0085).
+ * Only that the file is there counts, never what it holds, and the core follows no link to find it. A
  * folder that cannot be checked stops writing as well: a switch the core
  * cannot see must not count as off.
  *
@@ -155,6 +156,32 @@ export function checkRunKillSwitches(
     ],
     fs,
   );
+}
+
+/**
+ * The file that suspends every standing approval (ADR 0085). A tenant with
+ * the ID `standing` has a file of the same name; both stop then, neither
+ * opens.
+ */
+export const standingKillSwitch = `${globalKillSwitch}-standing`;
+
+/**
+ * Checks the kill switch of the standing approvals.
+ *
+ * @param dir - The folder of the switches, an absolute path.
+ * @param fs - The file system; the real one unless a test replaces it.
+ * @returns As {@link checkKillSwitches}; anything but `on` suspends them.
+ * @example
+ * ```ts
+ * if (checkStandingKillSwitch(dir) !== 'on') return ask();
+ * ```
+ */
+export function checkStandingKillSwitch(
+  dir: string | undefined,
+  fs: KillSwitchFileSystem = system,
+): KillSwitchState {
+  if (dir === undefined || !isNormalizedAbsolutePath(dir)) return 'unknown';
+  return lookFor(dir, [standingKillSwitch], fs);
 }
 
 // Whether one of the files is in the folder, which must be a real folder.
