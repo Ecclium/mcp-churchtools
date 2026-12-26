@@ -43,7 +43,7 @@
   },
   "dependencies": {
     "@ecclium/mcp-churchtools-plugin-api": "workspace:*",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@noble/ciphers": "2.5.0",
     "croner": "11.2.0",
     "jose": "6.3.1",

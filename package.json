@@ -48,7 +48,7 @@
     "@ecclium/mcp-churchtools-tools": "workspace:*",
     "@ecclium/mcp-churchtools-workflows": "workspace:*",
     "@eslint/js": "10.0.1",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@types/node": "24.19.5",
     "@vitest/coverage-v8": "5.1.2",
     "dependency-cruiser": "18.9.1",

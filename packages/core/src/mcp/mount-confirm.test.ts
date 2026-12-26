@@ -407,6 +407,23 @@ describe('a question before a write in the 2026 era', () => {
     expect(sent()).toBe(0);
   });
 
+  it.each([1, null])(
+    'refuses the requestState %j, which is no string, before the handler',
+    async (requestState) => {
+      const { factory, sent, audit } = setup();
+      const reply = await call(await connect(factory), {
+        inputResponses: answerWith('accept', { bestaetigen: true }),
+        requestState,
+      });
+      expect(at(reply, 'error', 'code')).toBe(-32602);
+      expect(at(reply, 'error', 'data', 'reason')).toBe(
+        'invalid_request_state',
+      );
+      expect(sent()).toBe(0);
+      expect(audit()).toEqual([]);
+    },
+  );
+
   it('refuses a requestState of another process, as after a restart', async () => {
     const before = setup();
     before.planReads();
@@ -496,10 +513,14 @@ describe('a question before a write in the 2025 era', () => {
     });
     await connection.notify('notifications/initialized');
   };
-  const call = (connection: Awaited<ReturnType<typeof connect>>) =>
+  const call = (
+    connection: Awaited<ReturnType<typeof connect>>,
+    extra: Json = {},
+  ) =>
     connection.request('tools/call', {
       name: 'ct_example_note_write',
       arguments: note,
+      ...extra,
     });
 
   it('asks through the shim of the SDK and writes after a yes', async () => {
@@ -546,5 +567,25 @@ describe('a question before a write in the 2025 era', () => {
       confirmationSentence,
     );
     expect(sent()).toBe(0);
+  });
+
+  // Since 2.6.0 the SDK drops a requestState that is no string in this era
+  // instead of refusing the call, so the handler runs (ADR 0053). The
+  // answer the client sends along must not count as one.
+  it('asks anew when the requestState is no string, and takes no answer sent along', async () => {
+    const { factory, planReads, sent, audit } = setup();
+    planReads();
+    const connection = await connect(factory, () => ({ action: 'decline' }));
+    await hello(connection, { elicitation: {} });
+    const reply = await call(connection, {
+      inputResponses: answerWith('accept', { bestaetigen: true }),
+      requestState: 1,
+    });
+    expect(connection.asked).toHaveLength(1);
+    expect(at(reply, 'result', 'content', 0, 'text')).toBe(
+      confirmationSentences.notConfirmed,
+    );
+    expect(sent()).toBe(0);
+    expect(audit()).not.toEqual([]);
   });
 });

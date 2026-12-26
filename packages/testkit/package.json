@@ -20,7 +20,7 @@
     "@ecclium/mcp-churchtools-server": "workspace:*",
     "@ecclium/mcp-churchtools-tools": "workspace:*",
     "@ecclium/mcp-churchtools-workflows": "workspace:*",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "zod": "4.6.7"
   }
 }
