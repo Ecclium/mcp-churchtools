@@ -177,7 +177,7 @@ export function summaryLines(summary: {
         ]),
     'Die nächsten Schritte:',
     '  docker compose --profile setup run --rm fix-perms',
-    '  docker compose --profile tls up --detach',
+    '  docker compose --profile tls up --detach --force-recreate',
     '  docker compose run --rm -T cli doctor --http',
     '  docker compose run --rm -T runner-cli doctor --runner',
   ];
