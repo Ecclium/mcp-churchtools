@@ -135,6 +135,11 @@ const corpus: readonly (readonly [string, string, readonly string[]])[] = [
     ['contact'],
   ],
   ['a phone number', 'Telefon 000 000 12 34', ['contact']],
+  [
+    'a phone number with a slash in spaces after its bracket',
+    'Telefon (000) / 123 12 34',
+    ['contact'],
+  ],
   ['a masked value', 'Geburtstag: [masked]', ['masked']],
   [
     'a masked e-mail address',

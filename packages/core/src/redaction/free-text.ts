@@ -23,6 +23,7 @@ import {
   isDayOfMonth,
   isPlausibleDate,
   phoneEndAt,
+  textSeparatorRun,
 } from './message.js';
 import { readableView, removeHiddenCharacters } from './unicode.js';
 
@@ -263,11 +264,6 @@ const ahvEndAt = (text: string, start: number): number => {
   return ahvCheckDigitFits(digits) ? end : -1;
 };
 
-// The most separators between two digits of a phone number in free text:
-// three, so that a number written as 044 / 123 45 67 or 079 - 123 45 67
-// counts as one.
-const freeTextSeparatorRun = 3;
-
 // A run of digits and the signs after it, up to the next digit.
 interface RunPart {
   readonly digits: string;
@@ -297,7 +293,12 @@ const isDateSign = (after: string): boolean =>
 
 // The hyphen and the dashes that NFKC leaves, between two days of a range.
 const isRangeMark = (code: number): boolean =>
-  code === 0x2d || code === 0x2010 || code === 0x2013;
+  code === 0x2d ||
+  code === 0x2010 ||
+  code === 0x2012 ||
+  code === 0x2013 ||
+  code === 0x2014 ||
+  code === 0x2212;
 
 // How many parts from the index make one date or time, in each way they
 // can, with the ranges of the date check of the masks:
@@ -307,7 +308,8 @@ const isRangeMark = (code: number): boolean =>
 //   a dot;
 // - 2: a time, 19.30, the hour up to 23 and the minute in two digits up to
 //   59;
-// - 1: a day that opens a range of days, 01.- in 01.-03.10.2026.
+// - 1: a day that opens a range of days, 01.- in 01.-03.10.2026, also with
+//   spaces around the hyphen.
 const datePartSizes = (
   parts: readonly RunPart[],
   index: number,
@@ -317,6 +319,7 @@ const datePartSizes = (
   const third = parts[index + 2];
   const one = shortValue(first);
   const two = shortValue(second);
+  const range = first.after.slice(1).trim();
   const sizes: number[] = [];
   if (
     second !== undefined &&
@@ -347,9 +350,9 @@ const datePartSizes = (
     sizes.push(2);
   }
   if (
-    first.after.length === 2 &&
     first.after.startsWith('.') &&
-    isRangeMark(first.after.charCodeAt(1)) &&
+    range.length === 1 &&
+    isRangeMark(range.charCodeAt(0)) &&
     one >= 1 &&
     one <= 31
   ) {
@@ -358,8 +361,8 @@ const datePartSizes = (
   return sizes;
 };
 
-// Whether a run that starts with 0 is a date, a range of days or a time
-// rather than a phone number: every part of it belongs to a date with its
+// Whether a run that starts with a digit is a date, a range of days or a
+// time rather than a phone number: every part of it belongs to a date with its
 // year, a day and a month, a time or the first day of a range, as in
 // 01.-03.10.2026, 05.03. 19.30 or 09.30-10.30. A part that cannot be a
 // day, a month, a year from 1000 to 2999, an hour or a minute makes it a
@@ -378,11 +381,38 @@ const isDateOrTime = (run: string): boolean => {
   return read[0] === true;
 };
 
-// The longest run a phone number is looked for in. A real number is far
-// shorter. Without the bound a long run of digits and signs that reads as
-// a date would be read again from every 0 in it to its end, and the time
-// would grow with the square of its length: 64 KiB of 0. took 22 seconds.
-const maxPhoneRun = 64;
+/**
+ * Looks for a phone number in a text of ChurchTools that starts at the
+ * index with a `+`, an opening bracket or a `0`, and tells it from dates
+ * and times such as `01.10. - 03.10.2026` or `(09.30 - 10.30)`. The check
+ * of `strict` and the mask of the escape hatch share it (ADR 0067, ADR
+ * 0069).
+ *
+ * A caller goes on after the run in both cases. Read again from every 0 in
+ * it, a long run would take time that grows with the square of its length.
+ *
+ * @param text - A text.
+ * @param index - Where the number would start.
+ * @returns The end of the run and whether it is a phone number, or
+ *   `undefined` when no run with enough digits starts there.
+ */
+export const phoneRunAt = (
+  text: string,
+  index: number,
+): { readonly end: number; readonly phone: boolean } | undefined => {
+  const code = text.charCodeAt(index);
+  if (code !== 0x2b && code !== 0x28 && code !== 0x30) return undefined;
+  // A bracket opens a number such as (000) 000 12 34, not a date in
+  // brackets, which the next sign starts.
+  const digits = code === 0x28 ? index + 1 : index;
+  if (code === 0x28 && dateAt(text, digits) !== undefined) return undefined;
+  const end = phoneEndAt(text, index, textSeparatorRun);
+  if (end === -1) return undefined;
+  return {
+    end,
+    phone: code === 0x2b || !isDateOrTime(text.slice(digits, end)),
+  };
+};
 
 // IBAN, AHV numbers and phone numbers in a text whose addresses are
 // already masked. An IBAN starts where no letter or digit stands before
@@ -418,31 +448,13 @@ const findNumbers = (text: string): PersonalDataFind[] => {
         continue;
       }
     }
-    // A bracket opens a number such as (000) 000 12 34, not a date or an
-    // AHV number in brackets, which the next sign starts.
-    const bracketed =
-      code === 0x28 &&
-      (dateAt(text, index + 1) !== undefined ||
-        ahvEndAt(text, index + 1) !== -1);
-    if (
-      runStart &&
-      !bracketed &&
-      (code === 0x2b || code === 0x28 || code === 0x30)
-    ) {
-      const found = phoneEndAt(
-        text.slice(index, index + maxPhoneRun),
-        0,
-        freeTextSeparatorRun,
-      );
-      const end = found === -1 ? -1 : index + found;
-      if (
-        end !== -1 &&
-        !(code === 0x30 && isDateOrTime(text.slice(index, end)))
-      ) {
-        finds.push({ kind: 'phone', start: index, end });
-        index = end;
-        continue;
-      }
+    // An AHV number in brackets starts at the next sign.
+    const bracketed = code === 0x28 && ahvEndAt(text, index + 1) !== -1;
+    const run = runStart && !bracketed ? phoneRunAt(text, index) : undefined;
+    if (run !== undefined) {
+      if (run.phone) finds.push({ kind: 'phone', start: index, end: run.end });
+      index = run.end;
+      continue;
     }
     index += 1;
   }

@@ -89,6 +89,11 @@ describe('maskMessage', () => {
       'Call 000  1** ** **',
     ],
     [
+      'a number with em dashes',
+      'Call 000\u2014123\u201445\u201467',
+      'Call [masked]',
+    ],
+    [
       'an address with digits',
       'Mail 1234567@example.org now',
       'Mail 1***@example.org now',
