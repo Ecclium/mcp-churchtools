@@ -55,7 +55,7 @@
     "eslint": "10.17.0",
     "eslint-plugin-jsdoc": "65.9.2",
     "fast-check": "5.0.1",
-    "markdown-it": "15.2.0",
+    "markdown-it": "15.2.1",
     "prettier": "3.10.3",
     "rolldown": "1.5.1",
     "typescript": "6.0.3",
