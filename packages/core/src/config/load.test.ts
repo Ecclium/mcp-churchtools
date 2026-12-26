@@ -5062,6 +5062,10 @@ describe('loadConfig and its problems', () => {
       ),
     // The server refuses it as well: both read the same policy.
     policy_credential_runner: () => withPolicy(runnerPolicy(['runner'])),
+    policy_standing_scope: () =>
+      withPolicy(
+        `${policyYaml}      standing: [{ identity: stdio:geplante-aufgabe, until: 2026-11-30 }]\n`,
+      ),
     providers_file_relative: () =>
       load({ ...valid(), ECCLIUM_PROVIDERS_FILE: 'providers.yaml' }),
     // The token comes from the environment, so that only the file of the

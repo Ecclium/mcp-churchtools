@@ -1732,6 +1732,12 @@ const problems: Readonly<
       'Mit dem Konto ‹runner› liest jede Routine, die keinen Eintrag in der Richtlinie hat. Schriebe eine Routine damit, bekämen alle diese Routinen ihre Rechte zum Schreiben.',
       'Nennen Sie im Feld ‹credential› ein eigenes Konto, etwa ‹berichte›, und legen Sie sein Token als Datei ‹ct_token_berichte› in den Ordner aus ‹ECCLIUM_RUNNER_TOKENS_DIR›.',
     ),
+  policy_standing_scope: (name = policyFile, _raw, at) =>
+    message(
+      `Ein Eintrag der Richtlinie in ${name} gibt eine Dauerfreigabe für ein Ziel oder ein Tool, für das es keine gibt${at}.`,
+      'Ohne Rückfrage schreibt Ecclium nur auf eine einzelne Seite im Wiki mit ‹ct_wiki_page_update› und ‹ct_wiki_page_append_section› und in einen Kalender mit ‹ct_appointments_create›. ‹standing› gilt für alle Tools des Eintrags.',
+      'Nehmen Sie ‹standing› aus diesem Eintrag oder führen Sie die übrigen Tools für dasselbe Ziel in einem eigenen Eintrag ohne ‹standing› auf.',
+    ),
   // The file of the providers of language models (ADR 0033). Its checks
   // follow those of the file of the policy; it holds no secret.
   providers_file_relative: (name = providersFile) =>

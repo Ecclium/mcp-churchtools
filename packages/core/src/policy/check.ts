@@ -8,7 +8,8 @@
  * with two levels of redaction or different exceptions for the rights of
  * its account, or an exception that ends before it starts; an exception
  * of more than 30 days is invalid. An entry of the unattended part with the
- * own account of the runner as its credential gets a code of its own. A
+ * own account of the runner as its credential gets a code of its own, and
+ * so does a standing approval on an entry for more than it may cover. A
  * policy that contradicts itself would
  * leave it to chance which entry counts, so the server does not start
  * with one. What passes gets its defaults, names in the normal form NFC
@@ -33,8 +34,10 @@ import {
   type InteractiveEntry,
   type InteractiveTarget,
   type Policy,
+  type PolicyFile,
   policyFileSchema,
   policyLimits,
+  type PolicyTargetKind,
   runnerOwnAlias,
   type UnattendedEntry,
   type UnattendedTarget,
@@ -46,6 +49,7 @@ export const policyCheckCodes = Object.freeze([
   'policy_invalid',
   'policy_contradiction',
   'policy_credential_runner',
+  'policy_standing_scope',
 ] as const);
 
 /** Why a value is no policy. */
@@ -206,6 +210,61 @@ const normalTarget = (
   }
 };
 
+// What a standing approval may cover: the writes of the core that change
+// one target, can be taken back and tell no one of it (ADR 0085). The proof
+// checks the same by the kind of the write (write/proof.ts).
+const standingTools: Readonly<
+  Partial<Record<PolicyTargetKind, readonly string[]>>
+> = Object.freeze({
+  wiki_page: Object.freeze([
+    'ct_wiki_page_update',
+    'ct_wiki_page_append_section',
+  ]),
+  calendar: Object.freeze(['ct_appointments_create']),
+});
+
+type StandingFile = NonNullable<
+  NonNullable<
+    NonNullable<PolicyFile['interactive']>['targets']
+  >[number]['standing']
+>;
+
+// Checks the standing approvals of an entry: its target and every tool of
+// it fit, each identity stands once and no approval ends too late. A day in
+// the past is no fault of the file: the identity is asked again. The
+// problem, or undefined.
+const standingProblemOf = (
+  standing: StandingFile,
+  kind: PolicyTargetKind,
+  tools: readonly string[],
+  at: string,
+  today: IsoDate | undefined,
+): PolicyCheckResult | undefined => {
+  const allowed = standingTools[kind];
+  if (allowed === undefined) {
+    return refuse('policy_standing_scope', `${at}.target.kind`);
+  }
+  const beyond = tools.findIndex((tool) => !allowed.includes(tool));
+  if (beyond >= 0) {
+    return refuse('policy_standing_scope', `${at}.tools[${String(beyond)}]`);
+  }
+  const identities = new Set<string>();
+  for (const [index, { identity, until }] of standing.entries()) {
+    const field = `${at}.standing[${String(index)}]`;
+    if (identities.has(identity)) {
+      return refuse('policy_contradiction', `${field}.identity`);
+    }
+    identities.add(identity);
+    if (
+      today !== undefined &&
+      daysFrom(today, until) > policyLimits.standingDays
+    ) {
+      return refuse('policy_invalid', `${field}.until`);
+    }
+  }
+  return undefined;
+};
+
 /** What the checks across entries hold while they walk the file. */
 interface Seen {
   /** The name in NFC of each named thing. */
@@ -249,7 +308,8 @@ const contradictionOf = (
  *
  * @param value - The plain values, as the reader of YAML returns them.
  * @param today - The UTC day of the check, which the last day of an entry
- *   may lie at most 366 days after; without it that limit is not checked.
+ *   may lie at most 366 days after and that of a standing approval at most
+ *   90; without it these limits are not checked.
  * @returns The policy, deeply frozen, or the code of the first problem
  *   with the path of its field. It never throws.
  * @example
@@ -296,11 +356,31 @@ export function checkPolicy(
     if (contradiction !== undefined) {
       return refuse('policy_contradiction', contradiction);
     }
+    const { standing } = entry;
+    if (standing !== undefined) {
+      const problem = standingProblemOf(
+        standing,
+        entry.target.kind,
+        entry.tools,
+        at,
+        today,
+      );
+      if (problem !== undefined) return problem;
+    }
     interactive.push(
       Object.freeze({
         target: normalTarget(entry.target),
         tools: Object.freeze([...entry.tools]),
         maxPerDay: entry.maxPerDay,
+        ...(standing === undefined
+          ? {}
+          : {
+              standing: Object.freeze(
+                standing.map(({ identity, until }) =>
+                  Object.freeze({ identity, until }),
+                ),
+              ),
+            }),
       }),
     );
   }

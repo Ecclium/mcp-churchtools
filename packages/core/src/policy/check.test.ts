@@ -839,3 +839,156 @@ describe('targetKeyOf', () => {
     expect(targetKeyOf(target as Parameters<typeof targetKeyOf>[0])).toBe(key);
   });
 });
+
+describe('a standing approval', () => {
+  const today = '2026-12-01' as IsoDate;
+  const approval = { identity: 'stdio:geplante-aufgabe', until: '2027-03-01' };
+  const calendar = { kind: 'calendar', id: 3, name: 'Gottesdienste' };
+  const check = (
+    target: unknown,
+    tools: string[],
+    standing: unknown,
+    day: IsoDate | undefined = today,
+  ) =>
+    checkPolicy(
+      {
+        schema: 'policy.v1',
+        interactive: { targets: [{ ...entry(target, tools), standing }] },
+      },
+      day,
+    );
+
+  it('stands on an entry of one page or one calendar, frozen, and only when the file names it', () => {
+    for (const [target, tools] of [
+      [page, ['ct_wiki_page_update', 'ct_wiki_page_append_section']],
+      [calendar, ['ct_appointments_create']],
+    ] as const) {
+      const result = check(target, [...tools], [approval]);
+      expect(result.ok && result.policy.interactive.targets[0]).toMatchObject({
+        standing: [approval],
+      });
+      expect(deeplyFrozen(result)).toBe(true);
+    }
+    const plain = policyOf({
+      schema: 'policy.v1',
+      interactive: { targets: [entry(page)] },
+    });
+    expect(plain.interactive.targets[0]).not.toHaveProperty('standing');
+  });
+
+  it.each([
+    ['a category', category, ['ct_wiki_page_update'], 'target.kind'],
+    [
+      'a resource',
+      { kind: 'resource', id: 4, name: 'Beamer' },
+      ['ct_bookings_create'],
+      'target.kind',
+    ],
+    [
+      'a group',
+      { kind: 'group', id: 9, name: 'Lobpreis' },
+      ['ct_groups_add_member'],
+      'target.kind',
+    ],
+    ['a service', service, ['ct_services_request'], 'target.kind'],
+    ['a new page', page, ['ct_wiki_page_create'], 'tools[0]'],
+    [
+      'a change of an appointment',
+      calendar,
+      ['ct_appointments_create', 'ct_appointments_update'],
+      'tools[1]',
+    ],
+    [
+      'a tool of the other target',
+      page,
+      ['ct_appointments_create'],
+      'tools[0]',
+    ],
+  ])('is refused for %s', (_name, target, tools, field) => {
+    expect(check(target, tools, [approval])).toEqual({
+      ok: false,
+      code: 'policy_standing_scope',
+      field: `interactive.targets[0].${field}`,
+    });
+  });
+
+  it.each([
+    'stdio:geplante-aufgabe',
+    'bearer:claude-code-office',
+    'oauth:0a6c3e1f-2b4d-4e8f-9a1b-3c5d7e9f1a2b',
+  ])('takes the subject %s', (identity) => {
+    expect(
+      check(page, ['ct_wiki_page_update'], [{ ...approval, identity }]).ok,
+    ).toBe(true);
+  });
+
+  it.each([
+    '*',
+    'oauth:*',
+    'stdio:',
+    'stdio:Geplante-Aufgabe',
+    'geplante-aufgabe',
+    'runner:dienstplan',
+    'oauth:max.mustermann@example.org',
+    ' stdio:geplante-aufgabe',
+    'stdio:geplante-aufgabe\n',
+  ])('refuses the subject %j', (identity) => {
+    expect(
+      check(page, ['ct_wiki_page_update'], [{ ...approval, identity }]),
+    ).toMatchObject({
+      code: 'policy_invalid',
+      field: 'interactive.targets[0].standing[0].identity',
+    });
+  });
+
+  it('needs a last day, at most 90 days from today, and takes one in the past', () => {
+    const until = (day: string | undefined, now: IsoDate | undefined = today) =>
+      check(
+        page,
+        ['ct_wiki_page_update'],
+        [{ identity: approval.identity, until: day }],
+        now,
+      );
+    const late = {
+      ok: false,
+      code: 'policy_invalid',
+      field: 'interactive.targets[0].standing[0].until',
+    };
+    expect(until(undefined)).toEqual(late);
+    expect(until('2027-02-30')).toEqual(late);
+    // 90 days after 1 December 2026 is 1 March 2027.
+    expect(until('2027-03-01').ok).toBe(true);
+    expect(until('2027-03-02')).toEqual(late);
+    expect(until('2026-11-01').ok).toBe(true);
+    expect(
+      checkPolicy({
+        schema: 'policy.v1',
+        interactive: {
+          targets: [
+            {
+              ...entry(page, ['ct_wiki_page_update']),
+              standing: [{ ...approval, until: '2099-01-01' }],
+            },
+          ],
+        },
+      }).ok,
+    ).toBe(true);
+  });
+
+  it('refuses an empty list, one identity twice and an unknown field', () => {
+    const tools = ['ct_wiki_page_update'];
+    expect(check(page, tools, [])).toMatchObject({
+      code: 'policy_invalid',
+      field: 'interactive.targets[0].standing',
+    });
+    expect(
+      check(page, tools, [approval, { ...approval, until: '2026-12-31' }]),
+    ).toMatchObject({
+      code: 'policy_contradiction',
+      field: 'interactive.targets[0].standing[1].identity',
+    });
+    expect(check(page, tools, [{ ...approval, client: 'x' }])).toMatchObject({
+      code: 'policy_invalid',
+    });
+  });
+});

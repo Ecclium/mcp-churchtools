@@ -61,6 +61,10 @@ export const policyLimits = Object.freeze({
   rightsDriftDays: 30,
   /** The most days from today to the last day of an unattended entry. */
   untilDays: 366,
+  /** The most standing approvals of one entry. */
+  standing: 20,
+  /** The most days from today to the last day of a standing approval. */
+  standingDays: 90,
 } as const);
 
 /**
@@ -139,18 +143,35 @@ const unattendedTarget = z.discriminatedUnion('kind', [...sharedTargets]);
 const tools = z.array(toolName).min(1).max(policyLimits.tools);
 const maxPerDay = z.int().min(1).max(policyLimits.maxPerDay);
 
-const interactiveEntry = z.strictObject({
-  target: interactiveTarget,
-  tools,
-  maxPerDay,
-});
-
 // A day as YYYY-MM-DD that the calendar has.
 const day = z
   .string()
   .max(10)
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(isIsoDate);
+
+// The whole subject of one identity as the audit names it, in the forms the
+// three ways to sign in give it: no wildcard, and nothing no caller can have.
+const identityPattern =
+  /^(?:(?:stdio|bearer):[a-z][a-z0-9-]{0,31}|oauth:[a-z0-9_-]{1,64})$/;
+
+const interactiveEntry = z.strictObject({
+  target: interactiveTarget,
+  tools,
+  maxPerDay,
+  // Who writes with this entry without a question, and until which UTC day
+  // (ADR 0085).
+  standing: z
+    .array(
+      z.strictObject({
+        identity: z.string().max(70).regex(identityPattern),
+        until: day,
+      }),
+    )
+    .min(1)
+    .max(policyLimits.standing)
+    .optional(),
+});
 
 const unattendedEntry = z.strictObject({
   routine: slug,
@@ -216,6 +237,20 @@ export interface InteractiveEntry {
   readonly target: Readonly<InteractiveTarget>;
   readonly tools: readonly string[];
   readonly maxPerDay: number;
+  /**
+   * The identities whose writes with this entry need no confirmation, each
+   * until its last day (ADR 0085). Only when the file names some, so that
+   * the hash of a policy without them stays the same.
+   */
+  readonly standing?: readonly StandingApproval[];
+}
+
+/** A standing approval of an entry for one identity (ADR 0085). */
+export interface StandingApproval {
+  /** The ID of the actor, such as `stdio:local-stdio`, compared exactly. */
+  readonly identity: string;
+  /** The last UTC day on which the identity writes without a question. */
+  readonly until: IsoDate;
 }
 
 /** An entry of the unattended part, with its level of redaction. */
