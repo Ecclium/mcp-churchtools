@@ -4,7 +4,7 @@
 
 Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools, ebenso wenig zu Anthropic.
 
-Geprüft am 26.12.2026 im Code-Tab: Eine Aufgabe startete zur geplanten Zeit auf dem Rechner und erreichte `ct_appointments_create` ([Befunde](../research/mcp-sdk-und-elicitation.md#geplante-aufgabe-im-code-tab)). Nicht geprüft sind eine Aufgabe ausserhalb des Code-Tabs, eine Aufgabe in der Cloud und ein Schreibvorgang mit einer Dauerfreigabe an einem echten ChurchTools.
+Geprüft am 26.12.2026 im Code-Tab: Eine Aufgabe startete zur geplanten Zeit auf dem Rechner und erreichte `ct_appointments_create` ([Befunde](../research/mcp-sdk-und-elicitation.md#geplante-aufgabe-im-code-tab)). Mit einer Dauerfreigabe legte eine Aufgabe dort am selben Tag an einer Testinstanz einen Termin an, nachdem eine Person die Tools in der App erlaubt hatte. Nicht geprüft sind ein Lauf, bei dem niemand in der App antwortet, das Schreiben ins Wiki mit einer Dauerfreigabe, eine Aufgabe ausserhalb des Code-Tabs und eine Aufgabe in der Cloud.
 
 ## Was eine Dauerfreigabe tut
 

@@ -357,6 +357,9 @@ Am 26.12.2026 liefen Claude Desktop 20.5529.0 und Claude Code 2.1.355 unter macO
 - **Geplante Aufgabe, Code-Tab:** Eine einmalige Aufgabe auf dem Rechner startete zur geplanten Zeit und rief `ct_calendars_list` und danach einmal `ct_appointments_create` auf. Beide Aufrufe kamen an, im Audit mit dem Modus `interactive`. Eine Rückfrage gab es nicht: Ecclium antwortete mit dem Plan und dem Token des Echos, und weil die Aufgabe `ct_write_confirm` nicht aufrufen sollte, wurde nichts geschrieben.
 - **Chat:** derselbe Weg in einem gewöhnlichen Gespräch, ohne geplante Aufgabe.
 
+- **Mit Dauerfreigabe, Code-Tab:** Am selben Tag rief eine zweite Aufgabe mit dem Server aus `f5cb490` und einer Dauerfreigabe in der Richtlinie dieselben zwei Tools auf ([ADR 0085](../adr/0085-dauerfreigabe-im-gespraech.md)). Der Termin entstand sofort, im Audit mit `confirmation: standing`, zuerst als `started`, dann als `verified`. Vor dem ersten Tool wartete die Aufgabe auf die Erlaubnis der App, eine Person lehnte sie einmal ab und liess sie dann zu. Dass eine Aufgabe ohne Person im Raum durchläuft, belegt dieser Lauf also nicht.
+- **Gegenproben, ohne Claude:** Ein eigener Client über stdio ohne Rückfragen, mit `elicitation-or-queue`, legte mit derselben Freigabe zwei Termine an. Derselbe Termin noch einmal wurde übersprungen. In die Freigabe-Warteschlange gingen die Schreibvorgänge mit `writes-off-standing`, gesetzt und wieder entfernt ohne Neustart, einer anderen Identität, nach dem letzten Tag, mit einem anderen Namen des Kalenders in der Richtlinie und nach der Tagesgrenze. `ecclium undo` löschte alle drei Termine.
+
 Ein Schreib-Tool ist aus einer geplanten Aufgabe also erreichbar. Ob ihr Client `ct_write_confirm` ohne Nachfrage ausführt, hängt von seinen Freigaben ab und ist hier nicht geprüft.
 
 ## Offene Punkte
