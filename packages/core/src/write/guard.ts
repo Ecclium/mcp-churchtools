@@ -333,9 +333,14 @@ export interface WriteGuardOptions {
  * sent and halts writing, as a lost line of a write does.
  *
  * @param target - What the write changes, for the IDs of the line.
+ * @param path - The way it was confirmed, which only this line tells when
+ *   the process ends before the next one.
  * @returns Whether the line is on the disk.
  */
-export type BeforeSend = (target: WriteTarget) => boolean;
+export type BeforeSend = (
+  target: WriteTarget,
+  path: ConfirmationPath,
+) => boolean;
 
 /**
  * How the core keeps snapshots (ADR 0031): the write guard seals a part of
@@ -1752,7 +1757,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
   // what the model asks for, and add nothing to its counters (ADR 0031,
   // ADR 0032). An approval runs it in a phase of its own, which only
   // counts (ADR 0029).
-  const commitPlan = async (
+  const commitInTurn = async (
     ctx: TenantContext,
     view: PlanView,
     proof: unknown,
@@ -1907,6 +1912,28 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     return derived.send(path, undo);
   };
 
+  // The commits of one target one after the other, from the read before to
+  // the read after: two calls at once would both find the state they were
+  // planned on, so an appointment came twice and a page lost a text. Only a
+  // standing approval lets one client send both without an answer between
+  // them (ADR 0085). Another process is not held.
+  const turns = new Map<string, Promise<unknown>>();
+  const commitPlan = (
+    ...args: Parameters<typeof commitInTurn>
+  ): Promise<CommitResult> => {
+    const [ctx, view] = args;
+    const { kind, key } = view.rules.target;
+    const name = JSON.stringify([ctx.tenantId, kind, key]);
+    const next = (): Promise<CommitResult> => commitInTurn(...args);
+    const turn = (turns.get(name) ?? Promise.resolve()).then(next, next);
+    turns.set(name, turn);
+    const leave = (): void => {
+      if (turns.get(name) === turn) turns.delete(name);
+    };
+    turn.then(leave, leave);
+    return turn;
+  };
+
   // Keeps the part before of the snapshot of a write: where it was kept,
   // undefined with snapshots off, or failed, which stops the write.
   const saveBefore = async (
@@ -1956,7 +1983,7 @@ export function createWriteGuard(options: WriteGuardOptions): WriteGuard {
     let recorded: boolean;
     try {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-boolean-literal-compare -- only true counts
-      recorded = beforeSend(target) === true;
+      recorded = beforeSend(target, path) === true;
     } catch {
       recorded = false;
     }

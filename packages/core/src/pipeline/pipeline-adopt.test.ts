@@ -332,6 +332,7 @@ describe('the adoption of the pipeline (ADR 0032)', () => {
           runId,
           routineId: routine,
           writeState: 'started',
+          confirmation: 'operator',
           eventId: done.undoId,
           objectRefs: ['wiki_category:12', `wiki_page:${guid}`],
         },
