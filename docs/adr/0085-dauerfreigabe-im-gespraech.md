@@ -1,6 +1,6 @@
 # ADR 0085: Befristete Dauerfreigabe für eine Identität, ergänzt ADR 0029 und ADR 0032
 
-- Status: Vorgeschlagen
+- Status: Angenommen am 26.12.2026
 - Datum: 26.12.2026
 - Fällt vor: Phase 8
 - Ergänzt: [ADR 0028](0028-audit-ereignis-und-datei-sink.md), [ADR 0029](0029-write-guard.md), [ADR 0032](0032-richtlinie-und-pruefcode.md), [ADR 0055](0055-konfiguration-identitaet.md)
@@ -64,3 +64,9 @@ interactive:
   - In einem öffentlichen Kalender ist ein solcher Termin sofort für alle sichtbar.
   - Im OAuth-Modus betrifft beides auch das gewöhnliche Gespräch der Person.
   - Über stdio wählt der Betreiber das Subjekt in der Konfiguration des Clients. Verwenden zwei Einträge dasselbe Subjekt, etwa die Voreinstellung `local-stdio`, gilt die Freigabe für beide.
+
+## Umsetzung
+
+- **Kern, seit dem 26.12.2026:** Die Richtlinie liest `standing`, und der Write-Guard stellt den Nachweis aus und prüft ihn unmittelbar vor dem Senden noch einmal.
+- **Kommandozeile, seit dem 26.12.2026:** Start, `ecclium config check`, `ecclium doctor` und `ecclium audit show` verhalten sich, wie der Entscheid es beschreibt. Die [Anleitung](../betrieb/geplante-aufgaben.md) richtet eine geplante Aufgabe ein.
+- **Lauf an der Testinstanz, am 26.12.2026:** Eine geplante Aufgabe im Code-Tab von Claude Desktop legte mit einer Dauerfreigabe einen Termin an, ohne Bestätigung in Ecclium ([Befunde](../research/mcp-sdk-und-elicitation.md#geplante-aufgabe-im-code-tab)). Mit dem Kill-Switch, nach dem letzten Tag, für eine andere Identität, bei einem anderen Namen des Ziels und nach der Tagesgrenze ging der Schreibvorgang in die Freigabe-Warteschlange. Nicht an einer Instanz belegt sind die beiden Tools des Wikis und zwei gleichzeitige Aufrufe, sie zeigen nur Tests.
