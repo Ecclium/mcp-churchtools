@@ -17,7 +17,7 @@ Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Herstel
 
 ## Bestätigen, bevor Ecclium schreibt
 
-Bevor Ecclium schreibt, bestätigt eine Person den Schreibvorgang, auf einem von drei Wegen ([Sicherheit](../security.md#bestätigung-vor-dem-schreiben)):
+Bevor Ecclium schreibt, bestätigt eine Person den Schreibvorgang, auf einem von drei Wegen ([Sicherheit](../security.md#bestätigung-vor-dem-schreiben)). Ausgenommen ist nur, was eine [Dauerfreigabe](geplante-aufgaben.md) in Ihrer Richtlinie im Voraus erlaubt:
 
 - **Rückfrage im Client:** Der Client zeigt einen Dialog mit dem, was geschrieben würde. Erst ein «Ja» schreibt. Den Dialog zeigt die Oberfläche des Clients, das Modell sieht ihn nicht. Sagt das Modell danach, es habe keine Rückfrage gegeben, gilt das nicht: Ob und wie bestätigt wurde, steht im Audit ([Betrieb über stdio](stdio.md), «Audit prüfen und auswerten»).
 - **Echo mit `ct_write_confirm`:** Kann ein Client keine Rückfrage zeigen, ruft das Modell nach dem «Ja» der Person im Chat `ct_write_confirm` auf. Das gilt nur für Schreibvorgänge, die sich zurücknehmen lassen und niemanden benachrichtigen, und beweist nicht, dass ein Mensch zugestimmt hat. Über HTTP gibt es das Echo nur mit `ECCLIUM_WRITE_CONFIRMATION=echo-allowed`.

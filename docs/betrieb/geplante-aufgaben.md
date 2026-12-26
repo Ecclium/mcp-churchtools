@@ -63,7 +63,7 @@ Nehmen Sie für Aufgaben einen eigenen Eintrag in der Konfiguration des Clients,
    - `elicitation-or-queue` ist wichtig: Mit der Voreinstellung `echo-allowed` könnte sich das Modell Schreibvorgänge ohne Dauerfreigabe mit `ct_write_confirm` selbst bestätigen, wenn die App dieses Tool ohne Nachfrage ausführt.
    - Für das Wiki setzen Sie `ECCLIUM_TOOLSETS` auf `wiki` und ergänzen `ECCLIUM_MARKER_KEY_FILE` und in der Richtlinie `interactive.inquiriesTo`.
 
-5. **Prüfen.** Rufen Sie `ecclium config check` und `ecclium doctor` mit denselben Variablen auf. Beide nennen die Dauerfreigabe mit ihrem letzten Tag, `doctor` auch Rechte des Kontos, die über die Ziele hinausgehen.
+5. **Prüfen.** Rufen Sie `ecclium config check` und `ecclium doctor` mit denselben Variablen auf. Beide nennen die Dauerfreigabe mit ihrem letzten Tag, `doctor` auch Rechte des Kontos, die über die Ziele hinausgehen. Rechte, die laut `doctor` fehlen, geben Sie dem Konto nur, wenn die Aufgabe das Tool dazu braucht: Das Toolset `calendars` enthält etwa auch Tools für Ressourcen und Buchungen.
 6. **Aufgabe anlegen.** Legen Sie die geplante Aufgabe im Code-Tab an. Schreiben Sie in ihren Auftrag, welchen Server und welches Tool sie verwendet, das Ziel mit Kennung und Namen, und dass sie einen abgelehnten Aufruf nicht wiederholt.
 7. **Erster Lauf.** Starten Sie die Aufgabe einmal von Hand und bleiben Sie dabei. Fragt die App, ob ein Tool von Ecclium laufen darf, erlauben Sie nur die Tools, die die Aufgabe braucht. Die Dauerfreigabe ersetzt diese Frage der App nicht: Ohne Ihre Antwort wartet die Aufgabe.
 

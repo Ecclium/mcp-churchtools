@@ -88,11 +88,11 @@ export function writingText(
     'Der Server über HTTP schreibt, nur mit einem Token mit dem Scope ‹write›.';
   switch (confirmation) {
     case 'elicitation-or-queue':
-      return `${start} Jeden Schreibvorgang bestätigt eine Person im Client mit einer Rückfrage, wenn der Client sie kann, sonst wartet er in der Freigabe-Warteschlange auf ‹ecclium queue approve›.`;
+      return `${start} Jeden Schreibvorgang ohne Dauerfreigabe bestätigt eine Person im Client mit einer Rückfrage, wenn der Client sie kann, sonst wartet er in der Freigabe-Warteschlange auf ‹ecclium queue approve›.`;
     case 'queue':
       return `${start} Jeder Schreibvorgang wartet in der Freigabe-Warteschlange auf ‹ecclium queue approve›.`;
     case 'echo-allowed':
-      return `${start} Jeden Schreibvorgang bestätigt eine Person im Client mit einer Rückfrage, wenn der Client sie kann, sonst mit ‹ct_write_confirm›, wo das gilt, sonst wartet er in der Freigabe-Warteschlange auf ‹ecclium queue approve›.`;
+      return `${start} Jeden Schreibvorgang ohne Dauerfreigabe bestätigt eine Person im Client mit einer Rückfrage, wenn der Client sie kann, sonst mit ‹ct_write_confirm›, wo das gilt, sonst wartet er in der Freigabe-Warteschlange auf ‹ecclium queue approve›.`;
   }
 }
 
