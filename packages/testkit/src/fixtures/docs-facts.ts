@@ -79,7 +79,12 @@ export function syntheticFacts(): Facts {
           summary: 'Delete a synthetic thing',
           deprecated: true,
           parameters: [thingId()],
-          responses: [{ status: '204', content: [] }],
+          // Also an answer of the next operation: the built index keeps a
+          // repeated part once.
+          responses: [
+            { status: '204', content: [] },
+            { status: '404', content: [] },
+          ],
         },
         {
           operationId: 'getSyntheticThing',

@@ -39,13 +39,13 @@ export type FactFileTexts = Readonly<Record<FactFileName, string>>;
  * OpenAPI document are the largest part (D7), the help pages of the
  * Academy hold about 500 KiB of text (D11). The canonical form indents
  * every level, so `operations.json` with schemas three steps deep takes
- * about 7.4 MB in the repository and half of that compact in the built
- * file, whose own limit is what the package carries.
+ * about 8.3 MB in the repository and far less compact in the built file,
+ * whose own limit is what the package carries.
  */
 export const factFileLimits: Readonly<Record<FactFileName, number>> =
   Object.freeze({
     'SOURCES.json': 200_000,
-    'operations.json': 10_000_000,
+    'operations.json': 15_000_000,
     'rights.json': 200_000,
     'academy.json': 1_000_000,
     'operation-rights.json': 200_000,
