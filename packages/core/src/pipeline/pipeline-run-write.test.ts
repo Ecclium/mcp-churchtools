@@ -755,6 +755,7 @@ describe('a write of a run', () => {
           tool: toolName,
           outcome: 'ok',
           writeState: 'started',
+          confirmation: 'policy',
           policyHash: policyHashOf(policy),
           runId,
           routineId: routine,

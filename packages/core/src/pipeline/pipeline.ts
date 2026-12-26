@@ -2276,7 +2276,8 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       };
 
   // Confirms the plan the tool returned, in the order of ADR 0029: a
-  // question to the client, then the echo, then the queue. A plan the
+  // question to the client, then the echo, then the queue, unless a standing
+  // approval of the policy confirms it (ADR 0085). A plan the
   // policy sends to the queue goes there, whatever the client can. The
   // tool must return exactly the outcome its plan gave; anything else is a
   // fault of the tool.
@@ -2317,6 +2318,15 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
             outcome.plan,
           )
         : ({ way: 'queue', reason: policyReason } as const);
+    // A standing approval of the policy stands in for the confirmation, never
+    // for the operator: only a write that would be asked about, or that waits
+    // in the queue solely because this client takes no question (ADR 0085).
+    if (route.way !== 'queue' || route.reason === 'no_question') {
+      const proof = guard.standingProof(ctx, outcome.plan);
+      if (proof !== undefined) {
+        return commitWrite(run, ctx, outcome.plan, proof, refs);
+      }
+    }
     if (route.way === 'queue') {
       return enqueue(run, ctx, outcome.plan, text, route.reason, target);
     }
@@ -2498,7 +2508,8 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     // From here the signal of the request no longer reaches the call, as
     // for the write of a run: a client that goes away cannot cut the write
     // between its send and its read after it, which alone tells whether it
-    // landed (ADR 0029, ADR 0072). The callers checked the signal last.
+    // landed (ADR 0029, ADR 0072). The callers checked the signal last, or
+    // waited for nothing since the tool ended (a standing approval).
     run.detach?.();
     // The ID of the audit event names the snapshot of the write, so that
     // `ecclium undo` finds it from the line of the audit (ADR 0031).
@@ -2813,10 +2824,11 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
   // send under the event ID of the line that ends the call, so that a write
   // whose process ends before that line still shows in the audit (ADR
   // 0029). It holds no content: the type, the tenant, the actor, the mode,
-  // the tool or the decision, the run and the target.
+  // the tool or the decision, the run, the target and the way it was
+  // confirmed.
   const beforeSendOf =
     (eventId: string, line: StartedLine): BeforeSend =>
-    (target) => {
+    (target, path) => {
       const refs = createObjectRefCollector();
       addTarget(refs, target);
       // Only true counts, also from a sink without types.
@@ -2827,6 +2839,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
             ...line,
             outcome: 'ok',
             writeState: 'started',
+            confirmation: path,
             objectRefs: refs.list().refs,
             durationMs: 0,
           },

@@ -6,7 +6,7 @@ import type {
 import { describe, expect, it } from 'vitest';
 
 import { contentHashOf, planHashOf } from './plan-hash.js';
-import { isProof, issueProof, useProof } from './proof.js';
+import { isProof, issueProof, standingFits, useProof } from './proof.js';
 import { rulesOf, withToolMeta } from './rules.js';
 import {
   isSealedPlan,
@@ -208,18 +208,21 @@ describe('a sealed plan', () => {
 });
 
 describe('a proof', () => {
-  it.each<ConfirmationPath>(['elicitation', 'operator', 'echo', 'policy'])(
-    'confirms its plan once on the way %s',
-    (path) => {
-      const plan = sealedFor(path);
-      const proof = issueProof(plan, path, issued);
-      expect(isProof(proof)).toBe(true);
-      expect(useProof(proof, viewOf(plan), soon)).toBe(path);
-      expect(useProof(proof, viewOf(plan), soon)).toBeUndefined();
-      // A used proof is still a proof, but it confirms nothing.
-      expect(isProof(proof)).toBe(true);
-    },
-  );
+  it.each<ConfirmationPath>([
+    'elicitation',
+    'operator',
+    'echo',
+    'policy',
+    'standing',
+  ])('confirms its plan once on the way %s', (path) => {
+    const plan = sealedFor(path);
+    const proof = issueProof(plan, path, issued);
+    expect(isProof(proof)).toBe(true);
+    expect(useProof(proof, viewOf(plan), soon)).toBe(path);
+    expect(useProof(proof, viewOf(plan), soon)).toBeUndefined();
+    // A used proof is still a proof, but it confirms nothing.
+    expect(isProof(proof)).toBe(true);
+  });
 
   it('confirms no other plan, and a proof tried on one is used up', () => {
     const plan = sealed();
@@ -312,6 +315,54 @@ describe('a proof', () => {
     ).toBeUndefined();
   });
 
+  it('is issued for a standing approval only for its three writes', () => {
+    const issue = (intent: unknown) =>
+      issueProof(sealPlan(inputOf(intent)), 'standing', issued);
+    const at = { categoryId: 12, guid, baseVersion: 3 };
+    const appointment = {
+      calendarId: 8,
+      title: 'Probe',
+      startDate: '2026-12-08T18:00:00Z',
+      endDate: '2026-12-08T19:00:00Z',
+    };
+    expect(isProof(issue(update))).toBe(true);
+    expect(
+      isProof(issue({ ...at, kind: 'wikiSectionAppend', section: '# Plan' })),
+    ).toBe(true);
+    expect(isProof(issue({ ...appointment, kind: 'appointmentCreate' }))).toBe(
+      true,
+    );
+    // The echo allows a new page, whose target is a whole category.
+    const page = {
+      kind: 'wikiPageCreate',
+      categoryId: 12,
+      title: 'Plan',
+      text: '# Plan',
+    };
+    expect(viewOf(sealPlan(inputOf(page))).echo).toBe(true);
+    expect(() => issue(page)).toThrow(TypeError);
+  });
+
+  it.each([
+    ['of a plugin', { origin: 'plugin' }],
+    ['that cannot be taken back', { snapshots: false }],
+    ['of a run', fromRun],
+    [
+      'that is special',
+      { toolMeta: { sensitivity: 'special', unattended: 'never' } },
+    ],
+  ] as const)(
+    'is not issued for a standing approval for a plan %s',
+    (_name, change) => {
+      const plan = sealed(change);
+      expect(standingFits(viewOf(plan))).toBe(false);
+      expect(() => issueProof(plan, 'standing', issued)).toThrow(TypeError);
+      // Nor does one confirm such a plan when the commit derives it.
+      const proof = issueProof(sealed(), 'standing', issued);
+      expect(useProof(proof, viewOf(plan), soon)).toBeUndefined();
+    },
+  );
+
   it('confirms nothing by the policy for a plan of the Pro module', () => {
     const plan = sealed(fromRun);
     const proof = issueProof(plan, 'policy', issued);
@@ -320,7 +371,13 @@ describe('a proof', () => {
     ).toBeUndefined();
   });
 
-  it.each<ConfirmationPath>(['elicitation', 'operator', 'echo', 'policy'])(
+  it.each<ConfirmationPath>([
+    'elicitation',
+    'operator',
+    'echo',
+    'policy',
+    'standing',
+  ])(
     'confirms nothing on the way %s for an intent the core does not run',
     (path) => {
       const plan = sealedFor(path);
@@ -336,6 +393,7 @@ describe('a proof', () => {
     ['elicitation', undefined],
     ['echo', undefined],
     ['policy', undefined],
+    ['standing', undefined],
   ])(
     'confirms a plan that always goes to the queue on the way %s only as the operator',
     (path, expected) => {

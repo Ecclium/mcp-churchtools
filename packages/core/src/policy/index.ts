@@ -41,6 +41,7 @@ export {
   policyJsonSchema,
   policyLimits,
   type PolicyTargetKind,
+  type StandingApproval,
   type UnattendedEntry,
   type UnattendedTarget,
 } from './schema.js';

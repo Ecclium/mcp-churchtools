@@ -77,6 +77,10 @@ const text = classify(z.string().min(1).max(maxWriteTextLength), 'untrusted');
 // that the model knows before its first call.
 const confirmed =
   'Writes only after a confirmation by the person or the operator; the result says whether it was written, skipped, or waits.';
+// A standing approval may cover a change and a section, and every identity
+// reads the same description, so these promise no confirmation (ADR 0085).
+const confirmedOrApproved =
+  'No preview: writes after a confirmation, or at once if the operator pre-approved it; the result says if it wrote, skipped, or waits.';
 const allowedMarkdown =
   'Markdown with headings, paragraphs, lists, tables and emphasis only: no links, web addresses, images, HTML, code or quotes, and contact data only as the operator allows.';
 const markingAdded =
@@ -96,12 +100,12 @@ const createDescription: ToolDescription = {
 
 const updateDescription: ToolDescription = {
   purpose:
-    'Replaces the text of a Markdown page of the ChurchTools wiki with a whole new text; the confirmation shows what changes.',
+    'Replaces the text of a Markdown page of the ChurchTools wiki with a whole new text.',
   useWhen:
     'A person asked to change a page you read. Send the whole new text and the version you read.',
   avoidWhen:
     'You only add text at the end: add a section instead. The page holds links, images, HTML or contact data the server may not write: only a section can be added then. The page is no Markdown page: this server does not change it.',
-  limits: `${confirmed} If the page changed since the version you read, nothing is written. A long page comes in parts: read every part of that version first. The whole new text: ${allowedMarkdown} ${markingKept} Text up to 64 KiB.`,
+  limits: `${confirmedOrApproved} If the page changed since the version you read, nothing is written. A long page comes in parts: read every part of that version first. The whole new text: ${allowedMarkdown} ${markingKept} Text up to 64 KiB.`,
 };
 
 const appendDescription: ToolDescription = {
@@ -111,7 +115,7 @@ const appendDescription: ToolDescription = {
     'A person asked to add something to a page you read, such as a report or notes. Send the version you read.',
   avoidWhen:
     'Text already on the page has to change: change the page instead. The page is no Markdown page: this server does not change it.',
-  limits: `${confirmed} If the page changed since the version you read, nothing is written. ${allowedMarkdown} ${markingAdded} Up to 64 KiB. The same section on the same page on the same day is skipped.`,
+  limits: `${confirmedOrApproved} If the page changed since the version you read, nothing is written. ${allowedMarkdown} ${markingAdded} Up to 64 KiB. The same section on the same page on the same day is skipped.`,
 };
 
 /**
