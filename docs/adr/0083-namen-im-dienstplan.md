@@ -39,4 +39,5 @@ Gewählt ist die dritte Option, mit einer Einstellung.
   - Die Listen möglicher Personen eines Dienstes in der Escape Hatch (`/events/…/candidates`) bleiben offen. Sie sind `special` und nur mit dem Toolset `api` erreichbar.
   - Namen, die jemand in den Titel oder die Notiz eines Events schreibt, prüft niemand gegen die Rechte.
   - Zwischen dem Lesen des Events und der Prüfung kann sich ein Recht ändern.
-- **Nicht belegt:** die Antwort von `GET /api/persons` auf mehrere `ids[]` zugleich und bei archivierten Personen. Fehlt eine Person deshalb zu Unrecht, nennt der Dienstplan einen Namen zu wenig, nicht einen zu viel.
+- **Belegt am 26.12.2026** an der Testinstanz, mit zwei sichtbaren und einer nicht sichtbaren Person in Diensten, die Namen zeigen: Die Voreinstellung nannte genau die zwei sichtbaren, `all` alle drei, und die Escape Hatch verbarg `eventServices` nur in der Voreinstellung. `GET /api/persons` nimmt also mehrere `ids[]` zugleich an.
+- **Nicht belegt:** die Antwort von `GET /api/persons` bei archivierten Personen. Fehlt eine Person deshalb zu Unrecht, nennt der Dienstplan einen Namen zu wenig, nicht einen zu viel.
