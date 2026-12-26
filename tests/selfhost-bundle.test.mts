@@ -29,6 +29,7 @@ import {
   runnerVariables,
   serverVariables,
 } from '../packages/cli/src/init/init.ts';
+import { summaryLines } from '../packages/cli/src/init/texts.ts';
 import { readPolicyFile } from '../packages/core/src/policy/file.ts';
 import {
   healthPath,
@@ -370,6 +371,30 @@ describe('the services of the bundle', () => {
       '      egress:',
       '        condition: service_healthy',
     ]);
+  });
+});
+
+describe('the command that starts the bundle', () => {
+  // Compose does not see a change inside a mounted file: without the option
+  // the containers keep running with the old policy (ADR 0078).
+  it.each([
+    ['the guide', read('docs/betrieb/selfhost.md')],
+    [
+      'ecclium init',
+      summaryLines({
+        publicName: 'mcp.example.org',
+        httpPort: '8765',
+        oauth: false,
+      }).join('\n'),
+    ],
+  ])('recreates the containers wherever %s names it', (_, text) => {
+    const starts = text.match(/docker compose [^\n`]*\bup --detach[^\n`]*/g);
+    expect(starts).not.toBeNull();
+    for (const start of starts ?? []) {
+      expect(start).toBe(
+        'docker compose --profile tls up --detach --force-recreate',
+      );
+    }
   });
 });
 

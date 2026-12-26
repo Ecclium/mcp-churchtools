@@ -202,7 +202,7 @@ docker compose --profile setup run --rm fix-perms
 - Einen Link, eine Datei mit einem zweiten Namen oder etwas, das weder Datei noch Ordner ist, lässt `fix-perms` unverändert und nennt es; dann endet es mit einem Fehler.
 - `fix-perms` nennt, wie viele Dateien, Ordner und Volumes es übergeben hat. Ein zweiter Lauf ändert nichts mehr und meldet «Alles war schon übergeben, nichts geändert.»
 
-Danach ändern Sie eine Datei in `config/` oder `secrets/` mit den Rechten von root, etwa mit `sudo`, und lassen `fix-perms` erneut laufen. Server und Runner lesen Richtlinie, Anbieter und Routinen nur beim Start: Starten Sie beide danach neu (Schritt 7).
+Danach ändern Sie eine Datei in `config/` oder `secrets/` mit den Rechten von root, etwa mit `sudo`, und lassen `fix-perms` erneut laufen. Server und Runner lesen Richtlinie, Anbieter und Routinen nur beim Start, der Server auch sein Token für ChurchTools. Prüfen Sie die Konfiguration (Schritt 6) und starten Sie danach neu, mit dem Befehl aus Schritt 7. Ohne Neustart gelten die alten Regeln weiter, auch bei einem neuen Verbot.
 
 ## 6. Token, Liste der Ziele, Prüfung
 
@@ -218,7 +218,7 @@ Ein Token für Schreib-Tools braucht `--write` ([Bearer-Tokens](http.md#bearer-t
 docker compose run --rm -T runner-cli init egress > egress/targets.conf.neu && mv egress/targets.conf.neu egress/targets.conf
 ```
 
-Ersetzen Sie die Liste nur, wenn der Befehl mit 0 endet, und hängen Sie nie eine Liste an eine bestehende an ([Liste der Ziele erzeugen](egress.md#liste-der-ziele-erzeugen)). Nach jeder Änderung von `ECCLIUM_CHURCHTOOLS_URL`, der Anbieter, der Ping-URL oder von `ECCLIUM_EGRESS_ALLOW_LAN` in `runner.env` erzeugen Sie die Liste neu und starten Squid neu, wenn er schon läuft: `docker compose restart egress`. Dann prüfen Sie die Konfiguration beider:
+Ersetzen Sie die Liste nur, wenn der Befehl mit 0 endet, und hängen Sie nie eine Liste an eine bestehende an ([Liste der Ziele erzeugen](egress.md#liste-der-ziele-erzeugen)). Nach jeder Änderung von `ECCLIUM_CHURCHTOOLS_URL`, der Anbieter, der Ping-URL oder von `ECCLIUM_EGRESS_ALLOW_LAN` in `runner.env` erzeugen Sie die Liste neu. Dann prüfen Sie die Konfiguration beider und starten neu (Schritt 7), denn auch Squid liest die Liste nur beim Start:
 
 ```sh
 docker compose run --rm -T cli config check --http
@@ -228,11 +228,13 @@ docker compose run --rm -T runner-cli config check --runner
 ## 7. Starten
 
 ```sh
-docker compose --profile tls up --detach
+docker compose --profile tls up --detach --force-recreate
 docker compose ps
 ```
 
-Squid startet zuerst, der Runner erst, wenn Squid gesund ist. Nach kurzer Zeit zeigt `docker compose ps` Server, Runner und Squid als `healthy`; Caddy hat keinen Healthcheck und zeigt nur `running`. Ohne Routine in `config/routines/` meldet der Runner in `docker compose logs runner`, dass er ohne Arbeit wartet, und bleibt gesund. Legen Sie Routinen an wie in Schritt 4 und starten Sie ihn danach mit `docker compose restart runner` neu. Ein Runner, der nicht gesund wird, nennt den Grund in `docker compose logs runner`; endet er mit 69, erreicht er ChurchTools nicht durch Squid, meist weil ein Ziel in der Liste fehlt, etwa nach einer Änderung von `runner.env` ohne neue Liste (Schritt 6).
+Derselbe Befehl startet nach jeder Änderung neu. `--force-recreate` gehört dazu: Docker Compose erneuert einen Container sonst nur, wenn sich `docker-compose.yml`, `.env`, `server.env`, `runner.env` oder das Image ändern, nicht nach einer Änderung in `config/`, `secrets/`, `egress/` oder am `Caddyfile`. `docker compose restart` wiederum übernimmt keine Änderung der drei Dateien mit Variablen. Der Neustart unterbricht den Server kurz und beendet offene Rückfragen. Ohne Neustart wirken die Kill-Switches in `config/stop/`, die Bearer-Tokens und die Tokens des Runners.
+
+Squid startet zuerst, der Runner erst, wenn Squid gesund ist. Nach kurzer Zeit zeigt `docker compose ps` Server, Runner und Squid als `healthy`; Caddy hat keinen Healthcheck und zeigt nur `running`. Ohne Routine in `config/routines/` meldet der Runner in `docker compose logs runner`, dass er ohne Arbeit wartet, und bleibt gesund. Legen Sie Routinen an wie in Schritt 4 und starten Sie danach mit demselben Befehl neu. Ein Runner, der nicht gesund wird, nennt den Grund in `docker compose logs runner`; endet er mit 69, erreicht er ChurchTools nicht durch Squid, meist weil ein Ziel in der Liste fehlt, etwa nach einer Änderung von `runner.env` ohne neue Liste (Schritt 6).
 
 Dann prüfen Sie Server und Runner mit `doctor` ([Prüfen mit `ecclium doctor`](doctor.md)):
 
@@ -259,7 +261,7 @@ Voreingestellt wartet Caddy nur an `127.0.0.1:443`. Für Clients aus dem Interne
 
 1. Legen Sie im DNS für Ihren Namen, etwa `mcp.example.org`, einen Eintrag an, der auf die öffentliche Adresse des Rechners zeigt.
 2. Setzen Sie in `.env` `MCP_HOST=mcp.example.org` und `PUBLIC_ADDRESS` auf die Adresse des Rechners, an der Anfragen von aussen ankommen, etwa `203.0.113.10`. Öffnen Sie Port 443 in der Firewall.
-3. Starten Sie Caddy und den Server neu: `docker compose --profile tls up --detach`.
+3. Starten Sie Caddy und den Server neu: `docker compose --profile tls up --detach --force-recreate`.
 
 Caddy holt dann für den Namen ein Zertifikat von Let's Encrypt über Port 443 und erneuert es selbst; die Zertifikate liegen im Volume `caddy-data`. Port 80 veröffentlicht das Bundle nicht. Clients verbinden sich mit `https://mcp.example.org/mcp` und dem Bearer-Token aus Schritt 6.
 
@@ -299,12 +301,12 @@ Bauen Sie den Kontext der Images neu (Schritt 1), ersetzen Sie `image/` durch di
 
 ```sh
 docker compose build
-docker compose --profile tls up --detach
+docker compose --profile tls up --detach --force-recreate
 ```
 
 Ein neues Bauen aus demselben Kontext macht die Images nicht jünger, weil ihre Basis-Images per Digest fest sind. Ab 30 Tagen gibt `ecclium doctor` einen Hinweis, der nicht zählt. Ist der Kontext älter als 90 Tage, meldet `ecclium doctor` das Alter des Images als Befund; dann braucht es eine neuere Fassung von Ecclium.
 
-Kommt mit einer neuen Version eine neue `docker-compose.example.yml`, ein neues `Caddyfile.example` oder eine neue Vorlage für Squid, ersetzen Sie Ihre Kopie und vergleichen Ihre Einstellungen mit den neuen Beispielen. Der Runner beendet einen begonnenen Schreibvorgang, bevor er anhält, und hat dafür bis zu fünf Minuten.
+Kommt mit einer neuen Version eine neue `docker-compose.example.yml`, ein neues `Caddyfile.example` oder eine neue Vorlage für Squid, ersetzen Sie Ihre Kopie vor dem Start und vergleichen Ihre Einstellungen mit den neuen Beispielen. Der Runner beendet einen begonnenen Schreibvorgang, bevor er anhält, und hat dafür bis zu fünf Minuten.
 
 ### Mit `update.sh`
 
