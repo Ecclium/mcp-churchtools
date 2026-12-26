@@ -38,7 +38,7 @@ Läuft eine Routine schon in einem anderen Prozess, überspringt ein zweiter Auf
 
 `ecclium runner` startet mit denselben Prüfungen wie `run-once --due` und nennt jede Routine, die nicht startet. Sind Routinen da und startet keine, endet er mit 78. Liegt im Ordner keine Routine, etwa gleich nach der Einrichtung, meldet er das einmal und wartet ohne Arbeit, gesund, bis Sie eine anlegen und ihn neu starten. Danach sieht er die Routinen beim Start an, dann zur frühesten Zeit, zu der eine fällig wird oder ihren nächsten Versuch hat, und spätestens alle 15 Minuten, damit eine Uhr, die springt, oder ein Rechner, der schlief, nichts verliert. Jeder dieser Durchgänge ist derselbe wie bei `run-once --due`. Auf stderr steht nur etwas, wenn eine Routine lief oder nicht laufen konnte; eine Routine, die nicht startet, nennt er bei jedem Durchgang.
 
-Den Ordner der Routinen, die Richtlinie und die Datei der Anbieter liest der Daemon beim Start. Änderungen daran wirken nach einem Neustart. Tokens liest er für jeden Lauf neu, die Schlüssel der Modelle in jedem Durchgang, sobald ein Lauf sie braucht.
+Den Ordner der Routinen, die Richtlinie und die Datei der Anbieter liest der Daemon beim Start. Änderungen daran wirken nach einem Neustart, im Bundle mit dem Befehl unter [Starten](selfhost.md#7-starten). Tokens liest er für jeden Lauf neu, die Schlüssel der Modelle in jedem Durchgang, sobald ein Lauf sie braucht.
 
 Kommt eine Zeile des Audits nicht in die Audit-Datei, etwa bei voller Platte, schreibt der Prozess bis zu einem Neustart nichts mehr. Der Daemon beendet dann den laufenden Durchgang und sich selbst mit 75, damit ein Neustart, etwa durch die Regel `restart` von Docker Compose, die Sperre hebt. Mehr als drei Versuche einer Auslösung gibt es auch so nicht.
 
