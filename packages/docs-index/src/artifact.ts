@@ -367,8 +367,8 @@ function shareParts(operations: readonly OperationFact[]): {
 
 // Puts the shared parts back. Whatever is not in the form of the build,
 // such as a number without a part, stays wrong and fails the check of the
-// facts. The size is counted here, since a small file could name a large
-// part many times.
+// facts. The size is counted here, indented as `canonicalJson` writes it,
+// since a small file could name a large part many times.
 function restoreParts(operations: unknown, shared: SharedParts): unknown {
   const entries = (operations as { entries?: unknown } | null)?.entries;
   if (!Array.isArray(entries)) {
@@ -376,7 +376,7 @@ function restoreParts(operations: unknown, shared: SharedParts): unknown {
   }
   let size = 0;
   const restorer = (table: readonly unknown[]) => {
-    const sizes = table.map((part) => JSON.stringify(part).length);
+    const sizes = table.map((part) => canonicalJson(part).length);
     return (parts: unknown): unknown =>
       Array.isArray(parts)
         ? parts.map((part: unknown) => {
@@ -395,11 +395,17 @@ function restoreParts(operations: unknown, shared: SharedParts): unknown {
   const responses = restorer(shared.responses);
   return {
     ...(operations as object),
-    entries: (entries as (Record<string, unknown> | null)[]).map((entry) => ({
-      ...entry,
-      parameters: parameters(entry?.['parameters']),
-      responses: responses(entry?.['responses']),
-    })),
+    entries: entries.map((entry: unknown) => {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+        return entry;
+      }
+      const fields = entry as Record<string, unknown>;
+      return {
+        ...fields,
+        parameters: parameters(fields['parameters']),
+        responses: responses(fields['responses']),
+      };
+    }),
   };
 }
 

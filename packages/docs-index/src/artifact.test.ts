@@ -105,10 +105,15 @@ describe('buildDocsIndex', () => {
 
   it('keeps a part that several operations repeat only once', () => {
     const artifact = JSON.parse(buildDocsIndex(syntheticFactFiles())) as Json;
-    const thingId = syntheticFacts().operations.entries[0]?.parameters[0];
-    expect(sharedOf(artifact, 'parameters')).toContainEqual(thingId);
     const { entries } = artifact['operations'] as { entries: Json[] };
-    expect(JSON.stringify(entries)).not.toContain(JSON.stringify(thingId));
+    const [operation] = syntheticFacts().operations.entries;
+    for (const [field, part] of [
+      ['parameters', operation?.parameters[0]],
+      ['responses', operation?.responses[1]],
+    ] as const) {
+      expect(sharedOf(artifact, field)).toContainEqual(part);
+      expect(JSON.stringify(entries)).not.toContain(JSON.stringify(part));
+    }
   });
 
   it('gives the same bytes at another time and in another time zone', () => {
@@ -304,6 +309,22 @@ describe('parseDocsIndex', () => {
           sharedOf(artifact, 'parameters')[0] = 'x'.repeat(1_000_000);
           sharingOperation(artifact)['parameters'] = Array.from(
             { length: 1_000 },
+            () => 0,
+          );
+        }),
+      'size',
+    ],
+    [
+      'a shared part that only its indent makes large',
+      () =>
+        tampered((artifact) => {
+          let nested: unknown = Array.from({ length: 450_000 }, () => 0);
+          for (let level = 0; level < 36; level += 1) {
+            nested = [nested];
+          }
+          sharedOf(artifact, 'parameters')[0] = nested;
+          sharingOperation(artifact)['parameters'] = Array.from(
+            { length: 13 },
             () => 0,
           );
         }),
