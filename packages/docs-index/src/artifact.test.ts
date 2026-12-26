@@ -43,6 +43,22 @@ function searchOf(artifact: Json, source: string): Json {
   return (artifact['search'] as Json)[source] as Json;
 }
 
+// The first operation with a parameter that stands in `shared`.
+function sharingOperation(artifact: Json): Json {
+  const { entries } = artifact['operations'] as { entries: Json[] };
+  const found = entries.find((entry) =>
+    (entry['parameters'] as unknown[]).includes(0),
+  );
+  if (found === undefined) {
+    throw new Error('The synthetic facts repeat no parameter.');
+  }
+  return found;
+}
+
+function sharedOf(artifact: Json, field: string): unknown[] {
+  return (artifact['shared'] as Json)[field] as unknown[];
+}
+
 function numbersIn(value: unknown): number[] {
   if (typeof value === 'number') {
     return [value];
@@ -62,8 +78,10 @@ describe('buildDocsIndex', () => {
   // The real facts take seconds to check, build and check again, more on
   // a runner of CI with coverage than the default of five seconds allows.
   it('builds the facts under data/', () => {
-    const text = buildDocsIndex(readFactFiles(defaultBuildLocations().dataDir));
+    const texts = readFactFiles(defaultBuildLocations().dataDir);
+    const text = buildDocsIndex(texts);
     const { facts, search } = parseDocsIndex(text);
+    expect(canonicalJson(facts.operations)).toBe(texts['operations.json']);
     expect(facts.sources.format).toBe('ecclium.docs.sources.v1');
     expect(search.operations.keys).toEqual(
       facts.operations.entries.map(({ operationId }) => operationId),
@@ -83,6 +101,19 @@ describe('buildDocsIndex', () => {
       '/de/help/synthetisch/dinge-verwalten/',
     ]);
     expect(search.academy.terms).toContain('gruppenmitglieder');
+  });
+
+  it('keeps a part that several operations repeat only once', () => {
+    const artifact = JSON.parse(buildDocsIndex(syntheticFactFiles())) as Json;
+    const { entries } = artifact['operations'] as { entries: Json[] };
+    const [operation] = syntheticFacts().operations.entries;
+    for (const [field, part] of [
+      ['parameters', operation?.parameters[0]],
+      ['responses', operation?.responses[1]],
+    ] as const) {
+      expect(sharedOf(artifact, field)).toContainEqual(part);
+      expect(JSON.stringify(entries)).not.toContain(JSON.stringify(part));
+    }
   });
 
   it('gives the same bytes at another time and in another time zone', () => {
@@ -148,7 +179,7 @@ describe('parseDocsIndex', () => {
       'another format',
       () =>
         tampered((artifact) => {
-          artifact['format'] = 'ecclium.docs-index.v2';
+          artifact['format'] = 'ecclium.docs-index.v1';
         }),
       'format',
     ],
@@ -241,6 +272,79 @@ describe('parseDocsIndex', () => {
           (searchOf(artifact, 'academy')['terms'] as string[]).push('<b>');
         }),
       'html',
+    ],
+    ...[99, -1, 0.5].map((number): [string, () => string, DocsIndexProblem] => [
+      `the number ${String(number)}, which names no shared part`,
+      () =>
+        tampered((artifact) => {
+          sharingOperation(artifact)['parameters'] = [number];
+        }),
+      'facts',
+    ]),
+    [
+      'a shared part no operation uses',
+      () =>
+        tampered((artifact) => {
+          sharedOf(artifact, 'responses').push({
+            status: '418',
+            content: [],
+          });
+        }),
+      'format',
+    ],
+    [
+      'a repeated part that is not shared',
+      () =>
+        tampered((artifact) => {
+          sharingOperation(artifact)['parameters'] = [
+            sharedOf(artifact, 'parameters')[0],
+          ];
+        }),
+      'format',
+    ],
+    [
+      'a large shared part named so often that the facts outgrow their limit',
+      () =>
+        tampered((artifact) => {
+          sharedOf(artifact, 'parameters')[0] = 'x'.repeat(1_000_000);
+          sharingOperation(artifact)['parameters'] = Array.from(
+            { length: 1_000 },
+            () => 0,
+          );
+        }),
+      'size',
+    ],
+    [
+      'a shared part that only its indent makes large',
+      () =>
+        tampered((artifact) => {
+          let nested: unknown = Array.from({ length: 450_000 }, () => 0);
+          for (let level = 0; level < 36; level += 1) {
+            nested = [nested];
+          }
+          sharedOf(artifact, 'parameters')[0] = nested;
+          sharingOperation(artifact)['parameters'] = Array.from(
+            { length: 13 },
+            () => 0,
+          );
+        }),
+      'size',
+    ],
+    [
+      'an operation that is null',
+      () =>
+        tampered((artifact) => {
+          artifact['operations'] = { entries: [null] };
+        }),
+      'facts',
+    ],
+    [
+      'operations without entries',
+      () =>
+        tampered((artifact) => {
+          artifact['operations'] = null;
+        }),
+      'facts',
     ],
     [
       'a key that is not part of the format',
