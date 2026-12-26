@@ -159,6 +159,8 @@ export const configWarningCodes = Object.freeze([
   'redaction_off',
   // The assignments name persons the account may not see (ADR 0083).
   'assignment_names_all',
+  // The escape hatch shows absences with reason and comment (ADR 0067).
+  'absence_details_shown',
   'pseudonym_key_change',
   'persons_toolset_enabled',
   'events_toolset_enabled',

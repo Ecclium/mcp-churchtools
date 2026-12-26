@@ -95,6 +95,8 @@ Die Tools, die in der Übersicht der [Referenz der Tools](tools.md) unter «Lese
 
 In den Einteilungen nennt ChurchTools auch Personen, die das Dienstkonto sonst nicht sehen darf. Ecclium nennt sie in der Voreinstellung nicht. `ECCLIUM_ASSIGNMENT_NAMES=all` erlaubt es, mit einer Warnung bei jedem Start ([ADR 0083](adr/0083-namen-im-dienstplan.md)).
 
+Abwesenheiten von Personen, mit Grund, etwa Krankheit, und Kommentar, verbirgt der lesende Zugriff auf die API (Toolset `api`) in der Voreinstellung. `ECCLIUM_ABSENCE_DETAILS=shown` zeigt sie, mit einer Warnung bei jedem Start ([ADR 0067](adr/0067-generischer-lesezugriff.md)).
+
 - Jeder Aufruf mit gültiger Eingabe zählt, bevor Ecclium ChurchTools fragt, auch jede weitere Seite einer Liste. Ein Aufruf, dessen Eingabe der Server abweist, zählt nicht.
 - Über dem Budget endet jeder Aufruf dieser Tools bis zum nächsten UTC-Tag mit `policy_denied`. Kann Ecclium nicht zählen, endet er ebenso.
 - Die Zähler liegen in einer Datei im Ordner `quota` des Zustandsordners. Sie überstehen einen Neustart, und zwei Prozesse mit demselben Ordner teilen sie ([Datenschutz](privacy.md)).

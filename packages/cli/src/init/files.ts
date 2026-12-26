@@ -135,6 +135,10 @@ export function serverEnvText(values: BundleValues): string {
     '# Der Dienstplan nennt nur Personen, die das Dienstkonto sehen darf. Mit',
     '# all nennt er alle Eingeteilten (docs/configuration.md).',
     'ECCLIUM_ASSIGNMENT_NAMES=visible-persons',
+    '',
+    '# Das Toolset api blendet Abwesenheiten von Personen aus. Mit shown zeigt',
+    '# es sie mit Grund und Kommentar (docs/configuration.md).',
+    'ECCLIUM_ABSENCE_DETAILS=hidden',
   ];
   if (values.oauthIssuer !== undefined && values.oauthResource !== undefined) {
     lines.push(

@@ -122,6 +122,8 @@ export {
   type TokenFileSystem,
 } from './token-file.js';
 export {
+  type AbsenceDetails,
+  absenceDetailsValues,
   type AssignmentNames,
   assignmentNamesValues,
   defaultFailedSignInsPerMinute,

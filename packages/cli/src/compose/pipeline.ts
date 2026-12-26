@@ -271,6 +271,7 @@ export function composeToolPipeline(options: ComposeOptions): ComposedPipeline {
       requestsPerMinute: config.churchtoolsRequestsPerMinute,
       throttle: options.throttle,
       assignmentNames: config.assignmentNames,
+      absenceDetails: config.absenceDetails,
       clock,
       logging: { writer, minLevel },
       // The checked policy, for the read budget and the limits of writes

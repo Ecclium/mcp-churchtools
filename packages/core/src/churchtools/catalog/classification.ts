@@ -58,6 +58,10 @@ export const objectParameters: Readonly<Record<string, ObjectParameters>> =
     },
     'get-events-eventId-facts': { eventId: 'event' },
     'get-events-eventId-facts-factId': { eventId: 'event', factId: null },
+    'get-events-eventId-services-serviceId-candidates': {
+      eventId: 'event',
+      serviceId: 'service',
+    },
     'get-events-facts': { 'event_id[]': 'event', 'fact_id[]': null },
     'get-events-id': { eventId: 'event' },
     'get-events-id-agenda': { eventId: 'event' },
@@ -697,6 +701,9 @@ export const classification: Readonly<Record<string, Classification>> =
     'get-events-id-agenda-songs': allowed('personal'),
     'get-events-eventId-facts': allowed('personal'),
     'get-events-eventId-facts-factId': allowed('personal'),
+    // Names the absences of each person; the mask hides them unless the
+    // operator shows them (ADR 0067).
+    'get-events-eventId-services-serviceId-candidates': allowed('special'),
     'get-events-serviceId-candidates': allowed('special'),
     'get-eventtemplates': allowed('none'),
 
@@ -930,9 +937,7 @@ export const classification: Readonly<Record<string, Classification>> =
     'get-widgets-rss': excluded('system'),
 
     // Excluded, care: Pastoral care and health: follow-ups, notes,
-    // absences with their reasons and growth paths. The candidates for a
-    // service at an event name the absences of each person.
-    'get-events-eventId-services-serviceId-candidates': excluded('care'),
+    // absences with their reasons and growth paths.
     'get-followups': excluded('care'),
     'get-followups-followUpId': excluded('care'),
     'get-groups-absences': excluded('care'),
