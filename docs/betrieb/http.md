@@ -2,7 +2,7 @@
 
 **In Entwicklung.** Es gibt noch keine veröffentlichte Version. Diese Seite beschreibt, wie Sie Ecclium aus dem Quellcode als Server über HTTP starten und Claude Code mit einem Bearer-Token anbinden. Über HTTP läuft der Server als eigener, langlebiger Prozess, und Clients verbinden sich mit ihm über eine Adresse wie `http://127.0.0.1:8765/mcp`.
 
-Ohne weitere Angaben liest der Server über HTTP nur. Wie er schreibt, steht unter «Schreiben über HTTP». Neben den Bearer-Tokens nimmt er im OAuth-Modus auch JWT eines Anmeldediensts an, den Sie betreiben (siehe «OAuth-Modus»). Das Image des Servers beschreibt [Container-Images](container.md). Eine Vorlage für Docker Compose und den Weg über einen Reverse-Proxy bringen spätere Schritte dieser Phase.
+Ohne weitere Angaben liest der Server über HTTP nur. Wie er schreibt, steht unter «Schreiben über HTTP». Neben den Bearer-Tokens nimmt er im OAuth-Modus auch JWT eines Anmeldediensts an, den Sie betreiben (siehe «OAuth-Modus»). Das Image des Servers beschreibt [Container-Images](container.md). Eine Vorlage für Docker Compose mit einem Reverse-Proxy beschreibt [Self-Hosting mit Docker Compose](selfhost.md).
 
 Ecclium ist ein unabhängiges Projekt und steht in keiner Verbindung zum Hersteller von ChurchTools.
 
