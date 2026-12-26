@@ -84,6 +84,7 @@ export function checkConfig(
     valid: result.ok,
     showValues: options.showValues,
     policy: result.ok ? result.config.policy : undefined,
+    today: new Date().toISOString().slice(0, 10),
     providers: result.ok ? result.config.providers : undefined,
   });
   for (const line of lines) options.output.stdout(line);

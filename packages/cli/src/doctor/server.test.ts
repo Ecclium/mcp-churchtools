@@ -134,7 +134,11 @@ interface SetupOptions {
    * A server over stdio that writes to the wiki, with the categories of
    * the targets of its interactive part.
    */
-  readonly writing?: { readonly categories: readonly number[] };
+  readonly writing?: {
+    readonly categories: readonly number[];
+    /** The last days of standing approvals of a page (ADR 0085). */
+    readonly standing?: readonly string[];
+  };
   /**
    * The entries of the file of the bearer tokens; by default one that
    * holds long and came into being ten days ago.
@@ -183,6 +187,17 @@ const setup = (options: SetupOptions = {}) => {
       tools: ['ct_wiki_page_create'],
       maxPerDay: 4,
     }));
+    const standing = (options.writing.standing ?? []).map((until, index) => ({
+      target: {
+        kind: 'wiki_page',
+        categoryId: 1,
+        guid: `00000000-0000-4000-8000-00000000000${String(index)}`,
+        name: 'Wochenbericht',
+      },
+      tools: ['ct_wiki_page_update'],
+      maxPerDay: 1,
+      standing: [{ identity: 'stdio:geplante-aufgabe', until }],
+    }));
     // The folder of the kill switches, which a server that writes needs.
     privateDir(join(stateDir, 'stop'));
     Object.assign(environment, {
@@ -197,7 +212,10 @@ const setup = (options: SetupOptions = {}) => {
         join(configDir, 'policy.json'),
         JSON.stringify({
           schema: 'policy.v1',
-          interactive: { inquiriesTo: 'Sekretariat', targets },
+          interactive: {
+            inquiriesTo: 'Sekretariat',
+            targets: [...targets, ...standing],
+          },
         }),
       ),
     });
@@ -643,6 +661,23 @@ describe('ecclium doctor for a server', () => {
     expect(
       findings(third.stdout).filter((line) => line.includes('Kategorien')),
     ).toEqual([]);
+  });
+
+  // By the clock of the check, and not as a finding: the operator chose it
+  // (ADR 0085).
+  it('names each standing approval with its last day', async () => {
+    const { doctor } = setup({
+      writing: { categories: [1], standing: ['2026-12-05', '2026-12-06'] },
+      rights: rightsOf({ readOnly: false, toolsets: ['wiki'] }, [1]),
+    });
+    const { code, stdout } = await doctor();
+    expect(code).toBe(exitCodes.ok);
+    const lines = stdout.filter((line) => line.startsWith('  Dauerfreigabe'));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(
+      'Eintrag 2 für stdio:[verborgen], abgelaufen am Ende des UTC-Tags 2026-12-05',
+    );
+    expect(lines[1]).toContain('Eintrag 3 für stdio:[verborgen], bis und mit');
   });
 
   it('counts the empty interactive part only when the server offers tools to write', async () => {

@@ -1975,7 +1975,7 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
   // action names the kill switch, which stops writing without a restart.
   writes_enabled: message(
     `${readOnly} steht auf ‹false›, Ecclium darf in ChurchTools schreiben.`,
-    `Ist das Toolset ${quote('wiki')} eingeschaltet, bietet der Server Tools an, die Seiten im Wiki anlegen und ändern, mit ${quote('calendars')} Tools, die Termine anlegen und ändern und Buchungen anfragen. ‹ecclium undo› und ‹ecclium queue approve› schreiben in jedem Fall. Ein Tool schreibt erst nach einer Bestätigung, und jeder Schreibvorgang steht in der Audit-Datei.`,
+    `Ist das Toolset ${quote('wiki')} eingeschaltet, bietet der Server Tools an, die Seiten im Wiki anlegen und ändern, mit ${quote('calendars')} Tools, die Termine anlegen und ändern und Buchungen anfragen. ‹ecclium undo› und ‹ecclium queue approve› schreiben in jedem Fall. Ein Tool schreibt erst nach einer Bestätigung oder mit einer Dauerfreigabe der Richtlinie, und jeder Schreibvorgang steht in der Audit-Datei.`,
     `${writesOff} Soll Ecclium nur lesen, setzen Sie ${readOnly} auf ‹true› oder entfernen Sie die Variable.`,
   ),
   // The same switch on the runner: it has no tools, its routines write
@@ -2000,6 +2000,23 @@ const warnings: Readonly<Record<ConfigWarningCode, Message>> = Object.freeze({
     `${confirmationVariable} steht über HTTP auf ‹echo-allowed›.`,
     'Über HTTP bestätigt das Echo, die Bestätigung mit ‹ct_write_confirm› im Freigabedialog des KI-Assistenten, einen Schreibvorgang nur, weil Sie es so eingestellt haben. Das Echo macht den Willen eines Menschen sichtbar, beweist ihn aber nicht.',
     `Setzen Sie ${confirmationVariable} auf ‹elicitation-or-queue›, die Voreinstellung über HTTP, oder entfernen Sie die Variable.`,
+  ),
+  // On every start while an approval runs: no person sees these writes
+  // before (ADR 0085). The report of `config check` and doctor names each.
+  standing_approval: message(
+    `Die Richtlinie in ${policyFile} enthält mindestens eine Dauerfreigabe.`,
+    'Eine Identität schreibt damit auf ein Ziel, ohne dass jemand den Schreibvorgang vorher sieht. Liest der KI-Assistent einen Text mit versteckten Anweisungen, kann er auf dieses Ziel schreiben, was dort steht. Im Audit haben diese Schreibvorgänge den Weg ‹standing›.',
+    '‹ecclium config check› nennt jede Dauerfreigabe mit ihrem letzten Tag. Eine leere Datei ‹writes-off-standing› im Ordner der Kill-Switches hält alle ohne Neustart an, und Ecclium fragt wieder. Um eine zu beenden, entfernen Sie ‹standing› aus dem Eintrag und starten Sie Ecclium neu.',
+  ),
+  standing_approval_oauth: message(
+    'Eine Dauerfreigabe gilt für eine Person aus dem Anmeldedienst.',
+    'Sie gilt für jeden Aufruf mit dieser Anmeldung, also auch im gewöhnlichen Gespräch und nicht nur in einer geplanten Aufgabe.',
+    'Soll sie nur für die Aufgabe gelten, betreiben Sie für die Aufgabe einen zweiten Server mit eigener Adresse und eigenem Dienstkonto.',
+  ),
+  standing_approval_resting: message(
+    'Die Dauerfreigaben der Richtlinie wirken nicht.',
+    `Mit ${confirmationVariable} auf ‹queue› geht jeder Schreibvorgang in die Freigabe-Warteschlange. Mit ${snapshotsVariable} auf ‹off› lässt sich keiner zurücknehmen, und Ecclium schreibt nichts ohne Bestätigung.`,
+    `Ändern Sie die Einstellung, wenn die Dauerfreigaben wirken sollen, oder entfernen Sie ‹standing› aus der Richtlinie.`,
   ),
   // One text for every setting: the report of the loader names none of
   // them, and never the path of a certificate. It names the provider of the

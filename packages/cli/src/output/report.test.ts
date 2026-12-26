@@ -11,6 +11,7 @@ import {
   type TokenFileSystem,
   tokenVariableName,
 } from '@ecclium/mcp-churchtools-core';
+import type { IsoDate } from '@ecclium/mcp-churchtools-plugin-api';
 import { makeCanary } from '@ecclium/mcp-churchtools-testkit';
 import { describe, expect, it } from 'vitest';
 
@@ -1028,6 +1029,55 @@ describe('renderConfigReport and the policy', () => {
     expect(summary(withBudget(200, [entry, entry, entry]))).toContain(
       row('Interaktiv', '3 Einträge'),
     );
+  });
+
+  // Each with its last day, no target and by default no name of a person
+  // or a token (ADR 0085).
+  it('names each standing approval with its last day', () => {
+    const policy = withBudget(200, [
+      entry,
+      {
+        target: { kind: 'calendar', id: 8, name: 'Redaktion' },
+        tools: ['ct_appointments_create'],
+        maxPerDay: 2,
+        standing: [
+          { identity: 'stdio:local-stdio', until: '2027-01-09' as IsoDate },
+          { identity: 'oauth:person-1', until: '2027-01-10' as IsoDate },
+        ],
+      },
+    ]);
+    const lines = (showValues: boolean) =>
+      renderConfigReport(report, {
+        valid: true,
+        showValues,
+        policy,
+        today: '2027-01-10',
+      });
+    const ended = row(
+      'Dauerfreigabe',
+      'Eintrag 2 für ‹stdio:local-stdio›, abgelaufen am Ende des UTC-Tags 2027-01-09',
+    );
+    const masked = lines(false);
+    expect(masked).toContain(ended);
+    expect(masked).toContain(
+      row(
+        'Dauerfreigabe',
+        'Eintrag 2 für oauth:[verborgen], bis und mit UTC-Tag 2027-01-10',
+      ),
+    );
+    expect(masked.join('\n')).not.toMatch(/person-1|Redaktion|Befund/u);
+    expect(masked.join('\n')).toContain(
+      'Verborgen sind der Host und das Subjekt',
+    );
+    const shown = lines(true);
+    expect(shown).toContain(ended);
+    expect(shown).toContain(
+      row(
+        'Dauerfreigabe',
+        'Eintrag 2 für ‹oauth:person-1›, bis und mit UTC-Tag 2027-01-10',
+      ),
+    );
+    expect(shown.join('\n')).not.toContain('Verborgen');
   });
 
   it('reports a read budget of 0 and one above the default as findings', () => {

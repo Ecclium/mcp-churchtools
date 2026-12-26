@@ -105,6 +105,11 @@ export interface AuditSummary {
    */
   readonly echoConfirmed: number;
   /**
+   * The writes a standing approval of the policy confirmed, in the range of
+   * days: no person saw them before (ADR 0085).
+   */
+  readonly standingConfirmed: number;
+  /**
    * The calls of write tools that queued a write for the operator, in the
    * range of days (ADR 0031).
    */
@@ -259,6 +264,7 @@ export function summarizeAuditFiles(
   let lines = 0;
   let skipped = 0;
   let echoConfirmed = 0;
+  let standingConfirmed = 0;
   let queued = 0;
   let unended = 0;
   let read = 0;
@@ -272,6 +278,9 @@ export function summarizeAuditFiles(
     if (event.writeState === 'started') unended += 1;
     if (event.confirmation === 'echo' && event.writeState === 'verified') {
       echoConfirmed += 1;
+    }
+    if (event.confirmation === 'standing' && event.writeState === 'verified') {
+      standingConfirmed += 1;
     }
     if (event.type === 'tool_call' && event.writeState === 'queued') {
       queued += 1;
@@ -372,6 +381,7 @@ export function summarizeAuditFiles(
     lines,
     skipped,
     echoConfirmed,
+    standingConfirmed,
     queued,
     unended,
     rows: Object.freeze(rows),
