@@ -29,6 +29,10 @@
  * everything else goes to the queue (ADR 0032). Any other write outside
  * the interactive mode is refused.
  *
+ * {@link standingApproves} answers a question of its own: whether the entry
+ * that covers a write also approves it for the caller until a day, so that
+ * nobody is asked (ADR 0085). It allows no write the two steps above do not.
+ *
  * @packageDocumentation
  */
 import {
@@ -323,6 +327,38 @@ const matchEntries = (
     ...('maxPerRun' in entry ? { maxPerRun: entry.maxPerRun } : {}),
   });
 };
+
+/**
+ * Tells whether the entry a match found approves its writes for an actor on
+ * a day without a question (ADR 0085). Only an entry of the interactive part
+ * has standing approvals, so a run of a routine never gets one.
+ *
+ * @param match - What {@link matchPolicy} found.
+ * @param actorId - The ID of the actor of the call, compared exactly.
+ * @param day - The UTC day; without one every approval counts as expired.
+ * @returns Whether a standing approval covers the write.
+ * @example
+ * ```ts
+ * standingApproves(match, 'stdio:geplante-aufgabe', '2027-01-10');
+ * ```
+ */
+export function standingApproves(
+  match: PolicyMatch,
+  actorId: string,
+  day: IsoDate | undefined,
+): boolean {
+  const approvals =
+    match.kind === 'entry' && 'standing' in match.entry
+      ? match.entry.standing
+      : undefined;
+  return (
+    approvals !== undefined &&
+    day !== undefined &&
+    approvals.some(
+      ({ identity, until }) => identity === actorId && day <= until,
+    )
+  );
+}
 
 /** What the write guard read for a match of an entry. */
 export interface PolicyFacts {
