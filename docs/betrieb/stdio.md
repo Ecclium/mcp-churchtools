@@ -213,7 +213,7 @@ env -i ECCLIUM_STATE_DIR=/pfad/zum/zustandsordner /pfad/zu/node /pfad/zum/checko
 env -i ECCLIUM_STATE_DIR=/pfad/zum/zustandsordner /pfad/zu/node /pfad/zum/checkout/packages/cli/dist/bin.js audit show --object person:42
 ```
 
-`audit show` zählt je UTC-Tag und Tool die Aufrufe, ausgeführt, mit Fehler und abgelehnt, und wie viele Ergebnisse Ecclium nach dem Lesen zurückhielt. Rücknahmen mit `ecclium undo` zählt es je Tag in einer eigenen Zeile, und mit `--object` nennt es sie «Rücknahme». Der Tag kommt aus der Zeit der Zeile. Ohne `--since` und `--until` zeigt es alle Tage in den Dateien, mit ihnen die Tage dazwischen, beide eingeschlossen, jeweils in der Form JJJJ-MM-TT in UTC.
+`audit show` zählt je UTC-Tag und Tool die Aufrufe, ausgeführt, mit Fehler und abgelehnt, und wie viele Ergebnisse Ecclium nach dem Lesen zurückhielt. Schreibvorgänge, die das Echo oder eine Dauerfreigabe bestätigte, zählt es je in einer eigenen Zeile. Rücknahmen mit `ecclium undo` zählt es je Tag in einer eigenen Zeile, und mit `--object` nennt es sie «Rücknahme». Der Tag kommt aus der Zeit der Zeile. Ohne `--since` und `--until` zeigt es alle Tage in den Dateien, mit ihnen die Tage dazwischen, beide eingeschlossen, jeweils in der Form JJJJ-MM-TT in UTC.
 
 Mit `--object` zeigt es stattdessen jeden Aufruf, der eine Kennung nennt, mit Zeit in UTC, Tool, Subjekt und Ausgang, etwa für die Auskunft an eine Person, wer ihre Daten über Ecclium gelesen hat. Die Kennung schreiben Sie wie im Audit, `person:42`, `group:7` oder `wiki_page:` mit einer GUID. Führende Nullen einer Zahl zählen nicht, `person:0042` sucht `person:42`. Andere Kennungen nennt die Ausgabe nicht. Sie zeigt die ersten 1'000 Treffer und darunter die Zahl aller. Eine Zeile nennt höchstens 100 Kennungen, mehr kann bisher nur `ct_api_execute_read` finden. Dann zählt `audit show`, in wie vielen Zeilen die gesuchte unter den fehlenden sein kann. Ohne Treffer kann eine Person trotzdem über Ecclium gelesen worden sein, etwa vor dem ältesten Tag im Ordner, bei einem Start ohne Zustandsordner, in einer Zeile, die nicht in die Datei kam, oder in einer Liste der Escape Hatch, deren Anfrage keine Kennungen nennt.
 
@@ -383,6 +383,8 @@ touch /pfad/zum/zustandsordner/stop/writes-off
 ```
 
 Ecclium schaut vor jedem Planen und unmittelbar vor jedem Schreiben nach, ob die Datei da ist, ihr Inhalt zählt nicht. Ein angehaltener Schreibvorgang endet mit `policy_denied`, `ecclium undo` und `ecclium queue approve` enden mit 77, und Lesen geht weiter. Ist `stop` im Betrieb kein Ordner mehr, ein Link oder nicht zu lesen, gilt das Schreiben ebenfalls als angehalten. Fehlt er schon beim Start, startet der Server nicht. Mit `rm /pfad/zum/zustandsordner/stop/writes-off` geht es weiter.
+
+Eine Datei `writes-off-standing` im selben Ordner hält nur die Dauerfreigaben an: Ecclium verlangt dann auch dort wieder eine Bestätigung ([Geplante Aufgabe in der Claude-App](geplante-aufgaben.md)).
 
 Soll Ecclium dauerhaft nur lesen, setzen Sie im Eintrag zum Schreiben `ECCLIUM_READ_ONLY` auf `true` und lassen `ECCLIUM_STATE_DIR` und `ECCLIUM_KEYS_DIR` stehen, bis 31 Tage um sind: So löscht Ecclium Snapshots und Einträge der Freigabe-Warteschlange nach ihrer Frist und vernichtet ihre Tagesschlüssel. Entfernen Sie den Eintrag erst danach, oder löschen Sie den Ordner der Tagesschlüssel selbst ([Ordner der Tagesschlüssel](#ordner-der-tagesschlüssel)).
 

@@ -33,6 +33,8 @@ Der Chat von Claude Desktop startet Ecclium über stdio aus `claude_desktop_conf
 
 Der Code-Tab von Claude Desktop führte `ct_write_confirm` am 08.11.2026 im Modus «Auto» ohne Nachfrage aus ([Befunde zu Rückfragen](../research/mcp-sdk-und-elicitation.md)). Lassen Sie ihn mit einem Server, der schreibt, nicht in diesem Modus laufen.
 
+Wie eine geplante Aufgabe im Code-Tab ohne Rückfrage auf ein bestimmtes Ziel schreibt, steht unter [Geplante Aufgabe in der Claude-App](geplante-aufgaben.md).
+
 ## Claude Code
 
 Claude Code verbindet sich über HTTP mit einem Bearer-Token, das ein kleines Skript in die Kopfzeile setzt ([Betrieb über HTTP](http.md#claude-code)), oder über stdio ([Betrieb über stdio](stdio.md#claude-code)). Für das Schreiben braucht das Token den Scope `write`. Claude Code zeigt vor jedem Schreibvorgang eine Rückfrage als Dialog; Ablehnen und Esc schreiben nichts.

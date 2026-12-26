@@ -38,7 +38,7 @@ Gewählt ist die zweite Option.
 
 - `SealedPlan` und `Proof` sind Klassen des Kerns mit privaten Feldern. Weil Plugins getrennt kompiliert werden, prüft der Kern sie zur Laufzeit, nicht nur über ihre Typen. Erzeugt werden sie nur im neuen Ort `writeGuard` (`packages/core/src/write/`), den eine Regel der Architektur hält. Festschreiben rufen nur die Pipeline und der Weg des Betreibers für `ecclium queue approve` und `ecclium undo`.
 - Einen `Proof` gibt es nur aus drei Quellen: aus einer geprüften Bestätigung über eine Rückfrage oder das Echo (beide unter «Bestätigung»), aus der Richtlinie im unbeaufsichtigten Lauf (ab Phase 6, nie für die vier Vorhaben des Pro-Moduls) und aus einer Freigabe des Betreibers. Den Kontext eines geprüften Betreibers erzeugt nur der Kern, in Phase 5 nur die lokale Kommandozeile. Eine Anmeldung für Betreiber mit eigenem Scope braucht ein eigenes ADR, bevor es sie gibt.
-- Den Modus eines Aufrufs setzt nur die Wurzel der Komposition ([ADR 0055](0055-konfiguration-identitaet.md)). Eine Anfrage erreicht den Nachweis aus der Richtlinie deshalb nie.
+- Den Modus eines Aufrufs setzt nur die Wurzel der Komposition ([ADR 0055](0055-konfiguration-identitaet.md)). Eine Anfrage erreicht den Nachweis aus der Richtlinie deshalb nie. Seit dem 26.12.2026 gibt es daneben den Weg `standing` für eine befristete Dauerfreigabe, den eine Anfrage auslöst, aber nicht bestimmt ([ADR 0085](0085-dauerfreigabe-im-gespraech.md)).
 
 ### Bestätigung
 
