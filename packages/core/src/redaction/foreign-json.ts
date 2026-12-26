@@ -74,6 +74,9 @@ const assignmentFields: readonly string[] = Object.freeze([
   'eventservices',
   'responsible',
 ]);
+// The absences of a person, which name the reason, such as illness, and a
+// comment in free text (ADR 0067).
+const absenceFields: readonly string[] = Object.freeze(['absences']);
 const endsInWordKey = /(?:[a-z0-9]Key|[a-z0-9][_-][Kk]ey)$/u;
 const secretParts: readonly string[] = Object.freeze([
   'token',
@@ -204,11 +207,11 @@ const maskByField = (mask: FieldMask, text: string): string => {
 };
 
 // One walk of an answer: whether it masks, by the level of redaction,
-// whether it hides the assignments to services, at every level, and whether
-// two keys of an object were the same after the mask.
+// the fields it hides whole, at every level, and whether two keys of an
+// object were the same after the mask.
 interface Walk {
   readonly masking: boolean;
-  readonly hidesAssignments: boolean;
+  readonly hiddenFields: readonly string[];
   collided: boolean;
 }
 
@@ -261,10 +264,7 @@ const masked = (
     const name = outgoing(key, walk, maskForeignText);
     if (Object.hasOwn(copy, name)) walk.collided = true;
     const own = fieldMask(key);
-    const hidden =
-      walk.hidesAssignments &&
-      item !== null &&
-      assignmentFields.includes(plainName(key));
+    const hidden = item !== null && walk.hiddenFields.includes(plainName(key));
     Object.defineProperty(copy, name, {
       value: hidden
         ? maskedValue
@@ -306,6 +306,8 @@ export function foreignJsonCost(text: string): number {
  * @param hidesAssignments - Whether to hide the assignments of events and
  *   who is responsible for an item of an agenda whole, at every level
  *   (ADR 0083); true unless given.
+ * @param hidesAbsences - Whether to hide the absences of persons whole, at
+ *   every level (ADR 0067); true unless given.
  * @returns The text, or `too_large` when it costs more than
  *   {@link maxForeignJsonCost}, or `collision` when two keys of an object
  *   are the same after the mask.
@@ -319,10 +321,14 @@ export function renderForeignJson(
   root: unknown,
   level: RedactionLevel,
   hidesAssignments = true,
+  hidesAbsences = true,
 ): ForeignJsonText {
   const walk: Walk = {
     masking: level !== 'off',
-    hidesAssignments,
+    hiddenFields: [
+      ...(hidesAssignments ? assignmentFields : []),
+      ...(hidesAbsences ? absenceFields : []),
+    ],
     collided: false,
   };
   const value = masked(root, undefined, false, walk);

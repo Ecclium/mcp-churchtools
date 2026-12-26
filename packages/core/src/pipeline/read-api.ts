@@ -50,7 +50,7 @@ import {
   tooLargeAnswer,
 } from '../churchtools/index.js';
 import type { ObjectDomain } from '../audit/index.js';
-import type { AssignmentNames } from '../config/index.js';
+import type { AbsenceDetails, AssignmentNames } from '../config/index.js';
 import { renderForeignJson } from '../redaction/index.js';
 
 /** Read access of one call and the way to end it. */
@@ -83,6 +83,9 @@ export interface ReadAccess {
  * @param assignmentNames - Which persons the assignments to services name
  *   (ADR 0083). Unless it is `all`, an answer of the escape hatch hides
  *   the assignments, whose persons the core cannot check there.
+ * @param absenceDetails - Whether an answer of the escape hatch shows the
+ *   absences of persons with reason and comment (ADR 0067); hidden unless
+ *   it is `shown`.
  * @returns The access, frozen and without prototype.
  * @example
  * ```ts
@@ -99,6 +102,7 @@ export function createReadAccess(
   domain?: ToolDomain,
   onObjectRef?: (domain: ObjectDomain, value: unknown) => void,
   assignmentNames: AssignmentNames = 'visible-persons',
+  absenceDetails: AbsenceDetails = 'hidden',
 ): ReadAccess {
   let revoked = false;
   // The IDs a read asks for, noted when it runs and before its request,
@@ -156,6 +160,7 @@ export function createReadAccess(
         answer.root,
         ctx.redaction,
         assignmentNames !== 'all',
+        absenceDetails !== 'shown',
       );
       if (!written.ok) {
         ctx.log.warn(

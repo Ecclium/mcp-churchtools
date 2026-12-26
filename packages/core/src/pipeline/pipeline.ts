@@ -86,7 +86,11 @@ import {
 } from '../audit/index.js';
 import { createChurchToolsClient } from '../churchtools/index.js';
 import type { RequestThrottle } from '../throttle/index.js';
-import type { AssignmentNames, WriteConfirmation } from '../config/index.js';
+import type {
+  AbsenceDetails,
+  AssignmentNames,
+  WriteConfirmation,
+} from '../config/index.js';
 import {
   describeError,
   type ErrorDescription,
@@ -987,6 +991,11 @@ export interface ToolPipelineOptions {
    * unless given.
    */
   readonly assignmentNames?: AssignmentNames | undefined;
+  /**
+   * Whether the escape hatch shows the absences of persons, from
+   * `ECCLIUM_ABSENCE_DETAILS` (ADR 0067); hidden unless given.
+   */
+  readonly absenceDetails?: AbsenceDetails | undefined;
   /** A frozen clock whose own method is frozen as well. */
   readonly clock: Clock;
   /** Where the log lines of each call go. */
@@ -2044,6 +2053,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       entry.meta.domain,
       adder(refs),
       options.assignmentNames,
+      options.absenceDetails,
     );
     run.access = access;
     const aborted = new Promise<never>((_resolve, reject) => {

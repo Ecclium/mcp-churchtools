@@ -194,6 +194,7 @@ describe('renderConfigReport', () => {
       row('Nur lesen', 'ja (Voreinstellung)'),
       row('Maskierung', '‹standard› (Voreinstellung)'),
       row('Namen im Dienstplan', '‹visible-persons› (Voreinstellung)'),
+      row('Abwesenheiten', '‹hidden› (Voreinstellung)'),
       row(
         'Pseudonym-Schlüssel',
         'kein Schlüssel (‹ECCLIUM_PSEUDONYM_KEY_FILE› ist nicht gesetzt)',
