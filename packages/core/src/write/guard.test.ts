@@ -2841,4 +2841,32 @@ describe('a standing approval in the write guard', () => {
       expect(fake.sent).toEqual([]);
     }
   });
+
+  it('commits two calls at once on one page one after the other', async () => {
+    const { fake, guard, request } = setup(fakeOf(), dir, {
+      policy: policyOf(),
+      snapshots,
+    });
+    const own = contextOf(logged, { id });
+    const plans = await Promise.all(
+      ['# Eins', '# Zwei'].map(async (text) =>
+        planOf(
+          await guard.plan({ ...request, ctx: own, tool }, { ...update, text }),
+        ),
+      ),
+    );
+    const results = await Promise.all(
+      plans.map((plan) =>
+        guard.commit(own, plan, guard.standingProof(own, plan), eventId),
+      ),
+    );
+    expect(results[0]).toMatchObject({ ok: true });
+    expect(results[1]).toMatchObject({
+      ok: false,
+      state: 'denied',
+      sent: false,
+      error: { code: 'conflict' },
+    });
+    expect(fake.sent).toEqual(['# Eins']);
+  });
 });

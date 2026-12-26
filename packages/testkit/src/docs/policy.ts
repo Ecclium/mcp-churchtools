@@ -21,7 +21,7 @@ export const policyFieldMeanings: Readonly<Record<string, string>> =
     schema:
       'Format der Datei, immer `policy.v1`. Ohne diese Angabe oder mit einer anderen startet Ecclium nicht.',
     interactive:
-      'Der Teil für Schreibvorgänge, die eine Person über ihren KI-Assistenten bestätigt, und das Lesebudget.',
+      'Der Teil für Schreibvorgänge, die eine Person über ihren KI-Assistenten bestätigt oder eine Dauerfreigabe erlaubt, und das Lesebudget.',
     'interactive.readBudgetPerDay': `Wie oft ein Akteur je UTC-Tag Tools mit besonders schützenswerten Daten und Tools, die Namen anderer Personen nennen, zusammen aufrufen darf, über HTTP je Bearer-Token. Ohne Angabe ${String(policyLimits.defaultReadBudgetPerDay)}, 0 sperrt diese Tools für alle.`,
     'interactive.targets':
       'Die Ziele, auf die bestätigte Schreibvorgänge gehen dürfen. Ohne Eintrag ist erlaubt, was das Dienstkonto darf, ausser bei Gruppen und Diensten. Mit einem Eintrag ist die Liste abschliessend.',

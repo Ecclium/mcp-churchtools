@@ -468,6 +468,7 @@ describe('a write tool in the pipeline', () => {
           tool: 'ct_example_note_write',
           outcome: 'ok',
           writeState: 'started',
+          confirmation: 'elicitation',
           policyHash: policyHashOf(marking(defaultPolicy)),
           objectRefs: ['wiki_category:12', `wiki_page:${guid}`],
           durationMs: 0,
@@ -2227,6 +2228,7 @@ describe('a standing approval in the pipeline', () => {
         {
           event: expect.objectContaining({
             writeState: 'started',
+            confirmation: 'standing',
           }) as unknown,
           sentBefore: 0,
         },

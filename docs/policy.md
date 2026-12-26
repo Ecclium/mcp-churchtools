@@ -67,7 +67,7 @@ unattended:
 | Feld | Form | Pflicht | Bedeutung |
 | --- | --- | --- | --- |
 | `schema` | `policy.v1` | ja | Format der Datei, immer `policy.v1`. Ohne diese Angabe oder mit einer anderen startet Ecclium nicht. |
-| `interactive` | Objekt | nein | Der Teil für Schreibvorgänge, die eine Person über ihren KI-Assistenten bestätigt, und das Lesebudget. |
+| `interactive` | Objekt | nein | Der Teil für Schreibvorgänge, die eine Person über ihren KI-Assistenten bestätigt oder eine Dauerfreigabe erlaubt, und das Lesebudget. |
 | `interactive.readBudgetPerDay` | ganze Zahl von 0 bis 1'000 | nein | Wie oft ein Akteur je UTC-Tag Tools mit besonders schützenswerten Daten und Tools, die Namen anderer Personen nennen, zusammen aufrufen darf, über HTTP je Bearer-Token. Ohne Angabe 200, 0 sperrt diese Tools für alle. |
 | `interactive.targets` | Liste mit höchstens 200 Einträgen | nein | Die Ziele, auf die bestätigte Schreibvorgänge gehen dürfen. Ohne Eintrag ist erlaubt, was das Dienstkonto darf, ausser bei Gruppen und Diensten. Mit einem Eintrag ist die Liste abschliessend. |
 | `interactive.targets[].target` | Ziel | ja | Das Ziel, siehe «Ziele». |
