@@ -26,6 +26,6 @@ Sie schreibt `pnpm docs:refresh` aus den Quellen, keine Person von Hand. Was ein
 - Ein Link in einer Hilfeseite steht nur in der Form `[Text](/de/…)` und führt zu einer anderen Hilfeseite. Definitionen von Links für spätere Verweise und Links in spitzen Klammern stehen nicht darin.
 - Eine Datei mit Fakten aus einer Quelle hat ihre Quelle in `SOURCES.json` und umgekehrt, und jede Seite, die ein Recht nennt, steht in `academy.json`. Eine Bezeichnung aus einer Hilfeseite steht dort vor dem Namen des Rechts in Klammern, und eine erklärende Seite nennt den Namen oder die Bezeichnung.
 - Jede Paarung von Operation und Recht nennt eine Operation, Rechte und Seiten, die es gibt, und hat einen Beleg: einen Befund des Projekts mit Version, die Beschreibung der Operation im OpenAPI-Dokument, die das Recht nennt, oder eine Hilfeseite, die es nennt, diese nur neben einem der beiden anderen. Was ohne das Recht geschieht, steht nur mit einem Befund. Kein Recht steht in einem Eintrag zweimal.
-- Der gebaute Index ist höchstens 5'000'000 Bytes gross. `pnpm ci:check` baut ihn ein zweites Mal in einer anderen Zeitzone und Sprache und verlangt dieselben Bytes.
+- Der gebaute Index ist höchstens 5'000'000 Bytes gross. Antworten und Parameter, die sich in `operations.json` wiederholen, stehen darin nur einmal. `pnpm ci:check` baut ihn ein zweites Mal in einer anderen Zeitzone und Sprache und verlangt dieselben Bytes.
 
 Eine Meldung nennt Datei, Eintrag und Feld, nie den Wert. In diesem Ordner liegen nur die fünf Dateien und dieses README.

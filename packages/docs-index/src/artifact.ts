@@ -1,6 +1,7 @@
 /**
  * The built docs index (ADR 0066): one JSON file with the checked facts of
- * every source and a search index for each. `pnpm build` writes it to
+ * every source and a search index for each. Answers and parameters that
+ * several operations repeat stand in it once. `pnpm build` writes it to
  * `dist/docs-index.json`, and it never lies in the repository. Its bytes
  * depend only on the facts: the facts come in canonical form, the search
  * index holds only strings and whole numbers, and nothing reads the clock,
@@ -17,10 +18,12 @@ import { z } from 'zod';
 import {
   canonicalJson,
   DocsFactsError,
+  factFileLimits,
   type FactFileTexts,
   type Facts,
   jsonDepth,
   maxJsonDepth,
+  type OperationFact,
   parseFactFiles,
 } from './facts.js';
 import { findHostsIn, walkStrings } from './hosts.js';
@@ -34,7 +37,7 @@ import { checkSearchIndex } from './search/query.js';
 import { maxWordLength, words } from './search/words.js';
 
 /** The format of the built file. */
-export const docsIndexFormat = 'ecclium.docs-index.v1';
+export const docsIndexFormat = 'ecclium.docs-index.v2';
 
 /** The name of the built file in `dist/`. */
 export const docsIndexFileName = 'docs-index.json';
@@ -169,10 +172,12 @@ export function rightKey(module: string, name: string): string {
  */
 export function buildDocsIndex(texts: FactFileTexts): string {
   const facts = parseFactFiles(texts);
+  const { shared, entries } = shareParts(facts.operations.entries);
   const artifact = {
     format: docsIndexFormat,
     sources: facts.sources,
-    operations: facts.operations,
+    shared,
+    operations: { ...facts.operations, entries },
     rights: facts.rights,
     academy: facts.academy,
     operationRights: facts.operationRights,
@@ -249,7 +254,9 @@ export function parseDocsIndex(text: string): DocsIndexContent {
   try {
     facts = parseFactFiles({
       'SOURCES.json': canonicalJson(parsed.data.sources),
-      'operations.json': canonicalJson(parsed.data.operations),
+      'operations.json': canonicalJson(
+        restoreParts(parsed.data.operations, parsed.data.shared),
+      ),
       'rights.json': canonicalJson(parsed.data.rights),
       'academy.json': canonicalJson(parsed.data.academy),
       'operation-rights.json': canonicalJson(parsed.data.operationRights),
@@ -259,6 +266,16 @@ export function parseDocsIndex(text: string): DocsIndexContent {
       throw new DocsIndexError('facts', '', { cause: error });
     }
     throw error;
+  }
+  // Only the parts the build shares, each used and in its order, so that
+  // no part escapes the checks of the facts.
+  const { shared, entries } = shareParts(facts.operations.entries);
+  if (
+    JSON.stringify(shared) !== JSON.stringify(parsed.data.shared) ||
+    JSON.stringify(entries) !==
+      JSON.stringify((parsed.data.operations as { entries: unknown }).entries)
+  ) {
+    throw new DocsIndexError('format', 'shared');
   }
   // The same checks as after the build: a file changed afterwards could
   // hold a host or markup where no check of the facts looks, such as in a
@@ -302,6 +319,88 @@ export function parseDocsIndex(text: string): DocsIndexContent {
     }
   }
   return { facts, search };
+}
+
+// The answers and parameters that stand in more than one place, each once.
+interface SharedParts {
+  readonly parameters: readonly unknown[];
+  readonly responses: readonly unknown[];
+}
+
+// Most operations repeat the same errors and parameters. A repeated part
+// stands once in `shared`, and its number stands in its place (ADR 0066).
+function shareParts(operations: readonly OperationFact[]): {
+  readonly shared: SharedParts;
+  readonly entries: readonly unknown[];
+} {
+  const numbersOf = (field: keyof SharedParts) => {
+    const seen = new Set<string>();
+    const numbers = new Map<string, number>();
+    for (const part of operations.flatMap<unknown>(
+      (operation) => operation[field],
+    )) {
+      const text = JSON.stringify(part);
+      if (seen.has(text) && !numbers.has(text)) {
+        numbers.set(text, numbers.size);
+      }
+      seen.add(text);
+    }
+    return numbers;
+  };
+  const parameters = numbersOf('parameters');
+  const responses = numbersOf('responses');
+  const partsOf = (numbers: ReadonlyMap<string, number>) =>
+    [...numbers.keys()].map((text) => JSON.parse(text) as unknown);
+  const replace = (
+    parts: readonly unknown[],
+    numbers: ReadonlyMap<string, number>,
+  ) => parts.map((part) => numbers.get(JSON.stringify(part)) ?? part);
+  return {
+    shared: { parameters: partsOf(parameters), responses: partsOf(responses) },
+    entries: operations.map((operation) => ({
+      ...operation,
+      parameters: replace(operation.parameters, parameters),
+      responses: replace(operation.responses, responses),
+    })),
+  };
+}
+
+// Puts the shared parts back. Whatever is not in the form of the build,
+// such as a number without a part, stays wrong and fails the check of the
+// facts. The size is counted here, since a small file could name a large
+// part many times.
+function restoreParts(operations: unknown, shared: SharedParts): unknown {
+  const entries = (operations as { entries?: unknown } | null)?.entries;
+  if (!Array.isArray(entries)) {
+    return operations;
+  }
+  let size = 0;
+  const restorer = (table: readonly unknown[]) => {
+    const sizes = table.map((part) => JSON.stringify(part).length);
+    return (parts: unknown): unknown =>
+      Array.isArray(parts)
+        ? parts.map((part: unknown) => {
+            if (typeof part !== 'number') {
+              return part;
+            }
+            size += sizes[part] ?? 0;
+            if (size > factFileLimits['operations.json']) {
+              throw new DocsIndexError('size', 'operations');
+            }
+            return table[part];
+          })
+        : parts;
+  };
+  const parameters = restorer(shared.parameters);
+  const responses = restorer(shared.responses);
+  return {
+    ...(operations as object),
+    entries: (entries as (Record<string, unknown> | null)[]).map((entry) => ({
+      ...entry,
+      parameters: parameters(entry?.['parameters']),
+      responses: responses(entry?.['responses']),
+    })),
+  };
 }
 
 // A word of the index is one word as the search makes it, otherwise no
@@ -355,6 +454,10 @@ const searchIndexSchema = z.strictObject({
 const artifactSchema = z.strictObject({
   format: z.literal(docsIndexFormat),
   sources: z.unknown(),
+  shared: z.strictObject({
+    parameters: z.array(z.unknown()),
+    responses: z.array(z.unknown()),
+  }),
   operations: z.unknown(),
   rights: z.unknown(),
   academy: z.unknown(),

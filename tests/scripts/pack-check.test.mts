@@ -442,7 +442,7 @@ describe('content of the packages', () => {
 
   it('refuses raw sources of the docs index', () => {
     const texts = new Map([
-      ['dist/docs-index.json', '{"format":"ecclium.docs-index.v1"}'],
+      ['dist/docs-index.json', '{"format":"ecclium.docs-index.v2"}'],
       ['dist/page.html', '<!DOCTYPE html><html><body></body></html>'],
       // Built at run time, so that this file is no raw source itself.
       ['dist/openapi.json', JSON.stringify({ openapi: '3.1.0', paths: {} })],
