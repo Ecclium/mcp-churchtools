@@ -23,21 +23,33 @@ const isSpace = (code: number): boolean =>
   code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
 
 // Separators between the digits of a phone number in running text, as in
-// +41 0 (00) 123-45/67, also the typographic hyphen and the en dash, which
-// NFKC leaves as they are.
+// +41 0 (00) 123-45/67, also a tab, the typographic hyphen, the figure, en
+// and em dash and the minus sign, which NFKC leaves as they are.
 const isNumberSeparator = (code: number): boolean =>
   code === 0x20 ||
+  code === 0x09 ||
   code === 0x2d ||
   code === 0x2010 ||
+  code === 0x2012 ||
   code === 0x2013 ||
+  code === 0x2014 ||
+  code === 0x2212 ||
   code === 0x2f ||
   code === 0x2e ||
   code === 0x28 ||
   code === 0x29;
 
-// The most separators in a row between two digits of a phone number, as
-// the space and bracket in 41 (0).
+// The most separators in a row between two digits of a phone number in a
+// message, as the space and bracket in 41 (0).
 const maxSeparatorRun = 2;
+
+/**
+ * The most separators in a row between two digits of a phone number in a
+ * text of ChurchTools: four, so that (044) / 123 45 67 counts as one
+ * (ADR 0067, ADR 0069). A caller also checks for dates, because
+ * 01.10. - 03.10.2026 has four as well.
+ */
+export const textSeparatorRun = 4;
 
 // Characters that enclose an address in a sentence, such as <, ( or a
 // full stop after it.
@@ -169,7 +181,7 @@ export const dateAt = (
  * @param text - A text.
  * @param index - Where the number would start.
  * @param maxRun - The most separators in a row between two digits, two
- *   unless the caller allows more, such as three for 044 / 123 45 67.
+ *   unless the caller allows more, such as {@link textSeparatorRun}.
  * @returns The index after its last digit, or -1 when the run has fewer
  *   digits than a phone number.
  */

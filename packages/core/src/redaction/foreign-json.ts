@@ -15,8 +15,9 @@
  */
 import type { RedactionLevel } from '@ecclium/mcp-churchtools-plugin-api';
 
+import { phoneRunAt } from './free-text.js';
 import { maskBirthdate, maskedValue, maskEmail, maskPhone } from './mask.js';
-import { dateAt, maskAddresses, phoneEndAt } from './message.js';
+import { dateAt, maskAddresses } from './message.js';
 import { hiddenCharactersNote, removeHiddenCharacters } from './unicode.js';
 
 /**
@@ -149,7 +150,8 @@ export function fieldMask(name: string): FieldMask | undefined {
 }
 
 // Phone numbers in running text, from a +, an opening bracket or a 0, and
-// never inside a date: 01.10.2026 is a date, not a number of eight digits.
+// never inside a date: 01.10.2026 is a date, not a number of eight digits,
+// and so is a range such as 01.10. - 03.10.2026.
 const maskPhones = (text: string): string => {
   let masked = '';
   let index = 0;
@@ -164,11 +166,11 @@ const maskPhones = (text: string): string => {
       index = date.end;
       continue;
     }
-    const leads = code === 0x2b || code === 0x28 || code === 0x30;
-    const end = startsRun && leads ? phoneEndAt(text, index) : -1;
-    if (end !== -1) {
-      masked += maskPhone(text.slice(index, end));
-      index = end;
+    const run = startsRun ? phoneRunAt(text, index) : undefined;
+    if (run !== undefined) {
+      const found = text.slice(index, run.end);
+      masked += run.phone ? maskPhone(found) : found;
+      index = run.end;
       continue;
     }
     masked += text.charAt(index);

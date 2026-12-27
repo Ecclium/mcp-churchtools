@@ -122,6 +122,47 @@ describe('maskForeignText', () => {
   });
 
   it.each([
+    ['000 / 1234567', '000 / 1******'],
+    ['000 / 123 45 67', '000 / 1** ** **'],
+    ['000 - 123 45 67', '000 - 1** ** **'],
+    ['(000) / 1234567', '(000) / 1******'],
+    ['(000) - 123 45 67', '(000) - 1** ** **'],
+    ['+00 (0)00 / 1234567', '+00 (0)0* / *******'],
+    ['0000 \u2013 123456', '[masked]'],
+    ['000 \u2014 123 45 67', '[masked]'],
+    ['000\u2212123\u221245\u221267', '[masked]'],
+  ])('masks %s, with separators in spaces', (text, result) => {
+    expect(maskForeignText(`Tel: ${text}, danke`)).toBe(
+      `Tel: ${result}, danke`,
+    );
+  });
+
+  it.each([
+    '01.10. - 03.10.2026',
+    '(01.10. - 03.10.2026)',
+    '01.-03.10.2026',
+    '01. - 03.10.2026',
+    '(2026-10-01)',
+    '05.03. / 06.03.',
+    '09.30 - 10.30 Uhr',
+    '03.10. 19.30 - 21.00',
+    `${'04.10. / 11.10. / '.repeat(8)}18.10.`,
+  ])('leaves the dates and times %s', (text) => {
+    expect(maskForeignText(text)).toBe(text);
+  });
+
+  it('masks a run of digits longer than any phone number to its end', () => {
+    expect(maskForeignText('0'.repeat(200))).toBe(`0000${'*'.repeat(196)}`);
+  });
+
+  it('reads a long run of dates in linear time', () => {
+    const dates = '01.10. '.repeat(9_000);
+    const started = performance.now();
+    expect(maskForeignText(dates)).toBe(dates);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it.each([
     '2026-10-30T10:00:00Z',
     '2026-10-30',
     'Am 01.10.2026 um 10:00',

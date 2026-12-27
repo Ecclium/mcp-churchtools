@@ -117,6 +117,41 @@ describe('maskFreeText', () => {
     expect(maskFreeText('000 - 000 12 34')).toBe(phone);
   });
 
+  it.each([
+    '(000) / 1234567',
+    '(0000) / 62 15 67',
+    '(000) - 123 45 67',
+    '+00 (00) / 1234567',
+  ])('masks %s, a bracket before a slash or hyphen in spaces', (number) => {
+    expect(maskFreeText(`Tel. ${number}, danke`)).toBe(`Tel. ${phone}, danke`);
+  });
+
+  it.each([
+    ['a figure dash', 0x2012],
+    ['an em dash', 0x2014],
+    ['a minus sign', 0x2212],
+    ['a tab', 0x09],
+  ])('masks a phone number with %s between its groups', (_, code) => {
+    const sign = String.fromCodePoint(code);
+    expect(maskFreeText(`Tel. 000${sign}123${sign}45${sign}67`)).toBe(
+      `Tel. ${phone}`,
+    );
+    expect(maskFreeText(`Tel. 000 ${sign} 123 45 67`)).toBe(`Tel. ${phone}`);
+  });
+
+  it('leaves the separators that often stand between other numbers', () => {
+    // The limits security.md names.
+    for (const text of [
+      '000, 123, 45, 67',
+      '000:123:45:67',
+      '000\n123\n45\n67',
+      '000_123_45_67',
+      '000     1234567',
+    ]) {
+      expect(maskFreeText(text), text).toBe(text);
+    }
+  });
+
   it('leaves dates, times and numbers that do not start like a phone number', () => {
     for (const text of [
       'am 01.10.2026 um 19:30',
@@ -235,6 +270,14 @@ describe('maskFreeText', () => {
       'Sa, 05.03. 19.30 Uhr',
       'Zeit 05.03-19.30',
       'Zeit 09.30-10.30 Uhr',
+      'Freizeit 01.10. - 03.10.2026',
+      'Freizeit (01.10. - 03.10.2026)',
+      'Freizeit 01. - 03.10.2026',
+      'Freizeit (1. \u2013 3.10.2026)',
+      'Freizeit 01.\u2014 03.10.2026',
+      'Zeit (09.30 - 10.30)',
+      // Longer than any phone number, and still only dates.
+      `Termine ${'04.10. / 11.10. / '.repeat(8)}18.10.`,
     ]) {
       expect(maskFreeText(text), text).toBe(text);
     }
@@ -249,6 +292,8 @@ describe('maskFreeText', () => {
       '09.30-10.60',
       '09.30-24.00',
       '09.30-10.3 05',
+      // A year of two digits, as in a phone number in groups of two.
+      '01.10. - 03.10.26',
     ]) {
       expect(maskFreeText(text), text).toBe(phone);
     }
@@ -258,8 +303,13 @@ describe('maskFreeText', () => {
     const run = '0.'.repeat(32_000);
     const started = performance.now();
     maskFreeText(run);
-    // Without the bound on the run this took over 20 seconds.
+    // Read again from every 0 in it, this took over 20 seconds.
     expect(performance.now() - started).toBeLessThan(2_000);
+    // The same for a run that is nothing but dates, which stays.
+    const dates = '01.10. '.repeat(9_000);
+    const startedDates = performance.now();
+    expect(maskFreeText(dates)).toBe(dates);
+    expect(performance.now() - startedDates).toBeLessThan(2_000);
     // A run longer than the bound is still masked, in parts.
     expect(maskFreeText(`Tel. ${'000 '.repeat(30)}12`)).not.toContain('000');
   });
