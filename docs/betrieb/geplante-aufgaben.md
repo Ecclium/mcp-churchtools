@@ -14,7 +14,7 @@ Vor einer geplanten Aufgabe sitzt niemand, der eine Rückfrage beantwortet. Mit 
 - **Sie sehen vorher nichts.** Liest die Aufgabe einen Text mit versteckten Anweisungen, etwa im Wiki, in einer Mail oder auf einer Website, kann das Modell auf das freigegebene Ziel schreiben, was dort steht. Geben Sie nur ein Ziel frei, auf dem ein Fehler wenig kostet. In einem öffentlichen Kalender ist ein Termin sofort für alle sichtbar.
 - **Alles Übrige bleibt, wie es ist:** Tagesgrenze, Prüfung der Texte, Audit und Rücknahme gelten auch hier.
 
-Soll ein Bericht nach festem Ablauf entstehen, ist der [Runner](runner-einrichten.md) der engere Weg: Sein Modell hat keine Tools.
+Soll ein Bericht nach festem Ablauf entstehen, ist der [Runner](runner-einrichten.md) der engere Weg: Sein Modell bekommt von Ecclium keine Tools.
 
 ## Einrichten
 
