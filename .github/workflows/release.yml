@@ -58,7 +58,7 @@ jobs:
       - name: Install Node.js, pnpm, gitleaks and Grype
         # gitleaks scans the tarballs while they are packed, Grype the
         # images once they passed the smoke test.
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: 2026.12.18
           cache: false
@@ -122,7 +122,7 @@ jobs:
       - name: Install Node.js, pnpm, gitleaks and Grype
         # gitleaks scans the tarballs while they are packed, Grype the
         # images once they passed the smoke test.
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: 2026.12.18
           cache: false
