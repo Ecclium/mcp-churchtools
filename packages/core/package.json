@@ -45,7 +45,7 @@
     "@ecclium/mcp-churchtools-plugin-api": "workspace:*",
     "@modelcontextprotocol/server": "2.6.0",
     "@noble/ciphers": "2.5.0",
-    "croner": "11.2.0",
+    "croner": "11.2.1",
     "jose": "6.3.1",
     "marked": "18.4.4",
     "undici": "8.14.1",
