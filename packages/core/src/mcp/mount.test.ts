@@ -4,6 +4,7 @@ import { PassThrough } from 'node:stream';
 import { loadConfig } from '@ecclium/mcp-churchtools-core';
 import {
   classify,
+  type Identity,
   type Logger,
   type Plugin,
   type PluginHost,
@@ -641,8 +642,9 @@ describe('the 2026 era', () => {
 });
 
 describe('the resolver of the tenant', () => {
-  const resolverOf = (resolve: (identity: never) => unknown): TenantResolver =>
-    ({ resolve }) as unknown as TenantResolver;
+  const resolverOf = (
+    resolve: (identity: Identity) => unknown,
+  ): TenantResolver => ({ resolve }) as unknown as TenantResolver;
 
   it.each([
     ['undefined', () => Promise.resolve(undefined)],
@@ -779,8 +781,9 @@ describe('the resolver of the tenant', () => {
 });
 
 describe('the deadline of the resolver', () => {
-  const resolverOf = (resolve: (identity: never) => unknown): TenantResolver =>
-    ({ resolve }) as unknown as TenantResolver;
+  const resolverOf = (
+    resolve: (identity: Identity) => unknown,
+  ): TenantResolver => ({ resolve }) as unknown as TenantResolver;
 
   afterEach(() => {
     vi.useRealTimers();
@@ -833,7 +836,7 @@ describe('the deadline of the resolver', () => {
     const wasAsked = new Promise<void>((done) => {
       asked = done;
     });
-    const resolve = vi.fn((given: never) => {
+    const resolve = vi.fn((given: Identity) => {
       asked();
       return new Promise((resolved) => {
         answer = () => {

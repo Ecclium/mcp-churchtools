@@ -64,9 +64,9 @@ const inputOf = (
   const rawModes: boolean[] = [];
   let onData: ((chunk: string) => void) | undefined;
   let onEnd: (() => void) | undefined;
-  const on = (event: string, listener: never): void => {
+  const on = (event: string, listener: (chunk: string) => void): void => {
     if (event === 'data') onData = listener;
-    else onEnd = listener;
+    else onEnd = listener as () => void;
   };
   const stream: PromptStream = {
     isTTY: options.terminal === true,

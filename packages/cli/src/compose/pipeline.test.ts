@@ -32,7 +32,10 @@ import {
   makeCanaries,
   type MockedHttpTransport,
 } from '@ecclium/mcp-churchtools-testkit';
-import type { IsoDate } from '@ecclium/mcp-churchtools-plugin-api';
+import type {
+  IsoDate,
+  TenantContext,
+} from '@ecclium/mcp-churchtools-plugin-api';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createStdioCatalog } from '../stdio/catalog.js';
@@ -213,7 +216,7 @@ describe('the build of the pipeline', () => {
     expect(composed.dayKeys).toBeDefined();
     const { keys } = built.options[0] as ToolPipelineOptions;
     if (keys === undefined) throw new Error('no keys');
-    const ctx = { tenantId: 'default' } as never;
+    const ctx = { tenantId: 'default' } as TenantContext;
     const day = '2026-11-03' as IsoDate;
     const key = new Uint8Array(32).fill(7);
     const wrapped = await keys.wrap(ctx, 'snapshot', day, key);
@@ -247,7 +250,7 @@ describe('the build of the pipeline', () => {
       tenantId: 'default',
       instance: 'https://example.church.tools',
       actor: { kind: 'user', id: 'stdio:local-stdio' },
-    } as never;
+    } as TenantContext;
     const day = '2026-11-02' as IsoDate;
     const wrapped = await keys?.wrap(ctx, 'snapshot', day, new Uint8Array(32));
     expect(wrapped?.day).toBe(day);
@@ -321,7 +324,7 @@ describe('the build of the pipeline', () => {
     const ctx = {
       tenantId: 'default',
       instance: 'https://example.church.tools',
-    } as never;
+    } as TenantContext;
 
     it('gives the pipeline the snapshots over both folders while the server writes', async () => {
       const { state, keys } = folders();
@@ -456,7 +459,7 @@ describe('the build of the pipeline', () => {
       tenantId: 'default',
       instance: 'https://example.church.tools',
       actor: { kind: 'user', id: 'stdio:local-stdio' },
-    } as never;
+    } as TenantContext;
 
     it.each([
       ['while the server writes', 'false', true],

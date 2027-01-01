@@ -95,13 +95,13 @@ const streamOf = (terminal: boolean) => {
         }
       : undefined,
     setEncoding: () => undefined,
-    on: (event: 'data' | 'end', listener: never) => {
+    on: (event: 'data' | 'end', listener: (chunk: string) => void) => {
       if (event === 'data') data.add(listener);
-      else end.add(listener);
+      else end.add(listener as () => void);
     },
-    off: (event: 'data' | 'end', listener: never) => {
+    off: (event: 'data' | 'end', listener: (chunk: string) => void) => {
       if (event === 'data') data.delete(listener);
-      else end.delete(listener);
+      else end.delete(listener as () => void);
     },
     resume: () => calls.push('resume'),
     pause: () => calls.push('pause'),
