@@ -53,7 +53,7 @@ const wordOf = (text: string): string => {
   } catch {
     return 'protokoll';
   }
-  const result: unknown =
+  const result =
     typeof body === 'object' && body !== null
       ? (body as { readonly result?: unknown }).result
       : undefined;

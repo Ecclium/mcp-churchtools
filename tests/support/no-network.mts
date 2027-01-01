@@ -196,9 +196,7 @@ function freeze(
 /** The target of Socket#connect() in each call form of lib/net.js. */
 function connectTarget(args: readonly unknown[]): Target {
   // net.connect() passes its normalized [options, callback] array on.
-  const first: unknown = Array.isArray(args[0])
-    ? (args[0] as unknown[])[0]
-    : args[0];
+  const first = Array.isArray(args[0]) ? (args[0] as unknown[])[0] : args[0];
   if (typeof first === 'object' && first !== null) {
     return first;
   }

@@ -17,7 +17,6 @@ import {
 import {
   buildExtract,
   documentOf,
-  type Extract,
   extractText,
   maxExtractBytes,
   maxSchemaDepth,
@@ -537,7 +536,7 @@ describe('buildExtract', () => {
   });
 
   it('leaves out an operation the document does not document', () => {
-    const extract: Extract = buildExtract(
+    const extract = buildExtract(
       inlinedDocument(),
       [
         ...needs,

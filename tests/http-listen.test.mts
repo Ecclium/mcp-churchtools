@@ -88,7 +88,7 @@ const resolver: TenantResolver = Object.freeze({
     ),
 });
 
-const done: ToolOutcome = redactedOutcome({ email: 'm***@example.org' });
+const done = redactedOutcome({ email: 'm***@example.org' });
 
 interface Logged {
   readonly level: string;

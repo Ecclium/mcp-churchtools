@@ -23,7 +23,7 @@ const secret = (seed: string): KeyMaterial =>
   new KeyMaterial(createHash('sha256').update(seed).digest('hex'));
 const provider = (seed: string): KeyProvider =>
   createFileKeyProvider({ current: secret(seed) });
-const changed: KeyProvider = createFileKeyProvider({
+const changed = createFileKeyProvider({
   current: secret('new'),
   previous: secret('old'),
 });

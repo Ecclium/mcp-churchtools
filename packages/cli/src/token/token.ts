@@ -301,7 +301,7 @@ function readEntries(
   // Strict always: the command writes the file, and a file that others may
   // replace is no place to write a token to (ADR 0038).
   const read = readBearerTokensFile(path, options.readFiles, 'strict');
-  const after: FileIdentity | undefined = identityOf(path, writeFiles);
+  const after = identityOf(path, writeFiles);
   const missing = !read.ok && read.code === 'bearer_tokens_file_missing';
   if ((read.ok || missing) && !sameIdentity(before, after)) {
     output.stderr(tokenTexts.changed);
@@ -334,7 +334,7 @@ async function listEntries(
   }
   const lastUses = new Map<string, string | null>();
   if (where.stateDir !== undefined) {
-    let store: QuotaStore | undefined = options.lastUseStore;
+    let store = options.lastUseStore;
     try {
       store ??= createFileQuotaStore({
         stateDir: where.stateDir,

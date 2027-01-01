@@ -31,11 +31,7 @@ import {
   type ProxyProbeOptions,
 } from '@ecclium/mcp-churchtools-core/http';
 import type { Clock } from '@ecclium/mcp-churchtools-plugin-api';
-import {
-  type PassReport,
-  type RunnerSeverity,
-  worseOf,
-} from '@ecclium/mcp-churchtools-runner';
+import { type RunnerSeverity, worseOf } from '@ecclium/mcp-churchtools-runner';
 import type { RoutineFileSystem } from '@ecclium/mcp-churchtools-workflows';
 
 import type { composeModelProviders } from '../compose/model.js';
@@ -302,7 +298,7 @@ export async function runOnce(options: RunOnceOptions): Promise<ExitCode> {
       output.stderr(previewReportText(shown));
       return watch.code() ?? exitCodeOf(shown.severity);
     }
-    const pass: PassReport = await runner.pass(watch);
+    const pass = await runner.pass(watch);
     for (const item of pass.routines) {
       const text = routineReportText(item);
       if (text !== undefined) output.stderr(text);

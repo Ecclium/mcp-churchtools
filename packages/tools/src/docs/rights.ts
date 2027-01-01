@@ -6,7 +6,7 @@
  *
  * @packageDocumentation
  */
-import type { DocsIndex, RightHit } from '@ecclium/mcp-churchtools-docs-index';
+import type { DocsIndex } from '@ecclium/mcp-churchtools-docs-index';
 import {
   classify,
   defineTool,
@@ -179,7 +179,7 @@ export function addRightTools(host: PluginHost, docs: DocsIndex): void {
           input,
         );
         return Promise.resolve({
-          hits: hits.map((hit: RightHit) => {
+          hits: hits.map((hit) => {
             const { label, labelSource } = labelOf(hit, docs);
             return {
               module: hit.module,

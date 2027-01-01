@@ -147,8 +147,8 @@ export function oauthAnswersOf(
   const resource: unknown = isRecord(oauth) ? oauth['resource'] : undefined;
   const issuer: unknown = isRecord(oauth) ? oauth['issuer'] : undefined;
   const scopes: unknown = isRecord(oauth) ? oauth['scopes'] : undefined;
-  const read: unknown = isRecord(scopes) ? scopes['read'] : undefined;
-  const write: unknown = isRecord(scopes) ? scopes['write'] : undefined;
+  const read = isRecord(scopes) ? scopes['read'] : undefined;
+  const write = isRecord(scopes) ? scopes['write'] : undefined;
   if (
     !isResource(resource, mcpPath) ||
     !isIssuer(issuer) ||

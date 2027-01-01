@@ -70,7 +70,7 @@ const id = () => z.number().int().nonnegative();
 
 // Names a person and an event in its input, and as many members with a
 // person and a group as the input asks for in its result.
-const refsTool: ToolDefinition = {
+const refsTool = {
   name: 'ct_test_refs',
   meta: meta('wiki'),
   description,
@@ -115,7 +115,7 @@ const refsTool: ToolDefinition = {
 } as unknown as ToolDefinition;
 
 // Reads persons by their IDs through the escape hatch.
-const apiTool: ToolDefinition = {
+const apiTool = {
   name: 'ct_test_api',
   meta: meta('api'),
   description,
@@ -132,7 +132,7 @@ const apiTool: ToolDefinition = {
 
 // Takes the GUID of a page and names a group by a text, which a plugin
 // could fill with anything. The ID of a person must be a number (ADR 0069).
-const badIdsTool: ToolDefinition = {
+const badIdsTool = {
   name: 'ct_test_bad_ids',
   meta: meta('wiki'),
   description,
@@ -147,7 +147,7 @@ const badIdsTool: ToolDefinition = {
 
 // Reads the members of a group through the escape hatch and asks for 100
 // persons, so that the call names 101 IDs.
-const apiManyTool: ToolDefinition = {
+const apiManyTool = {
   name: 'ct_test_api_many',
   meta: meta('api'),
   description,
@@ -167,7 +167,7 @@ const apiManyTool: ToolDefinition = {
 
 // Its input has a check that throws on every value: a call the gate
 // refuses fits no schema the walk of the IDs could read.
-const throwingTool: ToolDefinition = {
+const throwingTool = {
   name: 'ct_test_throwing',
   meta: meta('wiki'),
   description,

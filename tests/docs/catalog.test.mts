@@ -331,9 +331,7 @@ describe('catalogOperations', () => {
 describe('catalogText and writing', () => {
   it('writes one operation per line in a module of the core', () => {
     const text = catalogText(catalogOperations([entry([])]));
-    expect(text).toContain(
-      "import { frozenOperations, type GeneratedOperation } from './types.js';",
-    );
+    expect(text).toContain("import { frozenOperations } from './types.js';");
     expect(text).toContain(
       '    {"operationId":"get-things","method":"get","path":"/api/things","deprecated":false,"json":true,"parameters":[]},\n',
     );

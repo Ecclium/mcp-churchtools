@@ -235,7 +235,7 @@ function markOf<T extends string>(
 // The leaf inside the wrappers of a schema, which must be one of the leaf
 // types.
 function leafOf(schema: z.core.$ZodType): void {
-  let leaf: z.core.$ZodType = schema;
+  let leaf = schema;
   for (let inner = innerOf(leaf); inner !== undefined; inner = innerOf(leaf)) {
     leaf = inner;
   }

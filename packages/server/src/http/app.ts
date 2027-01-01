@@ -684,7 +684,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // The answers of the OAuth mode, once for the process: the document of
   // the protected resource and what the challenges add. The scope for
   // write only when there is a tool that needs it (ADR 0074).
-  const oauth: OAuthAnswers | undefined =
+  const oauth =
     options.oauth === undefined
       ? undefined
       : oauthAnswersOf(options.oauth, mcpPath, writeTools.size > 0);
@@ -745,7 +745,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // function that throws or rejects changes no answer.
   const audit = (reason: SignInRefusal, name: string | undefined): void => {
     try {
-      const returned: unknown = recordSignInRefusal(
+      const returned = recordSignInRefusal(
         Object.freeze(name === undefined ? { reason } : { reason, name }),
       );
       if (returned instanceof Promise) returned.catch(() => undefined);

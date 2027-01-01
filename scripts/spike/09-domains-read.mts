@@ -626,7 +626,7 @@ function enumValues(
   }
   const schema = schemas.resolve(parameter['schema']) ?? parameter;
   const items = schemas.resolve(schema['items']);
-  const values: unknown = schema['enum'] ?? items?.['enum'];
+  const values = schema['enum'] ?? items?.['enum'];
   return Array.isArray(values) && values.length > 0
     ? (values as readonly unknown[])
     : undefined;

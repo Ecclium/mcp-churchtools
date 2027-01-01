@@ -10,7 +10,6 @@ import { readFileSync } from 'node:fs';
 import {
   type FactFileTexts,
   factFiles,
-  type Facts,
   documentNamesRight,
   type NeedEvidence,
   type PlainEvidence,
@@ -49,7 +48,7 @@ function readData(): FactFileTexts {
 }
 
 const texts = readData();
-const facts: Facts = parseFactFiles(texts);
+const facts = parseFactFiles(texts);
 const research = readFileSync(
   new URL('docs/research/churchtools-api.md', root),
   'utf8',

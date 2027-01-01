@@ -9,7 +9,6 @@ import { buildDocsIndex } from './artifact.js';
 import { defaultBuildLocations, readFactFiles } from './build/files.js';
 import {
   type Attribution,
-  type DocsIndex,
   findingsPath,
   openApiDocumentPath,
   openDocsIndex,
@@ -19,7 +18,7 @@ import {
 // The docs index as the tools use it (ADR 0066): searches and lookups over
 // synthetic facts, each result with its attribution (ADR 0027).
 
-const index: DocsIndex = openDocsIndex(buildDocsIndex(syntheticFactFiles()));
+const index = openDocsIndex(buildDocsIndex(syntheticFactFiles()));
 
 const academyLink = (path: string) => `https://churchtools.academy${path}`;
 

@@ -52,7 +52,6 @@ import type {
 import type {
   DraftResult,
   RunEndLine,
-  RunNotice,
   RunnerPorts,
 } from '@ecclium/mcp-churchtools-runner';
 import type { PreparedRun } from '@ecclium/mcp-churchtools-workflows';
@@ -314,7 +313,7 @@ export function composeRunnerPorts(options: RunnerPortsOptions): RunnerPorts {
   };
 
   // One JSON line per run, to each channel of the routine, never content.
-  const notify: RunnerPorts['notify'] = (run, notice: RunNotice) => {
+  const notify: RunnerPorts['notify'] = (run, notice) => {
     const line = JSON.stringify({
       time: notice.time,
       routine: notice.routine,
