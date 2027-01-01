@@ -1,9 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type {
-  KeyProvider,
-  TenantContext,
-} from '@ecclium/mcp-churchtools-plugin-api';
+import type { TenantContext } from '@ecclium/mcp-churchtools-plugin-api';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -23,7 +20,7 @@ const run = { seed, numRuns: 100 };
 
 // The secret is made from a seed instead of written out, so that no
 // secret scanner reads a test secret as a leaked one.
-const keys: KeyProvider = createFileKeyProvider({
+const keys = createFileKeyProvider({
   current: new KeyMaterial(
     createHash('sha256').update('pseudonym-properties').digest('hex'),
   ),

@@ -4,7 +4,6 @@ import {
   createStdioIdentity,
   createStdioTenantResolver,
   createToolCatalog,
-  type ToolOutcome,
   type ToolPipeline,
 } from '@ecclium/mcp-churchtools-core';
 import type { LogFields, Logger } from '@ecclium/mcp-churchtools-plugin-api';
@@ -57,7 +56,7 @@ const catalog = createToolCatalog({
   toolsets: new Set(['wiki'] as const),
 });
 
-const done: ToolOutcome = redactedOutcome({ email: 'm***@example.org' });
+const done = redactedOutcome({ email: 'm***@example.org' });
 
 interface Logged {
   readonly level: string;

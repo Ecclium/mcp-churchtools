@@ -59,10 +59,7 @@ export function takeEnvironment(
   }
   // All values are read before the first variable is removed, so that a
   // refusal leaves the environment as it was.
-  const copy: Record<string, string> = Object.create(null) as Record<
-    string,
-    string
-  >;
+  const copy = Object.create(null) as Record<string, string>;
   const keys = Object.keys(environment);
   for (const key of keys) {
     const descriptor = Object.getOwnPropertyDescriptor(environment, key);

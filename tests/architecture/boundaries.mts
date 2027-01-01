@@ -8,9 +8,7 @@ import { fileURLToPath } from 'node:url';
 // with a message, instead of quietly emptying a single rule (ADR 0022).
 
 /** Root folder of the workspace. */
-export const workspaceRoot: string = fileURLToPath(
-  new URL('../../', import.meta.url),
-);
+export const workspaceRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 /** A workspace package and the packages its code may import at runtime. */
 export interface PackageBoundary {

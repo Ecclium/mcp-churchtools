@@ -43,7 +43,7 @@ import {
 } from './answers.mts';
 import { apiCodes, apiTools, apiWarning, apiWords, runApi } from './api.mts';
 import { docsCodes, docsTools, docsWords, runDocs } from './docs.mts';
-import type { Answer, Ended, Session } from './session.mts';
+import type { Answer, Session } from './session.mts';
 
 /** One era of the protocol. */
 export type Era = '2026' | '2025';
@@ -2314,7 +2314,7 @@ export async function runEra(
     }
   }
 
-  const ended: Ended = await session.finish();
+  const ended = await session.finish();
   const lines = jsonLines(session.stderr());
   const events = lines.filter((line) => typeof line['event'] === 'string');
 

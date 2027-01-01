@@ -12,7 +12,6 @@ import {
   type SignInRefusal,
   signInRefusals,
   type SignInResult,
-  type ToolOutcome,
   type ToolPipeline,
   type ToolRequest,
 } from '@ecclium/mcp-churchtools-core';
@@ -81,7 +80,7 @@ const catalog = createToolCatalog({
   toolsets: new Set(['wiki'] as const),
 });
 
-const done: ToolOutcome = redactedOutcome({ email: 'm***@example.org' });
+const done = redactedOutcome({ email: 'm***@example.org' });
 
 interface Logged {
   readonly level: string;

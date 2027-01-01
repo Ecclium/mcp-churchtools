@@ -278,7 +278,7 @@ export function createOAuthKeySet(
   try {
     // A copy first, so that the set and the IDs below read the same keys;
     // a value JSON cannot carry, such as a function, fails here.
-    kept = structuredClone(keys.filter((key: object) => usable(key, allowed)));
+    kept = structuredClone(keys.filter((key) => usable(key, allowed)));
     if (kept.length === 0) return Object.freeze({ ok: false, problem: 'none' });
     getKey = createLocalJWKSet({ keys: kept } as Parameters<
       typeof createLocalJWKSet

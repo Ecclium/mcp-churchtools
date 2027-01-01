@@ -6,10 +6,10 @@
  *
  * @packageDocumentation
  */
-import { frozenOperations, type GeneratedOperation } from './types.js';
+import { frozenOperations } from './types.js';
 
 /** Every GET operation of the facts, in their order. */
-export const generatedOperations: readonly GeneratedOperation[] =
+export const generatedOperations =
   frozenOperations([
     {"operationId":"get-addresses-domainType-domainIdentifier","method":"get","path":"/api/addresses/{domainType}/{domainIdentifier}","deprecated":false,"json":true,"parameters":[{"name":"domainIdentifier","in":"path","required":true,"kind":"string"},{"name":"domainType","in":"path","required":true,"kind":"enum","values":["group"]}]},
     {"operationId":"get-addresses-search","method":"get","path":"/api/addresses/search","deprecated":false,"json":true,"parameters":[{"name":"query","in":"query","required":true,"kind":"string"}]},

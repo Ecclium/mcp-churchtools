@@ -81,7 +81,7 @@ describe('Secret prints as the placeholder', () => {
   it('through string coercion and web APIs', () => {
     const canary = makeCanary('token');
     const secret = new Secret(canary.value);
-    const value = secret as never;
+    const value = secret as unknown as string;
     const outputs = [
       String(secret),
       ''.concat(value),

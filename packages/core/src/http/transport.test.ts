@@ -18,7 +18,6 @@ import {
   agentOptions,
   createAgent,
   createTransport,
-  type HttpTransport,
   isUserAgent,
   type TransportLimits,
   transportLimits,
@@ -1008,7 +1007,7 @@ describe('the transport', () => {
       },
     };
     const { logger } = recordingLogger();
-    const transport: HttpTransport = createTransport(dispatcher as never, {
+    const transport = createTransport(dispatcher as never, {
       origin,
       token,
       userAgent,

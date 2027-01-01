@@ -233,11 +233,7 @@ export function classifyNetworkError(error: unknown): ErrorCode {
     return 'TIMEOUT';
   }
   let code: unknown;
-  for (
-    let current: unknown = error;
-    isObject(current);
-    current = current['cause']
-  ) {
+  for (let current = error; isObject(current); current = current['cause']) {
     if (typeof current['code'] === 'string') {
       code = current['code'];
     }
