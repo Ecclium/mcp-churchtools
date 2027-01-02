@@ -197,13 +197,13 @@ importers:
         version: link:../plugin-api
       '@modelcontextprotocol/hono':
         specifier: 2.0.2
-        version: 2.0.2(@modelcontextprotocol/server@2.6.0)(hono@4.13.28)
+        version: 2.0.2(@modelcontextprotocol/server@2.6.0)(hono@5.0.6)
       '@modelcontextprotocol/server':
         specifier: 2.6.0
         version: 2.6.0
       hono:
-        specifier: 4.13.28
-        version: 4.13.28
+        specifier: 5.0.6
+        version: 5.0.6
     devDependencies:
       '@ecclium/mcp-churchtools-testkit':
         specifier: workspace:*
@@ -969,9 +969,9 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hono@4.13.28:
-    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
-    engines: {node: '>=16.9.0'}
+  hono@5.0.6:
+    resolution: {integrity: sha512-1mYlei4WmYX7vg/+hN1Ok4MLmC2U6quQBOG4xBfwVIuAzmfWMckdF8N7oNqRNZrsGLF7iuhMvvxt660gf/C5SQ==}
+    engines: {node: '>=22.12.0'}
 
   hookified@1.15.1:
     resolution: {integrity: sha512-MvG/clsADq1GPM2KGo2nyfaWVyn9naPiXrqIe4jYjXNZQt238kWyOGrsyc/DmRAQ+Re6yeo6yX/yoNCG5KAEVg==}
@@ -1643,10 +1643,10 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@modelcontextprotocol/hono@2.0.2(@modelcontextprotocol/server@2.6.0)(hono@4.13.28)':
+  '@modelcontextprotocol/hono@2.0.2(@modelcontextprotocol/server@2.6.0)(hono@5.0.6)':
     dependencies:
       '@modelcontextprotocol/server': 2.6.0
-      hono: 4.13.28
+      hono: 5.0.6
 
   '@modelcontextprotocol/server@2.6.0':
     dependencies:
@@ -2188,7 +2188,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hono@4.13.28: {}
+  hono@5.0.6: {}
 
   hookified@1.15.1: {}
 
